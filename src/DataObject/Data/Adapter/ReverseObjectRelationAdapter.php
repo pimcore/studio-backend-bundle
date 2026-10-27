@@ -23,7 +23,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -55,8 +54,7 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
         private ConcreteObjectResolverInterface $concreteObjectResolver,
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
         private LoggerInterface $pimcoreLogger,
-        private RelationDataServiceInterface $relationDataService,
-        private SecurityServiceInterface $securityService
+        private RelationDataServiceInterface $relationDataService
     ) {
     }
 
@@ -91,7 +89,7 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
 
         $ownerFieldName = $fieldDefinition->getOwnerFieldName();
         $relations = $element->getRelationData($ownerFieldName, false, $remoteClass->getId());
-        $this->processRemoteOwnerRelations($element, $relations, $relationData, $ownerFieldName);
+        $this->processRemoteOwnerRelations($element, $relations, $relationData, $ownerFieldName, $user);
 
         return null;
     }
@@ -114,7 +112,8 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
         Concrete $element,
         array $relations,
         array $newRelations,
-        string $ownerFieldName
+        string $ownerFieldName,
+        UserInterface $user
     ): void {
         $getter = 'get' . ucfirst($ownerFieldName);
         $setter = 'set' . ucfirst($ownerFieldName);
@@ -154,7 +153,7 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
             if ($removal !== null) {
                 $remoteObject->$setter($removal['value']);
             }
-            $this->saveRemoteObject($remoteObject, $element, 'deleted', $ownerFieldName);
+            $this->saveRemoteObject($remoteObject, $element, 'deleted', $ownerFieldName, $user);
         }
 
         foreach (array_diff($dataToProcess['changed'], $dataToProcess['originals']) as $id) {
@@ -163,7 +162,7 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
                 continue;
             }
 
-            $this->handleAddCurrentData($remoteObject, $element, $getter, $setter, $ownerFieldName);
+            $this->handleAddCurrentData($remoteObject, $element, $getter, $setter, $ownerFieldName, $user);
         }
     }
 
@@ -311,7 +310,8 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
         Concrete $element,
         string $getter,
         string $setter,
-        string $ownerFieldName
+        string $ownerFieldName,
+        UserInterface $user
     ): void {
         $currentData = method_exists($remoteObject, $getter) ? $remoteObject->$getter() : null;
         if (is_array($currentData)) {
@@ -321,7 +321,7 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
         }
         $remoteObject->$setter($currentData);
 
-        $this->saveRemoteObject($remoteObject, $element, 'added', $ownerFieldName);
+        $this->saveRemoteObject($remoteObject, $element, 'added', $ownerFieldName, $user);
     }
 
     /**
@@ -331,14 +331,15 @@ final readonly class ReverseObjectRelationAdapter implements SetterDataInterface
         Concrete $remoteObject,
         Concrete $element,
         string $action,
-        string $fieldName
+        string $fieldName,
+        UserInterface $user
     ): void {
         try {
             $actionTarget = 'to';
             if ($action === 'deleted') {
                 $actionTarget = 'from';
             }
-            $remoteObject->setUserModification($this->securityService->getCurrentUser()->getId());
+            $remoteObject->setUserModification($user->getId());
             $remoteObject->save();
             $this->pimcoreLogger->debug(
                 sprintf(

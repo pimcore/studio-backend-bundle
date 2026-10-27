@@ -20,7 +20,6 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ReverseObjectRelationAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -397,10 +396,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
                     => $fn(...$args),
             ]),
             $this->makeEmpty(LoggerInterface::class),
-            $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => $remainingRelations]),
-            $this->makeEmpty(SecurityServiceInterface::class, [
-                'getCurrentUser' => $this->makeEmpty(UserInterface::class, ['getId' => 1]),
-            ])
+            $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => $remainingRelations])
         );
 
         $fieldDefinition = (new ReverseObjectRelation())
@@ -413,7 +409,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $fieldDefinition,
             'reverse',
             ['reverse' => $remainingRelations],
-            $this->makeEmpty(UserInterface::class)
+            $this->makeEmpty(UserInterface::class, ['getId' => 1])
         );
     }
 }

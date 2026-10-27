@@ -22,6 +22,7 @@ use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as FieldCollectio
 use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\DataObject\Objectbrick;
 use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData;
+use Pimcore\Model\UserInterface;
 
 /**
  * @internal
@@ -38,6 +39,7 @@ final readonly class FieldContextData
         private ?string $containerFieldName = null,
         private ?string $containerBrickType = null,
         private bool $historicalVersion = false,
+        private ?UserInterface $user = null,
     ) {
     }
 
@@ -77,6 +79,15 @@ final readonly class FieldContextData
     public function isHistoricalVersion(): bool
     {
         return $this->historicalVersion;
+    }
+
+    /**
+     * The user whose permissions apply, for callers without a Studio session (e.g. the portal).
+     * Null means the adapters use the current user.
+     */
+    public function getUser(): ?UserInterface
+    {
+        return $this->user;
     }
 
     /**
@@ -181,6 +192,7 @@ final readonly class FieldContextData
             containerFieldName: $containerFieldName,
             containerBrickType: $containerBrickType,
             historicalVersion: $this->historicalVersion,
+            user: $this->user,
         );
     }
 
