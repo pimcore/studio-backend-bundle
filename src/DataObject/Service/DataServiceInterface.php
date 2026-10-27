@@ -29,7 +29,8 @@ use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version as DataObjectVersionModal;
 
 /**
- * @internal
+ * Reads and writes data object field values in the shape of the Studio API, one data adapter per field type.
+ * Supported for other bundles, see doc/03_Extending/06_Data_Objects/03_Using_Data_Services_in_Bundles.md.
  */
 interface DataServiceInterface
 {
@@ -47,11 +48,16 @@ interface DataServiceInterface
         Data $fieldDefinition
     ): mixed;
 
+    /**
+     * @param UserInterface|null $user whose permissions apply (e.g. the allowed languages); null uses the context
+     *                                 data's user, else the current Studio user
+     */
     public function getDetailValue(
         Concrete $object,
         mixed $value,
         Data $fieldDefinition,
         ?FieldContextData $contextData = null,
+        ?UserInterface $user = null,
     ): mixed;
 
     /**
@@ -71,6 +77,8 @@ interface DataServiceInterface
     public function getPreviewFieldName(Data $fieldDefinition): string;
 
     /**
+     * @param UserInterface $user whose permissions apply, passed on to every data adapter
+     *
      * @throws ElementSavingFailedException|FieldValidationFailedException
      */
     public function updateEditableData(Concrete $element, array $editableData, UserInterface $user): void;

@@ -25,7 +25,8 @@ use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData;
 use Pimcore\Model\UserInterface;
 
 /**
- * @internal
+ * Where a field value lives (container, language, classification store key) and how it is read.
+ * Part of the signatures of DataServiceInterface and InheritanceServiceInterface.
  */
 final readonly class FieldContextData
 {
@@ -88,6 +89,22 @@ final readonly class FieldContextData
     public function getUser(): ?UserInterface
     {
         return $this->user;
+    }
+
+    public function withUser(?UserInterface $user): self
+    {
+        return new self(
+            $this->contextObject,
+            $this->language,
+            $this->classificationStoreGroupId,
+            $this->classificationStoreKeyId,
+            $this->legacyParameters,
+            $this->resolveInheritedValue,
+            $this->containerFieldName,
+            $this->containerBrickType,
+            $this->historicalVersion,
+            $user,
+        );
     }
 
     /**
