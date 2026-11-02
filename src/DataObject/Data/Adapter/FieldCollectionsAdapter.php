@@ -27,13 +27,17 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\NestedNormalizeTrai
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Fieldcollections;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Fieldcollection;
 use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData;
+use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\Factory;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function array_key_exists;
+use function array_map;
+use function array_values;
 use function is_array;
 
 /**
@@ -48,6 +52,12 @@ final readonly class FieldCollectionsAdapter implements
 {
     use NestedNormalizeTrait;
     use ValidateObjectDataTrait;
+
+    /**
+     * Marker for callers (e.g. the portal): a collection save keeps the stored languages of an item
+     * the user may not edit, see keepItemLanguages()
+     */
+    public const bool KEEPS_ITEM_LANGUAGES = true;
 
     private const string TYPE_KEY = 'type';
 
@@ -79,6 +89,7 @@ final readonly class FieldCollectionsAdapter implements
 
         $fcData = $data[$key];
         $values = [];
+        $storedItems = $this->getStoredItems($element, $fieldDefinition, $fcData);
 
         foreach ($fcData as $index => $collectionRaw) {
             $contextData = $this->createFieldContextData(
@@ -88,6 +99,9 @@ final readonly class FieldCollectionsAdapter implements
                 $collectionRaw[self::TYPE_KEY],
                 $contextData
             );
+            if (isset($storedItems[$index])) {
+                $this->keepItemLanguages($contextData->getContextObject(), $storedItems[$index]);
+            }
 
             $collectionData = $this->processCollectionRaw(
                 $element,
@@ -173,6 +187,55 @@ final readonly class FieldCollectionsAdapter implements
     }
 
     /**
+     * The stored items, but only while the sent items match them in count and type per position: only then is an
+     * item's identity unambiguous, so no language value moves to another item or outlives a deleted one.
+     *
+     * @return array<int, AbstractData>
+     */
+    private function getStoredItems(Concrete $element, Fieldcollections $fieldDefinition, array $fcData): array
+    {
+        $stored = $this->getValidFieldValue($element, $fieldDefinition->getName());
+        if (!$stored instanceof Fieldcollection) {
+            return [];
+        }
+
+        $storedItems = array_values($stored->getItems());
+        $storedTypes = array_map(static fn (AbstractData $item) => $item->getType(), $storedItems);
+        $sentTypes = array_map(
+            static fn (mixed $collectionRaw) => is_array($collectionRaw) ? $collectionRaw[self::TYPE_KEY] ?? null : null,
+            array_values($fcData)
+        );
+
+        return $storedTypes === $sentTypes ? $storedItems : [];
+    }
+
+    /**
+     * Seeds the fresh item with the stored item's localized fields, so the localized write only overwrites the
+     * languages the user may edit and the others are kept instead of being dropped on save.
+     */
+    private function keepItemLanguages(mixed $item, AbstractData $storedItem): void
+    {
+        $definition = $this->fieldCollectionDefinition->getByKey($storedItem->getType());
+        if (!$item instanceof AbstractData ||
+            !$definition?->getFieldDefinition(LocalizedFieldsAdapter::LOCALIZED_FIELDS_KEY) instanceof Localizedfields
+        ) {
+            return;
+        }
+
+        $storedLocalizedField = $storedItem->get(LocalizedFieldsAdapter::LOCALIZED_FIELDS_KEY);
+        if (!$storedLocalizedField instanceof Localizedfield) {
+            return;
+        }
+
+        $storedLocalizedField->loadLazyData();
+        $localizedField = clone $storedLocalizedField;
+        // marks every kept language as dirty, the collection rewrites all of its items on save
+        $localizedField->setItems($storedLocalizedField->getItems());
+        $localizedField->setObject($item->getObject());
+        $item->set(LocalizedFieldsAdapter::LOCALIZED_FIELDS_KEY, $localizedField);
+    }
+
+    /**
      * @throws Exception
      */
     private function processCollectionRaw(
@@ -185,7 +248,7 @@ final readonly class FieldCollectionsAdapter implements
     ): array {
         $collectionData = [];
         $blockElement = $collectionRaw['data'] ?? null;
-        $collectionDef = Fieldcollection\Definition::getByKey($collectionRaw['type']);
+        $collectionDef = $this->fieldCollectionDefinition->getByKey($collectionRaw[self::TYPE_KEY]);
 
         foreach ($collectionDef?->getFieldDefinitions() as $elementName => $fd) {
             $adapter = $this->dataAdapterService->tryDataAdapter($fd->getFieldType());
