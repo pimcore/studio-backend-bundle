@@ -21,6 +21,11 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\De
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLocalizationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\QualifiedValueSerializerInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\StoreEngineResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ClassificationStoreAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
@@ -30,6 +35,8 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore as ClassificationstoreDefinition;
 use Pimcore\Model\DataObject\Classificationstore;
+use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
+use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
 
@@ -105,7 +112,7 @@ final class ClassificationStoreAdapterExplicitUserTest extends Unit
     {
         return $this->makeEmpty(Classificationstore::class, [
             'getObject' => $this->makeEmpty(Concrete::class),
-            'getActiveGroups' => [],
+            'getActiveGroups' => [10 => true],
             'getGroupCollectionMappings' => [],
         ]);
     }
@@ -117,8 +124,13 @@ final class ClassificationStoreAdapterExplicitUserTest extends Unit
             $this->makeEmpty(DefinitionCacheResolverInterface::class),
             $this->makeEmpty(DataAdapterServiceInterface::class),
             $this->makeEmpty(DataServiceInterface::class),
-            $this->makeEmpty(GroupConfigResolverInterface::class),
+            $this->makeEmpty(GroupConfigResolverInterface::class, ['getById' => new GroupConfig()]),
             $this->makeEmpty(InheritanceServiceInterface::class),
+            $this->makeEmpty(KeyLocalizationResolverInterface::class),
+            $this->makeEmpty(KeyQualifierResolverInterface::class),
+            $this->makeEmpty(KeyRelationResolverInterface::class, [
+                'getByGroups' => [10 => [$this->makeEmpty(KeyGroupRelation::class, ['getKeyId' => 100])]],
+            ]),
             $this->makeEmpty(LanguageServiceInterface::class, [
                 'getUserAllowedLanguagesWithLanguageIndependentValue' =>
                     function (Concrete $object, UserInterface $user): array {
@@ -127,8 +139,10 @@ final class ClassificationStoreAdapterExplicitUserTest extends Unit
                         return ['default', 'en'];
                     },
             ]),
+            $this->makeEmpty(QualifiedValueSerializerInterface::class),
             $this->makeEmpty(ServiceResolverInterface::class),
             $securityService,
+            $this->makeEmpty(StoreEngineResolverInterface::class),
             $this->makeEmpty(ToolResolverInterface::class, ['getValidLanguages' => ['en', 'de']]),
         );
     }
