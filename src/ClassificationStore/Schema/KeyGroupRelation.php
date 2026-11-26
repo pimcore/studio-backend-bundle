@@ -76,6 +76,13 @@ final class KeyGroupRelation implements AdditionalAttributesInterface
             nullable: true
         )]
         private readonly ?string $filterUnavailableReason = null,
+        #[Property(
+            description: 'Label of the key in the label language, else its name; null if the key is gone',
+            type: 'string',
+            example: 'Height',
+            nullable: true
+        )]
+        private readonly ?string $keyTitle = null,
     ) {
     }
 
@@ -127,5 +134,10 @@ final class KeyGroupRelation implements AdditionalAttributesInterface
     public function getFilterUnavailableReason(): ?string
     {
         return $this->filterUnavailableReason;
+    }
+
+    public function getKeyTitle(): ?string
+    {
+        return $this->keyTitle;
     }
 }
