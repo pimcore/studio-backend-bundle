@@ -14,10 +14,12 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection;
 
 use Codeception\Test\Unit;
+use InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\DependencyInjection\CompilerPass\McpToolPass;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolRegistry;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\CustomServiceIdMcpTool;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\DocBlockDescribedMcpTool;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\RemovedAttributeMcpTool;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -64,6 +66,21 @@ final class McpToolPassTest extends Unit
             $metadata['doc_tool']['description'],
         );
         $this->assertSame('', $metadata['undescribed_tool']['description']);
+    }
+
+    /**
+     * mcp/sdk 0.10 moved the attribute: without this the tool would vanish from every server unnoticed.
+     */
+    public function testAToolWithTheAttributeOfAnOlderSdkFailsTheCompile(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'uses the attribute "Mcp\\Capability\\Attribute\\McpTool", which mcp/sdk 0.10 moved. '
+            . 'Use "Mcp\\Server\\Capability\\Attribute\\McpTool" instead'
+        );
+        $this->expectExceptionMessageMatches('/Upgrade to 2026\.4\.0/');
+
+        $this->process([RemovedAttributeMcpTool::class => RemovedAttributeMcpTool::class]);
     }
 
     /**

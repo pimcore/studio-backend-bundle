@@ -3,6 +3,40 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
+  `^0.7 || ^0.8 || ^0.9`).
+  - Update with `composer update -W`, so that a locked older SDK is replaced.
+  - mcp/sdk 0.10 moved its classes without aliases. Change the imports in your own tools and servers:
+
+    | Before | After |
+    |---|---|
+    | `Mcp\Capability\Attribute\McpTool` | `Mcp\Server\Capability\Attribute\McpTool` |
+    | `Mcp\Capability\Attribute\Schema` | `Mcp\Server\Capability\Attribute\Schema` |
+    | `Mcp\Capability\*` | `Mcp\Server\Capability\*` |
+    | `Mcp\Server` (the class) | `Mcp\Server\Server` |
+    | `Mcp\Event\*` | `Mcp\Server\Event\*` |
+    | `Mcp\JsonRpc\MessageFactory` | `Mcp\Schema\MessageFactory` |
+    | `Mcp\Exception\ToolCallException` | `Mcp\Server\Exception\ToolCallException` |
+    | `Mcp\Exception\*` | `Mcp\Server\Exception\*`, `Mcp\Client\Exception\*` or `Mcp\Schema\Exception\*` |
+
+    The result and content classes under `Mcp\Schema\` (`CallToolResult`, `TextContent`, `ToolAnnotations`, ...) keep
+    their names. The [mcp/sdk changelog](https://github.com/modelcontextprotocol/php-sdk/blob/main/CHANGELOG.md)
+    has the full list.
+  - A tagged tool whose method still uses `Mcp\Capability\Attribute\McpTool` stops the container compile.
+  - Behaviour changes of mcp/sdk 0.10 your tools may meet:
+    - A parameter typed `mixed`, `object` or not at all receives `\stdClass` for a JSON object. A parameter typed
+      `array` receives arrays at every level, as before.
+    - A nullable parameter with a default receives `null` when the client sends `null`.
+    - `CallToolResult` sends an explicit `structuredContent: null`. Leave the argument out when there is none.
+    - A session saved by the earlier SDK is not accepted: the client reconnects. JSON-RPC batches are refused.
+  - On the Studio MCP servers, an object parameter no longer accepts an array: a client sends `{}`, `null` or leaves
+    the parameter out, not `[]`.
+  - On the Studio MCP servers, arguments that do not fit a tool are answered as a tool error (`isError: true`)
+    instead of the JSON-RPC error `-32602`.
+- [MCP] Deprecated: `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer` and
+  `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer`. mcp/sdk 0.10 keeps `{}` and `[]` apart,
+  so declare an object parameter with `#[Schema(type: 'object')]` instead. Both keep working on 2026.x, raise a
+  deprecation and are removed in 2027.1.
 - [Mercure] Changed: Studio works with Mercure 0.x and 1.x hubs (with or without `protocol_version_compatibility 8`)
   and detects the hub's protocol (`mercure_settings.protocol_version`, default `auto`).
   See [Mercure Setup](./01_Mercure_Setup.md).

@@ -14,11 +14,18 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Mcp\Server;
 
 use Codeception\Test\Unit;
-use Mcp\Capability\Registry\ElementReference;
-use Mcp\Capability\Registry\ReferenceHandlerInterface;
+use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\JsonRpc\Error;
+use Mcp\Schema\JsonRpc\Response;
+use Mcp\Schema\Request\CallToolRequest;
+use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\ToolAnnotations;
-use Mcp\Server;
+use Mcp\Server\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Registry\ElementReference;
+use Mcp\Server\Capability\Registry\ReferenceHandlerInterface;
 use Mcp\Server\Handler\Request\CallToolHandler;
+use Mcp\Server\Handler\Request\RequestHandlerInterface;
+use Mcp\Server\Server;
 use Mcp\Server\Session\SessionInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContext;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Dto\McpServerAccess;
@@ -26,10 +33,12 @@ use Pimcore\Bundle\StudioBackendBundle\Mcp\Dto\McpServerDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolReference;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolRegistryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Server\McpServerFactory;
+use Pimcore\Bundle\StudioBackendBundle\Mcp\Server\ToolArgumentErrorHandler;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\Builtin\PingTool;
 use Pimcore\Model\Version\CoauthorContext;
 use Psr\Log\NullLogger;
 use ReflectionProperty;
+use stdClass;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Psr16Cache;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -97,21 +106,110 @@ final class McpServerFactoryTest extends Unit
         $this->assertFalse($mcpCallContext->isInMcpCall());
     }
 
+    public function testArgumentsThatDoNotFitAreAnsweredAsAToolError(): void
+    {
+        $server = $this->argumentServer();
+
+        foreach ([['limit' => 'ten'], ['filter' => []], ['filter' => ['a']], ['limit' => 99999999999999999999.0]] as $arguments) {
+            $result = $this->call($server, 'arguments', $arguments);
+
+            $this->assertInstanceOf(Response::class, $result, (string) json_encode($arguments));
+            $this->assertTrue($result->result->isError, (string) json_encode($arguments));
+            $this->assertStringContainsString(
+                (string) array_key_first($arguments),
+                $result->result->content[0]->text
+            );
+        }
+    }
+
+    public function testAnEmptyObjectAndExplicitNullsReachTheTool(): void
+    {
+        $server = $this->argumentServer();
+
+        $filter = new stdClass();
+        $filter->name = new stdClass();
+        foreach ([['filter' => new stdClass()], ['filter' => null, 'limit' => null], ['filter' => $filter]] as $arguments) {
+            $result = $this->call($server, 'arguments', $arguments);
+
+            $this->assertInstanceOf(Response::class, $result);
+            $this->assertFalse($result->result->isError, (string) json_encode($arguments));
+        }
+
+        // An array parameter receives arrays at every level.
+        $this->assertSame('{"filter":{"name":[]},"limit":null}', $result->result->content[0]->text);
+    }
+
+    public function testAnUnknownToolStaysAProtocolError(): void
+    {
+        $result = $this->call($this->argumentServer(), 'nope', []);
+
+        $this->assertInstanceOf(Error::class, $result);
+        $this->assertSame(Error::INVALID_PARAMS, $result->code);
+    }
+
+    private function argumentServer(): Server
+    {
+        $registry = $this->createMock(McpToolRegistryInterface::class);
+        $registry->method('get')->willReturn(new McpToolReference(
+            name: 'arguments',
+            title: 'Arguments',
+            description: 'Echoes its arguments.',
+            annotations: new ToolAnnotations(readOnlyHint: true),
+            outputSchema: null,
+            className: ArgumentEchoTool::class,
+            method: 'execute',
+        ));
+        $registry->method('getLocator')->willReturn(new ServiceLocator([
+            ArgumentEchoTool::class => static fn (): ArgumentEchoTool => new ArgumentEchoTool(),
+        ]));
+
+        return (new McpServerFactory(
+            $registry,
+            new Psr16Cache(new ArrayAdapter()),
+            new NullLogger(),
+            new CoauthorContext(),
+            new McpCallContext(),
+        ))->createServer($this->definition(['arguments']));
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     */
+    private function call(Server $server, string $tool, array $arguments): Response|Error
+    {
+        $request = (new CallToolRequest($tool, $arguments))->withId(1);
+
+        return $this->toolCallHandlerOf($server)->handle($request, $this->createMock(SessionInterface::class));
+    }
+
+    /**
+     * The handler that serves tools/call: the first one of the built server that supports it.
+     */
+    private function toolCallHandlerOf(Server $server): RequestHandlerInterface
+    {
+        $protocol = (new ReflectionProperty($server, 'protocol'))->getValue($server);
+        $request = (new CallToolRequest('any', []))->withId(1);
+
+        foreach ((new ReflectionProperty($protocol, 'requestHandlers'))->getValue($protocol) as $handler) {
+            if ($handler->supports($request)) {
+                return $handler;
+            }
+        }
+
+        $this->fail('The built server has no call-tool handler.');
+    }
+
     /**
      * The SDK keeps the handler private; read it from the call-tool handler of the built server.
      */
     private function referenceHandlerOf(Server $server): ReferenceHandlerInterface
     {
-        $protocol = (new ReflectionProperty($server, 'protocol'))->getValue($server);
-        $handlers = (new ReflectionProperty($protocol, 'requestHandlers'))->getValue($protocol);
+        $handler = $this->toolCallHandlerOf($server);
+        $this->assertInstanceOf(ToolArgumentErrorHandler::class, $handler);
+        $callToolHandler = (new ReflectionProperty($handler, 'inner'))->getValue($handler);
+        $this->assertInstanceOf(CallToolHandler::class, $callToolHandler);
 
-        foreach ($handlers as $handler) {
-            if ($handler instanceof CallToolHandler) {
-                return (new ReflectionProperty($handler, 'referenceHandler'))->getValue($handler);
-            }
-        }
-
-        $this->fail('The built server has no call-tool handler.');
+        return (new ReflectionProperty($callToolHandler, 'referenceHandler'))->getValue($callToolHandler);
     }
 
     private function factory(): McpServerFactory
@@ -185,5 +283,21 @@ final class RecordingCoauthorTool
         ];
 
         return 'done';
+    }
+}
+
+/**
+ * A tool with an optional object and an optional integer parameter, as the bundles declare them.
+ */
+final class ArgumentEchoTool
+{
+    /**
+     * @param array<string, mixed>|null $filter
+     */
+    public function execute(
+        #[Schema(type: 'object')] ?array $filter = null,
+        #[Schema(type: 'integer')] ?int $limit = null,
+    ): CallToolResult {
+        return new CallToolResult([new TextContent((string) json_encode(['filter' => $filter, 'limit' => $limit]))]);
     }
 }
