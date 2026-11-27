@@ -27,6 +27,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyObjectRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\MultiValue as MultiValueDefinition;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
@@ -46,6 +47,11 @@ use function array_map;
 final class MultiValueAdvancedRelationAdapterTest extends Unit
 {
     private const string KEY = 'f290_relation';
+
+    /**
+     * A key's name is a label, not an identifier (core keeps stores with names like this one).
+     */
+    private const string LABEL_KEY = 'Voltage Type';
 
     private const string CLASS_ID = 'F290';
 
@@ -81,6 +87,98 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
         );
 
         $this->assertSlotsStoreAndReadBack($definition, $innerAdapter, ObjectMetadata::class);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testAC1AdvancedManyToManyRelationSlotsStoreUnderALabelKeyName(): void
+    {
+        $definition = $this->createMultiValue(new AdvancedManyToManyRelation(), self::LABEL_KEY);
+        $innerAdapter = new AdvancedManyToManyRelationAdapter(
+            $this->createRelationDataService(),
+            $this->makeEmpty(ServiceResolverInterface::class, [
+                'getElementById' => fn (string $type, int $id): Concrete => $this->createObject($id),
+            ])
+        );
+
+        $this->assertSlotsStoreAndReadBack($definition, $innerAdapter, ElementMetadata::class, self::LABEL_KEY);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testAC2AdvancedManyToManyObjectRelationSlotsStoreUnderALabelKeyName(): void
+    {
+        $delegate = new AdvancedManyToManyObjectRelation();
+        $delegate->setAllowedClassId(self::CLASS_ID);
+        $definition = $this->createMultiValue($delegate, self::LABEL_KEY);
+        $innerAdapter = new AdvancedManyToManyObjectRelationAdapter(
+            $this->makeEmpty(ConcreteObjectResolverInterface::class, [
+                'getById' => fn (int $id): Concrete => $this->createObject($id),
+            ]),
+            $this->createRelationDataService()
+        );
+
+        $this->assertSlotsStoreAndReadBack($definition, $innerAdapter, ObjectMetadata::class, self::LABEL_KEY);
+    }
+
+    /**
+     * Any other inner type of a key named by a label is written, read and exported as before: the
+     * name it is handed is not put through the identifier check of a class field's name.
+     *
+     * @throws Exception
+     */
+    public function testAC3InputInnerTypeOfALabelKeyIsWrittenReadAndExported(): void
+    {
+        $definition = new MultiValueDefinition();
+        $definition->name = self::LABEL_KEY;
+        $definition->setDelegate(new Input());
+        $seen = [];
+        $adapter = new MultiValueAdapter(
+            $this->makeEmpty(DataAdapterServiceInterface::class, [
+                'tryDataAdapter' => $this->makeEmpty(SetterDataInterface::class, [
+                    'getDataForSetter' => static function (
+                        Concrete $element,
+                        Data $fieldDefinition,
+                        string $key,
+                        array $data
+                    ) use (&$seen): mixed {
+                        $seen[] = $fieldDefinition->getName();
+
+                        return $data[$key];
+                    },
+                ]),
+            ]),
+            $this->makeEmpty(DataServiceInterface::class, [
+                'getNormalizedValue' => static function (mixed $value, Data $fieldDefinition) use (&$seen): mixed {
+                    $seen[] = $fieldDefinition->getName();
+
+                    return $value;
+                },
+                'getExportFieldValue' => static function (Concrete $object, Data $fieldDefinition) use (&$seen): string {
+                    $seen[] = $fieldDefinition->getName();
+
+                    return '230';
+                },
+            ])
+        );
+
+        $this->assertSame('230', $adapter->getDataForSetter(
+            $this->makeEmpty(Concrete::class),
+            $definition,
+            self::LABEL_KEY,
+            [self::LABEL_KEY => '230'],
+            $this->makeEmpty(UserInterface::class)
+        ));
+        $this->assertSame('230', $adapter->normalize('230', $definition));
+        $this->assertSame('230', $adapter->getExportData(
+            $this->makeEmpty(Concrete::class),
+            $definition,
+            self::LABEL_KEY
+        ));
+        $this->assertSame([self::LABEL_KEY, self::LABEL_KEY, self::LABEL_KEY], $seen);
+        $this->assertNull($definition->getDelegate()->getName(), 'the stored key definition is not changed');
     }
 
     /**
@@ -163,7 +261,8 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
     private function assertSlotsStoreAndReadBack(
         MultiValueDefinition $definition,
         SetterDataInterface $innerAdapter,
-        string $metadataClass
+        string $metadataClass,
+        string $key = self::KEY
     ): void {
         $readBy = [];
         $adapter = new MultiValueAdapter(
@@ -188,8 +287,8 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
             $stored[$slot] = $adapter->getDataForSetter(
                 $this->makeEmpty(Concrete::class),
                 $definition,
-                self::KEY,
-                [self::KEY => [$this->createRelation($id, $slot)]],
+                $key,
+                [$key => [$this->createRelation($id, $slot)]],
                 $this->makeEmpty(UserInterface::class)
             );
         }
@@ -197,27 +296,28 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
         foreach ($slots as $slot => $id) {
             $this->assertCount(1, $stored[$slot], $slot);
             $this->assertInstanceOf($metadataClass, $stored[$slot][0], $slot);
-            $this->assertSame(self::KEY, $stored[$slot][0]->getFieldname(), $slot);
+            $this->assertSame($key, $stored[$slot][0]->getFieldname(), $slot);
             $this->assertSame($slot, $stored[$slot][0]->getNote(), $slot);
             $this->assertSame(
-                [['id' => $id, 'fieldname' => self::KEY, 'note' => $slot]],
+                [['id' => $id, 'fieldname' => $key, 'note' => $slot]],
                 $adapter->normalize($stored[$slot], $definition),
                 $slot
             );
         }
 
-        $this->assertSame([self::KEY, self::KEY], $readBy, 'the inner type reads under the key\'s name');
+        $this->assertSame([$key, $key], $readBy, 'the inner type reads under the key\'s name');
         $this->assertNull(
             $definition->getDelegate()->getName(),
             'the stored key definition is not changed'
         );
     }
 
-    private function createMultiValue(Data $delegate): MultiValueDefinition
+    private function createMultiValue(Data $delegate, string $key = self::KEY): MultiValueDefinition
     {
         $delegate->setColumns([['key' => 'note', 'type' => 'text', 'position' => 1]]);
         $definition = new MultiValueDefinition();
-        $definition->setName(self::KEY);
+        // assigned the way core names a key: a label, which Data::setName() would refuse
+        $definition->name = $key;
         $definition->setDelegate($delegate);
 
         return $definition;

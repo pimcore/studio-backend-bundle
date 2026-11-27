@@ -127,7 +127,9 @@ final readonly class MultiValueAdapter implements SetterDataInterface, DataNorma
     /**
      * The key's inner type, named like the key when it carries no name of its own. Core builds the
      * delegate from its blob as it stands and names only the wrapper, so the inner type is a copy:
-     * the definition core keeps for the key is not changed.
+     * the definition core keeps for the key is not changed. The name is assigned the way core names
+     * the key ({@see \Pimcore\Model\DataObject\Classificationstore\Service}): a key's name is a label
+     * like "Voltage Type", which the identifier check of {@see Data::setName()} refuses.
      */
     private function getNamedDelegate(MultiValueDefinition $fieldDefinition): Data|array|null
     {
@@ -138,7 +140,7 @@ final readonly class MultiValueAdapter implements SetterDataInterface, DataNorma
         }
 
         $namedDelegate = clone $delegate;
-        $namedDelegate->setName($name);
+        $namedDelegate->name = $name;
 
         return $namedDelegate;
     }
