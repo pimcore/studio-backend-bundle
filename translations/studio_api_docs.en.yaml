@@ -1466,9 +1466,10 @@ user_reset_password_summary: Sending username to reset password.
 user_send_invitation_description: |
   Send an invitation mail to the user identified by <strong>{id}</strong>. <br>
   The mail carries a one time login link to the Studio reset password route, valid for 24 hours, that
-  lets the user set their own password. The link is built from the configured origin. <br>
-  The user must be active and must have a valid email address. A user without a password is given a
-  throwaway one, so the login token is accepted.
+  lets the user set their own password. The host and port of the link are taken from the main domain in
+  the system settings, never from the request's Host header. <br>
+  The user must be active and must have a valid email address, and a main domain must be configured.
+  A user without a password is given a throwaway one, so the login token is accepted.
 user_send_invitation_summary: Send an invitation link to a user by ID
 user_token_link_get_description: |
   Generate a login link with a token for a user based on the provided user <strong>{id}</strong>. <br>
@@ -2055,6 +2056,17 @@ class_select_option_get_usages_description: |
     Get the list of class definitions and fields that use a specific select option configuration.
 class_select_option_get_usages_summary: Get usages of a select option configuration
 class_select_option_get_usages_success_response: List of classes and fields using the select option configuration
+class_select_option_export_description: |
+    Export a select option configuration as JSON for the given <strong>{id}</strong>.
+    The <strong>{id}</strong> must be an ID of an existing select option configuration.
+class_select_option_export_summary: Export a select option configuration as JSON
+class_select_option_export_success_response: Exported select option configuration as JSON
+class_select_option_import_description: |
+    Import a select option configuration from a previously exported JSON file for the given <strong>{id}</strong>.
+    Replaces the configuration data and keeps the <strong>{id}</strong>; an ID inside the file is ignored.
+    Admin-only configurations require admin access.
+class_select_option_import_summary: Import a select option configuration from JSON file
+class_select_option_import_success_response: Successfully imported select option configuration
 class_custom_layout_get: Get custom layout by given id
 class_custom_layout_get_description: Get custom layout by given id
 class_custom_layout_get_summary: Get custom layout by given id
