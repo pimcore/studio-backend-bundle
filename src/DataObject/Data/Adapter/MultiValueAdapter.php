@@ -43,6 +43,10 @@ use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
  * wrapper rather than refusing the definition blob"). Answering null instead would write null over
  * the value the request supplied, under a successful response.
  *
+ * The inner type is handed over under the key's own name ({@see self::getNamedDelegate()}): the
+ * delegate blob Studio's key dialog writes carries none, and the advanced relation adapters name
+ * each relation's metadata after the definition they are given.
+ *
  * @internal
  */
 #[AutoconfigureTag(DataAdapterLoaderInterface::ADAPTER_TAG)]
@@ -67,7 +71,7 @@ final readonly class MultiValueAdapter implements SetterDataInterface, DataNorma
             return null;
         }
 
-        $delegateFieldDefinition = $fieldDefinition->getDelegate();
+        $delegateFieldDefinition = $this->getNamedDelegate($fieldDefinition);
         if (!$delegateFieldDefinition instanceof Data) {
             // no inner type to convert the value, so it is stored as it stands - never as null,
             // which the write would put at the slot in place of what was supplied
@@ -93,7 +97,7 @@ final readonly class MultiValueAdapter implements SetterDataInterface, DataNorma
             return null;
         }
 
-        $delegateFieldDefinition = $fieldDefinition->getDelegate();
+        $delegateFieldDefinition = $this->getNamedDelegate($fieldDefinition);
         if (!$delegateFieldDefinition instanceof Data) {
             return $value;
         }
@@ -118,6 +122,25 @@ final readonly class MultiValueAdapter implements SetterDataInterface, DataNorma
         // the inner type converts nothing of its own, the way one with no adapter is stored by the
         // unqualified path: the supplied value is the value, and null here would destroy it
         return $data[$key] ?? null;
+    }
+
+    /**
+     * The key's inner type, named like the key when it carries no name of its own. Core builds the
+     * delegate from its blob as it stands and names only the wrapper, so the inner type is a copy:
+     * the definition core keeps for the key is not changed.
+     */
+    private function getNamedDelegate(MultiValueDefinition $fieldDefinition): Data|array|null
+    {
+        $delegate = $fieldDefinition->getDelegate();
+        $name = $fieldDefinition->getName();
+        if (!$delegate instanceof Data || ($delegate->getName() ?? '') !== '' || ($name ?? '') === '') {
+            return $delegate;
+        }
+
+        $namedDelegate = clone $delegate;
+        $namedDelegate->setName($name);
+
+        return $namedDelegate;
     }
 
     /**
@@ -146,7 +169,7 @@ final readonly class MultiValueAdapter implements SetterDataInterface, DataNorma
             return '';
         }
 
-        $delegateFieldDefinition = $fieldDefinition->getDelegate();
+        $delegateFieldDefinition = $this->getNamedDelegate($fieldDefinition);
         if (!$delegateFieldDefinition instanceof Data) {
             // no inner type to format the value, so the wrapper's own export stands
             return $fieldDefinition->getForCsvExport($object, $contextData?->getLegacyParameters() ?? []);
