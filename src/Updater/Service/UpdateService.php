@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataT
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
@@ -31,18 +32,16 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Folder;
 use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Element\DuplicateFullPathException;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\ValidationException;
-use Pimcore\Model\UserInterface;
-use function array_key_exists;
 use function in_array;
 use function sprintf;
 
@@ -54,8 +53,6 @@ final readonly class UpdateService implements UpdateServiceInterface
     use ElementProviderTrait;
     use ValidateObjectDataTrait;
 
-    private const PARENT_ID_KEY = 'parentId';
-
     public function __construct(
         private AdapterLoaderInterface $adapterLoader,
         private DataObjectDataService $objectDataService,
@@ -65,6 +62,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         private ElementIndexServiceInterface $indexService,
         private ElementSaveServiceInterface $elementSaveService,
         private CoauthorServiceInterface $coauthorService,
+        private ElementPlacementPermissionServiceInterface $placementPermissionService,
     ) {
     }
 
@@ -76,9 +74,11 @@ final readonly class UpdateService implements UpdateServiceInterface
     {
         $user = $this->securityService->getCurrentUser();
         $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
-        $element = $this->getLatestElement($this->getElement($this->serviceResolver, $elementType, $id), $data, $task);
+        $storedElement = $this->getElement($this->serviceResolver, $elementType, $id);
+        $this->placementPermissionService->checkPlacementPermissions($storedElement, $data, $user);
+        $element = $this->getLatestElement($storedElement, $data, $task);
 
-        if ($element instanceof Concrete && $this->requiresSavePermission($task)) {
+        if (($element instanceof Concrete || $element instanceof Document) && $this->requiresSavePermission($task)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         }
 
@@ -86,8 +86,13 @@ final readonly class UpdateService implements UpdateServiceInterface
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
 
-        if ($element instanceof Document) {
-            $this->checkDocumentPermissions($element, $user, $data, $task);
+        // Data object folders have no publish state, so every task writes them.
+        if ($element instanceof DataObjectFolder) {
+            $this->securityService->hasElementPermissions(
+                $element,
+                $user,
+                [ElementPermissions::VIEW_PERMISSION, ElementPermissions::SAVE_PERMISSION]
+            );
         }
 
         if (isset($data[self::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
@@ -147,39 +152,6 @@ final readonly class UpdateService implements UpdateServiceInterface
             [ElementSaveTasks::PUBLISH->value, ElementSaveTasks::UNPUBLISH->value],
             true
         );
-    }
-
-    /**
-     * Writing document data requires the workspace `save` permission on the document; moving it to
-     * another parent additionally requires the `create` permission on the destination document.
-     *
-     * @throws ForbiddenException|NotFoundException
-     */
-    private function checkDocumentPermissions(
-        Document $document,
-        UserInterface $user,
-        array $data,
-        ?string $task
-    ): void {
-        if ($this->requiresSavePermission($task)) {
-            $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
-        }
-
-        if (!array_key_exists(self::PARENT_ID_KEY, $data)) {
-            return;
-        }
-
-        if ($data[self::PARENT_ID_KEY] === null) {
-            return;
-        }
-
-        $parentId = (int)$data[self::PARENT_ID_KEY];
-        if ($parentId === $document->getParentId()) {
-            return;
-        }
-
-        $destination = $this->getElement($this->serviceResolver, ElementTypes::TYPE_DOCUMENT, $parentId);
-        $this->securityService->hasElementPermission($destination, $user, ElementPermissions::CREATE_PERMISSION);
     }
 
     private function getLatestElement(

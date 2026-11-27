@@ -15,16 +15,20 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Patcher\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Agent\JobExecutionAgentInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionService;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\AdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchService;
@@ -38,6 +42,7 @@ use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version\CoauthorContext;
@@ -205,6 +210,47 @@ final class PatchServiceTest extends Unit
      * Regression test for pimcore/platform-version#376: a validation failure during a PATCH must reach
      * the client as a 422, not as a generic saving error.
      */
+    /**
+     * @dataProvider deniedPlacementProvider
+     */
+    public function testPatchWithoutThePermissionForKeyOrParentChangeSavesNothing(array $patch, string $denied): void
+    {
+        $element = $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+        $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => static function ($element, $user, string $permission) use ($denied): void {
+                if ($permission === $denied || $denied === '*') {
+                    throw new ForbiddenException('denied');
+                }
+            },
+        ]);
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            placementPermissionService: new ElementPlacementPermissionService(
+                $securityService,
+                $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $element]),
+            )
+        );
+
+        try {
+            $service->patchElement($element, ElementTypes::TYPE_OBJECT, $patch, $this->user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($saved);
+        }
+    }
+
+    public static function deniedPlacementProvider(): array
+    {
+        return [
+            'rename without rename' => [['key' => 'new'], 'rename'],
+            'move without create on the new parent' => [['parentId' => 5], 'create'],
+            'move without settings or rename on the element' => [['parentId' => 5], '*'],
+        ];
+    }
+
     public function testPatchMapsValidationExceptionToFieldValidationFailed(): void
     {
         $service = $this->createService(static function (): void {
@@ -535,8 +581,11 @@ final class PatchServiceTest extends Unit
         return array_map(static fn (array $item) => [$item['id'], $item['type']], $items);
     }
 
-    private function createService(callable $onSave, ?DataAdapterServiceInterface $dataAdapterService = null): PatchService
-    {
+    private function createService(
+        callable $onSave,
+        ?DataAdapterServiceInterface $dataAdapterService = null,
+        ?ElementPlacementPermissionServiceInterface $placementPermissionService = null
+    ): PatchService {
         return new PatchService(
             adapterLoader: $this->makeEmpty(AdapterLoaderInterface::class, [
                 'loadAdapters' => [],
@@ -550,6 +599,8 @@ final class PatchServiceTest extends Unit
             ]),
             securityService: $this->makeEmpty(SecurityServiceInterface::class),
             coauthorService: new CoauthorService($this->coauthorContext),
+            placementPermissionService: $placementPermissionService
+                ?? $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
         );
     }
 }

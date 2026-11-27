@@ -20,6 +20,8 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface a
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionService;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
@@ -27,16 +29,22 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Updater\Service\AdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Updater\Service\UpdateService;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\VersionCoauthor;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
+use Pimcore\Model\Version;
 use Pimcore\Model\Version\CoauthorContext;
+use ReflectionClass;
 use RuntimeException;
+use function array_map;
+use function in_array;
 use function str_repeat;
 
 /**
@@ -86,6 +94,10 @@ final class UpdateServiceTest extends Unit
             indexService: $this->createMock(ElementIndexServiceInterface::class),
             elementSaveService: $this->saveService,
             coauthorService: new CoauthorService($this->coauthorContext),
+            placementPermissionService: new ElementPlacementPermissionService(
+                $this->securityService,
+                $this->serviceResolver,
+            ),
         );
     }
 
@@ -329,7 +341,108 @@ final class UpdateServiceTest extends Unit
                 'save' => $onSave,
             ]),
             coauthorService: new CoauthorService($this->coauthorContext),
+            placementPermissionService: $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
         );
+    }
+
+    /**
+     * @dataProvider elementProvider
+     */
+    public function testRenameWithoutRenamePermissionIsDeniedBeforeAnyWrite(string $class): void
+    {
+        $element = $this->elementMock($class, 2, 1, 'old');
+        $this->resolve([2 => $element]);
+        $this->denyPermissions([ElementPermissions::RENAME_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('asset', 2, ['key' => 'new']);
+    }
+
+    /**
+     * @dataProvider elementProvider
+     */
+    public function testMoveWithoutCreatePermissionOnNewParentIsDenied(string $class): void
+    {
+        $element = $this->elementMock($class, 2, 1, 'old');
+        $target = $this->elementMock($class, 5, 1, 'target');
+        $this->resolve([2 => $element, 5 => $target]);
+        $this->denyPermissions([ElementPermissions::CREATE_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('asset', 2, ['parentId' => 5]);
+    }
+
+    public static function elementProvider(): array
+    {
+        return [
+            'asset' => [Asset::class],
+            'document' => [Page::class],
+            'data object' => [Concrete::class],
+            'data object folder' => [DataObjectFolder::class],
+        ];
+    }
+
+    /**
+     * @dataProvider deniedFolderPermissionProvider
+     */
+    public function testDataObjectFolderUpdateNeedsViewAndSavePermission(string $denied, ?string $task): void
+    {
+        $folder = $this->elementMock(DataObjectFolder::class, 2, 1, 'old');
+        $this->resolve([2 => $folder]);
+        $this->denyPermissions([$denied]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('data-object', 2, $task === null ? [] : ['task' => $task]);
+    }
+
+    public static function deniedFolderPermissionProvider(): array
+    {
+        return [
+            'no view' => [ElementPermissions::VIEW_PERMISSION, null],
+            'no save' => [ElementPermissions::SAVE_PERMISSION, null],
+            'publish task does not skip the save check' => [ElementPermissions::SAVE_PERMISSION, 'publish'],
+        ];
+    }
+
+    public function testDataObjectFolderWithViewAndSaveIsPersisted(): void
+    {
+        $folder = $this->elementMock(DataObjectFolder::class, 2, 1, 'old');
+        $this->resolve([2 => $folder]);
+        $this->denyPermissions([ElementPermissions::RENAME_PERMISSION, ElementPermissions::CREATE_PERMISSION]);
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('data-object', 2, ['key' => 'old', 'parentId' => 1, 'task' => 'save']);
+    }
+
+    public function testKeyAndParentAreComparedWithTheStoredElementNotTheDraft(): void
+    {
+        // Version is final and its constructor needs the booted container.
+        $version = (new ReflectionClass(Version::class))->newInstanceWithoutConstructor();
+        $version->setData($this->elementMock(Page::class, 2, 1, 'draft-key'));
+        // getLatestVersion() is served by the DAO through __call(), so a mock cannot configure it.
+        $stored = new class() extends Page {
+            public ?Version $latestVersion = null;
+
+            public function getLatestVersion(?int $userId = null): ?Version
+            {
+                return $this->latestVersion;
+            }
+        };
+        $stored->setId(2)->setParentId(1)->setKey('old');
+        $stored->latestVersion = $version;
+        $this->resolve([2 => $stored]);
+        $this->denyPermissions([ElementPermissions::RENAME_PERMISSION]);
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('document', 2, ['key' => 'draft-key', 'useDraftData' => true]);
     }
 
     public function testDocumentUpdateWithoutSavePermissionIsDenied(): void
@@ -356,7 +469,7 @@ final class UpdateServiceTest extends Unit
         $this->adapterLoader->method('loadAdapters')->willReturn([]);
         $this->saveService->expects($this->once())->method('save');
 
-        $this->service->update('document', 2, ['key' => 'x', 'task' => 'save']);
+        $this->service->update('document', 2, ['key' => 'document-2', 'task' => 'save']);
     }
 
     public function testDocumentPublishDoesNotRequireSaveInUpdateService(): void
@@ -459,11 +572,39 @@ final class UpdateServiceTest extends Unit
 
     private function documentMock(int $id, int $parentId): MockObject&Page
     {
-        $document = $this->createMock(Page::class);
-        $document->method('getId')->willReturn($id);
-        $document->method('getParentId')->willReturn($parentId);
+        return $this->elementMock(Page::class, $id, $parentId, 'document-' . $id);
+    }
 
-        return $document;
+    /**
+     * @template T of ElementInterface
+     *
+     * @param class-string<T> $class
+     *
+     * @return MockObject&T
+     */
+    private function elementMock(string $class, int $id, int $parentId, string $key): MockObject
+    {
+        $element = $this->createMock($class);
+        $element->method('getId')->willReturn($id);
+        $element->method('getParentId')->willReturn($parentId);
+        $element->method('getKey')->willReturn($key);
+
+        return $element;
+    }
+
+    private function denyPermissions(array $denied): void
+    {
+        $deny = static function (string $permission) use ($denied): void {
+            if (in_array($permission, $denied, true)) {
+                throw new ForbiddenException('denied');
+            }
+        };
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static fn ($element, $user, string $permission) => $deny($permission));
+        $this->securityService->method('hasElementPermissions')
+            ->willReturnCallback(static function ($element, $user, array $permissions) use ($deny): void {
+                array_map($deny, $permissions);
+            });
     }
 
     private function resolve(array $elements): void
