@@ -494,10 +494,14 @@ final class UpdateServiceTest extends Unit
             'data object folder' => [DataObjectFolder::class, $data],
             'publish task' => [Concrete::class, $data + ['task' => ElementSaveTasks::PUBLISH->value]],
             'empty list removes all properties' => [Asset::class, ['properties' => []]],
+            'null' => [Asset::class, ['properties' => null]],
         ];
     }
 
-    public function testPropertiesUpdateWithPropertiesPermissionIsPersisted(): void
+    /**
+     * @dataProvider checkedPermissionsProvider
+     */
+    public function testPropertiesPermissionIsOnlyCheckedForPropertiesUpdates(array $data, array $expected): void
     {
         $asset = $this->createMock(Asset::class);
         $this->resolve([4 => $asset]);
@@ -509,9 +513,17 @@ final class UpdateServiceTest extends Unit
         $this->adapterLoader->method('loadAdapters')->willReturn([]);
         $this->saveService->expects($this->once())->method('save');
 
-        $this->service->update('asset', 4, ['properties' => []]);
+        $this->service->update('asset', 4, $data);
 
-        $this->assertSame(['publish', 'properties'], $permissions);
+        $this->assertSame($expected, $permissions);
+    }
+
+    public static function checkedPermissionsProvider(): array
+    {
+        return [
+            'with properties' => [['properties' => []], ['publish', 'properties']],
+            'without properties' => [[], ['publish']],
+        ];
     }
 
     private function documentMock(int $id, int $parentId): MockObject&Page
