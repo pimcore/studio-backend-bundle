@@ -48,6 +48,8 @@ final class UpdateServiceTest extends Unit
 {
     private const int ELEMENT_ID = 42;
 
+    private const string PROPERTIES = 'properties';
+
     private Asset $element;
 
     private CoauthorContext $coauthorContext;
@@ -468,7 +470,7 @@ final class UpdateServiceTest extends Unit
         $this->resolve([5 => $element]);
         $this->securityService->method('hasElementPermission')
             ->willReturnCallback(static function ($element, $user, string $permission): void {
-                if ($permission === 'properties') {
+                if ($permission === self::PROPERTIES) {
                     throw new ForbiddenException('denied');
                 }
             });
@@ -484,7 +486,7 @@ final class UpdateServiceTest extends Unit
 
     public static function propertiesWithoutPermissionProvider(): array
     {
-        $data = ['properties' => [['key' => 'a', 'type' => 'text', 'data' => 'b', 'inheritable' => false]]];
+        $data = [self::PROPERTIES => [['key' => 'a', 'type' => 'text', 'data' => 'b', 'inheritable' => false]]];
 
         return [
             'asset' => [Asset::class, $data],
@@ -493,8 +495,8 @@ final class UpdateServiceTest extends Unit
             'data object' => [Concrete::class, $data],
             'data object folder' => [DataObjectFolder::class, $data],
             'publish task' => [Concrete::class, $data + ['task' => ElementSaveTasks::PUBLISH->value]],
-            'empty list removes all properties' => [Asset::class, ['properties' => []]],
-            'null' => [Asset::class, ['properties' => null]],
+            'empty list removes all properties' => [Asset::class, [self::PROPERTIES => []]],
+            'null' => [Asset::class, [self::PROPERTIES => null]],
         ];
     }
 
@@ -521,7 +523,7 @@ final class UpdateServiceTest extends Unit
     public static function checkedPermissionsProvider(): array
     {
         return [
-            'with properties' => [['properties' => []], ['publish', 'properties']],
+            'with properties' => [[self::PROPERTIES => []], ['publish', self::PROPERTIES]],
             'without properties' => [[], ['publish']],
         ];
     }
