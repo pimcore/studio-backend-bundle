@@ -38,6 +38,7 @@ use Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\Builtin\PingTool;
 use Pimcore\Model\Version\CoauthorContext;
 use Psr\Log\NullLogger;
 use ReflectionProperty;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Psr16Cache;
@@ -147,20 +148,33 @@ final class McpServerFactoryTest extends Unit
         $this->assertSame(Error::INVALID_PARAMS, $result->code);
     }
 
+    public function testACrashingToolStaysAProtocolError(): void
+    {
+        $result = $this->call($this->serverWithTool('crash', new CrashingTool()), 'crash', []);
+
+        $this->assertInstanceOf(Error::class, $result);
+        $this->assertSame(Error::INTERNAL_ERROR, $result->code);
+    }
+
     private function argumentServer(): Server
+    {
+        return $this->serverWithTool('arguments', new ArgumentEchoTool());
+    }
+
+    private function serverWithTool(string $name, object $tool): Server
     {
         $registry = $this->createMock(McpToolRegistryInterface::class);
         $registry->method('get')->willReturn(new McpToolReference(
-            name: 'arguments',
-            title: 'Arguments',
-            description: 'Echoes its arguments.',
+            name: $name,
+            title: ucfirst($name),
+            description: 'Test tool.',
             annotations: new ToolAnnotations(readOnlyHint: true),
             outputSchema: null,
-            className: ArgumentEchoTool::class,
+            className: $tool::class,
             method: 'execute',
         ));
         $registry->method('getLocator')->willReturn(new ServiceLocator([
-            ArgumentEchoTool::class => static fn (): ArgumentEchoTool => new ArgumentEchoTool(),
+            $tool::class => static fn (): object => $tool,
         ]));
 
         return (new McpServerFactory(
@@ -169,7 +183,7 @@ final class McpServerFactoryTest extends Unit
             new NullLogger(),
             new CoauthorContext(),
             new McpCallContext(),
-        ))->createServer($this->definition(['arguments']));
+        ))->createServer($this->definition([$name]));
     }
 
     /**
@@ -283,6 +297,17 @@ final class RecordingCoauthorTool
         ];
 
         return 'done';
+    }
+}
+
+/**
+ * A tool that fails on its own, whatever it is called with.
+ */
+final class CrashingTool
+{
+    public function execute(): string
+    {
+        throw new RuntimeException('boom');
     }
 }
 
