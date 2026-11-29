@@ -160,7 +160,7 @@ final readonly class UpdateService implements UpdateServiceInterface
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
 
-        // Data object folders have no publish state, so every task writes them. View: the folder is returned afterwards.
+        // Data object folders have no publish state: every task writes them. View: the folder is returned afterwards.
         if ($element instanceof DataObjectFolder) {
             $this->securityService->hasElementPermissions(
                 $element,
