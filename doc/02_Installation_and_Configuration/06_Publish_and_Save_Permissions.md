@@ -30,6 +30,11 @@ publish task is sent along with it.
 
 Assets have no `save` permission. The `publish` permission is their edit permission.
 
+## Properties
+
+An update that contains `properties` additionally requires the `properties` workspace permission on the element, for
+assets, documents and data objects, with every task. Without it the whole request is rejected with `403`.
+
 ## Practical Consequences
 
 - Grant `publish` (and `unpublish`) only to users who are also trusted to change the content of the data objects in

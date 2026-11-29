@@ -2,6 +2,12 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2026.3.8
+- [Properties] Fixed: updating an asset, document or data object with `properties` requires the `properties` workspace
+  permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
+  `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
+  affected.
+
 ## Upgrade to 2026.3.5
 - [Data Objects] Fixed: `POST /data-objects/select-options` resolves the keys of a classification store, so select
   and multiselect keys with an options provider load their options. They are addressed as
