@@ -44,6 +44,7 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use function in_array;
+use function is_bool;
 use function sprintf;
 
 /**
@@ -53,6 +54,8 @@ final readonly class UpdateService implements UpdateServiceInterface
 {
     use ElementProviderTrait;
     use ValidateObjectDataTrait;
+
+    private const string PUBLISHED_KEY = 'published';
 
     public function __construct(
         private AdapterLoaderInterface $adapterLoader,
@@ -92,6 +95,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         }
 
         if ($element instanceof Document && !$element instanceof Folder) {
+            $this->applyPublishedSetting($element, $data, $user);
             $this->documentDataService->updateDocumentData($element, $data, $user);
             unset($data[DocumentFieldKeys::EDITABLE_DATA->value], $data[DocumentFieldKeys::SETTINGS_DATA->value]);
         }
@@ -153,7 +157,7 @@ final readonly class UpdateService implements UpdateServiceInterface
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
 
-        // Data object folders have no publish state, so every task writes them.
+        // Data object folders have no publish state, so every task writes them. View: the folder is returned afterwards.
         if ($element instanceof DataObjectFolder) {
             $this->securityService->hasElementPermissions(
                 $element,
@@ -161,6 +165,27 @@ final readonly class UpdateService implements UpdateServiceInterface
                 [ElementPermissions::VIEW_PERMISSION, ElementPermissions::SAVE_PERMISSION]
             );
         }
+    }
+
+    /**
+     * The type adapters apply no publish state from the settings data: a changed one needs the publish or unpublish
+     * permission.
+     *
+     * @throws ForbiddenException
+     */
+    private function applyPublishedSetting(Document $document, array $data, UserInterface $user): void
+    {
+        $published = $data[DocumentFieldKeys::SETTINGS_DATA->value][self::PUBLISHED_KEY] ?? null;
+        if (!is_bool($published) || $published === $document->isPublished()) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission(
+            $document,
+            $user,
+            $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
+        );
+        $document->setPublished($published);
     }
 
     private function getLatestElement(

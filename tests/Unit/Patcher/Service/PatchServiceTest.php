@@ -207,10 +207,6 @@ final class PatchServiceTest extends Unit
     }
 
     /**
-     * Regression test for pimcore/platform-version#376: a validation failure during a PATCH must reach
-     * the client as a 422, not as a generic saving error.
-     */
-    /**
      * @dataProvider deniedPlacementProvider
      */
     public function testPatchWithoutThePermissionForKeyOrParentChangeSavesNothing(array $patch, string $denied): void
@@ -224,6 +220,8 @@ final class PatchServiceTest extends Unit
             },
         ]);
         $saved = false;
+        $adapterLoader = $this->createMock(AdapterLoaderInterface::class);
+        $adapterLoader->expects($this->never())->method('loadAdapters');
         $service = $this->createService(
             static function () use (&$saved): void {
                 $saved = true;
@@ -231,7 +229,8 @@ final class PatchServiceTest extends Unit
             placementPermissionService: new ElementPlacementPermissionService(
                 $securityService,
                 $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $element]),
-            )
+            ),
+            adapterLoader: $adapterLoader
         );
 
         try {
@@ -251,6 +250,10 @@ final class PatchServiceTest extends Unit
         ];
     }
 
+    /**
+     * Regression test for pimcore/platform-version#376: a validation failure during a PATCH must reach
+     * the client as a 422, not as a generic saving error.
+     */
     public function testPatchMapsValidationExceptionToFieldValidationFailed(): void
     {
         $service = $this->createService(static function (): void {
@@ -584,10 +587,11 @@ final class PatchServiceTest extends Unit
     private function createService(
         callable $onSave,
         ?DataAdapterServiceInterface $dataAdapterService = null,
-        ?ElementPlacementPermissionServiceInterface $placementPermissionService = null
+        ?ElementPlacementPermissionServiceInterface $placementPermissionService = null,
+        ?AdapterLoaderInterface $adapterLoader = null
     ): PatchService {
         return new PatchService(
-            adapterLoader: $this->makeEmpty(AdapterLoaderInterface::class, [
+            adapterLoader: $adapterLoader ?? $this->makeEmpty(AdapterLoaderInterface::class, [
                 'loadAdapters' => [],
             ]),
             dataAdapterService: $dataAdapterService ?? $this->makeEmpty(DataAdapterServiceInterface::class),

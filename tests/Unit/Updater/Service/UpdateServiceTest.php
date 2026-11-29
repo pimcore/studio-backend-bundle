@@ -348,7 +348,7 @@ final class UpdateServiceTest extends Unit
     /**
      * @dataProvider elementProvider
      */
-    public function testRenameWithoutRenamePermissionIsDeniedBeforeAnyWrite(string $class): void
+    public function testRenameWithoutRenamePermissionIsDeniedBeforeAnyWrite(string $class, string $type): void
     {
         $element = $this->elementMock($class, 2, 1, 'old');
         $this->resolve([2 => $element]);
@@ -357,13 +357,13 @@ final class UpdateServiceTest extends Unit
         $this->saveService->expects($this->never())->method('save');
 
         $this->expectException(ForbiddenException::class);
-        $this->service->update('asset', 2, ['key' => 'new']);
+        $this->service->update($type, 2, ['key' => 'new']);
     }
 
     /**
      * @dataProvider elementProvider
      */
-    public function testMoveWithoutCreatePermissionOnNewParentIsDenied(string $class): void
+    public function testMoveWithoutCreatePermissionOnNewParentIsDenied(string $class, string $type): void
     {
         $element = $this->elementMock($class, 2, 1, 'old');
         $target = $this->elementMock($class, 5, 1, 'target');
@@ -373,16 +373,16 @@ final class UpdateServiceTest extends Unit
         $this->saveService->expects($this->never())->method('save');
 
         $this->expectException(ForbiddenException::class);
-        $this->service->update('asset', 2, ['parentId' => 5]);
+        $this->service->update($type, 2, ['parentId' => 5]);
     }
 
     public static function elementProvider(): array
     {
         return [
-            'asset' => [Asset::class],
-            'document' => [Page::class],
-            'data object' => [Concrete::class],
-            'data object folder' => [DataObjectFolder::class],
+            'asset' => [Asset::class, ElementTypes::TYPE_ASSET],
+            'document' => [Page::class, ElementTypes::TYPE_DOCUMENT],
+            'data object' => [Concrete::class, ElementTypes::TYPE_DATA_OBJECT],
+            'data object folder' => [DataObjectFolder::class, ElementTypes::TYPE_DATA_OBJECT],
         ];
     }
 
@@ -457,7 +457,7 @@ final class UpdateServiceTest extends Unit
         $this->saveService->expects($this->never())->method('save');
 
         $this->expectException(ForbiddenException::class);
-        $this->service->update('document', 2, ['key' => 'x']);
+        $this->service->update('document', 2, ['key' => 'document-2']);
     }
 
     public function testDocumentUpdateWithSavePermissionIsPersisted(): void
@@ -568,6 +568,75 @@ final class UpdateServiceTest extends Unit
         $this->adapterLoader->method('loadAdapters')->willReturn([]);
 
         $this->service->update('asset', 4, []);
+    }
+
+    /**
+     * @dataProvider changedPublishedSettingProvider
+     */
+    public function testPublishedSettingNeedsThePublishOrUnpublishPermission(bool $published, string $permission): void
+    {
+        $document = $this->documentMock(2, 1);
+        $document->method('isPublished')->willReturn(!$published);
+        $document->expects($this->never())->method('setPublished');
+        $this->resolve([2 => $document]);
+        $this->denyPermissions([$permission]);
+        $this->documentDataService->expects($this->never())->method('updateDocumentData');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('document', 2, ['settingsData' => ['published' => $published]]);
+    }
+
+    /**
+     * @dataProvider changedPublishedSettingProvider
+     */
+    public function testPublishedSettingIsAppliedWithThePermission(bool $published): void
+    {
+        $document = $this->documentMock(2, 1);
+        $document->method('isPublished')->willReturn(!$published);
+        $document->expects($this->once())->method('setPublished')->with($published);
+        $this->resolve([2 => $document]);
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('document', 2, ['settingsData' => ['published' => $published]]);
+    }
+
+    public static function changedPublishedSettingProvider(): array
+    {
+        return [
+            'publish' => [true, ElementPermissions::PUBLISH_PERMISSION],
+            'unpublish' => [false, ElementPermissions::UNPUBLISH_PERMISSION],
+        ];
+    }
+
+    /**
+     * @dataProvider unchangedPublishedSettingProvider
+     */
+    public function testUnchangedOrUnsetPublishedSettingNeedsNoPublishPermission(array $settings): void
+    {
+        $document = $this->documentMock(2, 1);
+        $document->method('isPublished')->willReturn(true);
+        $document->expects($this->never())->method('setPublished');
+        $this->resolve([2 => $document]);
+        $this->denyPermissions([
+            ElementPermissions::PUBLISH_PERMISSION,
+            ElementPermissions::UNPUBLISH_PERMISSION,
+        ]);
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('document', 2, ['settingsData' => $settings]);
+    }
+
+    public static function unchangedPublishedSettingProvider(): array
+    {
+        return [
+            'unchanged' => [['published' => true]],
+            'not sent' => [['title' => 'x']],
+            'null' => [['published' => null]],
+            'not a boolean' => [['published' => 0]],
+        ];
     }
 
     private function documentMock(int $id, int $parentId): MockObject&Page

@@ -27,7 +27,7 @@ use Pimcore\Model\UserInterface;
  */
 final class DataServiceTest extends Unit
 {
-    public function testSettingsDataCannotSetKeyOrParent(): void
+    public function testSettingsDataCannotSetIdentityOrPlacement(): void
     {
         $adapter = new class() implements SetterDataInterface {
             public array $received = [];
@@ -51,6 +51,9 @@ final class DataServiceTest extends Unit
                     'KEY' => 'b',
                     'parentId' => 5,
                     'parentid' => 6,
+                    'id' => 7,
+                    'Id' => 8,
+                    'values' => ['id' => 9],
                     'title' => 'kept',
                 ],
             ],

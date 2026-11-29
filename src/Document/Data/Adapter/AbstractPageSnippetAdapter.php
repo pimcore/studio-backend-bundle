@@ -37,6 +37,28 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
 {
     private const string PRETTY_URL_KEY = 'prettyUrl';
 
+    /**
+     * Settings data is applied through setters, so only these names reach them. One list for all page snippet
+     * types, a type without the setter ignores the name. `targetGroupIds` is added by the personalization bundle.
+     */
+    private const array SETTINGS_FIELDS = [
+        'controller',
+        'template',
+        'contentMainDocumentId',
+        'staticGeneratorEnabled',
+        'staticGeneratorLifetime',
+        'title',
+        'description',
+        self::PRETTY_URL_KEY,
+        'subject',
+        'from',
+        'replyTo',
+        'to',
+        'cc',
+        'bcc',
+        'targetGroupIds',
+    ];
+
     public function __construct(
         private SecurityServiceInterface $securityService,
         private StaticPageGenerator $staticPageGenerator
@@ -109,7 +131,7 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
             $settings[self::PRETTY_URL_KEY] = htmlspecialchars($prettyUrl);
         }
 
-        $document->setValues($settings);
+        $document->setValues(array_intersect_key($settings, array_flip(self::SETTINGS_FIELDS)));
     }
 
     private function setEditableData(PageSnippet $document, array $data): void
