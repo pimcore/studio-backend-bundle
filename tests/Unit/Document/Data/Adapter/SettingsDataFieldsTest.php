@@ -166,6 +166,32 @@ final class SettingsDataFieldsTest extends Unit
         $this->assertTrue($hardlink->getChildrenFromSource());
     }
 
+    public function testOnlyBooleanPublishedValueCountsAsPublishing(): void
+    {
+        foreach (['false', 'yes', 1] as $value) {
+            $this->assertFalse($this->applyPublishedToPage($value)->getMissingRequiredEditable());
+        }
+
+        $this->assertNull($this->applyPublishedToPage(true)->getMissingRequiredEditable());
+    }
+
+    private function applyPublishedToPage(mixed $published): Page
+    {
+        $page = new Page();
+        $this->initDocument($page);
+
+        $this->apply(
+            new PageAdapter(
+                $this->makeEmpty(SecurityServiceInterface::class),
+                $this->createMock(StaticPageGenerator::class)
+            ),
+            $page,
+            ['published' => $published]
+        );
+
+        return $page;
+    }
+
     private function initDocument(Document $document): void
     {
         $document->setId(10);
