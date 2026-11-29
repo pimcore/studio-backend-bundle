@@ -78,6 +78,8 @@ final class McpServerFactory implements McpServerFactoryInterface
         $registry = new Registry(logger: $this->logger);
 
         $builder = Server::builder()
+            // Handshake revisions only: the SDK would otherwise also serve the stateless 2026-07-28 era.
+            ->withoutModernEra()
             ->setServerInfo('pimcore-' . $server->urlSlug, self::SERVER_VERSION, $server->description)
             ->setCapabilities(new ServerCapabilities(
                 tools: true,

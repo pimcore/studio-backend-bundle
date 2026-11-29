@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Mcp\Controller;
 
 use Mcp\Server\Transport\Http\Middleware\CorsMiddleware;
-use Mcp\Server\Transport\Http\Middleware\ProtocolVersionMiddleware;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Dto\McpServerDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Exception\InsufficientMcpScopeException;
@@ -104,16 +103,14 @@ final readonly class McpServerController
         // DnsRebindingProtectionMiddleware, which literally matches Host/Origin against
         // {localhost, 127.0.0.1, [::1]} and 403s anything else — incompatible with a
         // reverse-proxy topology. Host validation is Pimcore's TRUSTED_HOSTS instead,
-        // enforced in kernel.request before this controller runs.
+        // enforced in kernel.request before this controller runs. The MCP-Protocol-Version check
+        // is not listed: the transport applies it itself.
         $transport = new StreamableHttpTransport(
             request: $this->httpMessageFactory->createRequest($request),
             responseFactory: $this->responseFactory,
             streamFactory: $this->streamFactory,
             logger: $this->logger,
-            middleware: [
-                new CorsMiddleware(),
-                new ProtocolVersionMiddleware(),
-            ],
+            middleware: [new CorsMiddleware()],
         );
 
         $response = $this->serverFactory->createServer($definition)->run($transport);
