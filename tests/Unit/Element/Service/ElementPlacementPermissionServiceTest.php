@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Asset;
+use Pimcore\Model\Asset\Folder as AssetFolder;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Document\Folder as DocumentFolder;
@@ -154,10 +155,12 @@ final class ElementPlacementPermissionServiceTest extends Unit
 
     public static function treeSettingsProvider(): iterable
     {
-        $changes = [
+        $locks = [
             'lock' => ['locked' => 'self'],
             'unlock' => ['locked' => null],
             'unlock the subtree' => ['locked' => 'unlockPropagate'],
+        ];
+        $positions = [
             'position' => ['index' => 0],
             'sort method' => ['childrenSortBy' => 'index'],
             'sort order' => ['childrenSortOrder' => 'DESC'],
@@ -170,18 +173,28 @@ final class ElementPlacementPermissionServiceTest extends Unit
         ];
 
         foreach ($elements as $element => $class) {
-            foreach ($changes as $change => $data) {
+            foreach ($locks + $positions as $change => $data) {
+                yield $element . ': ' . $change => [$class, $data];
+            }
+        }
+
+        foreach (['asset' => Asset::class, 'asset folder' => AssetFolder::class] as $element => $class) {
+            foreach ($locks as $change => $data) {
                 yield $element . ': ' . $change => [$class, $data];
             }
         }
     }
 
     /**
-     * Assets are written with their `publish` permission, which the calling services check.
+     * Assets have no position and no children sort, so nothing is written for these names.
      */
-    public function testTreeSettingsOfAssetsAreNotChecked(): void
+    public function testPositionAndSortOfAssetsAreNotChecked(): void
     {
-        $this->check(Asset::class, ['locked' => 'self'], ['settings']);
+        $this->check(
+            Asset::class,
+            ['index' => 0, 'childrenSortBy' => 'index', 'childrenSortOrder' => 'DESC'],
+            ['settings']
+        );
 
         $this->assertSame([], $this->checks);
     }

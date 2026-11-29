@@ -211,9 +211,11 @@ final class PatchServiceTest extends Unit
      */
     public function testPatchWithoutThePermissionForKeyParentOrTreeSettingSavesNothing(
         array $patch,
-        string $denied
+        string $denied,
+        string $class = DataObjectFolder::class,
+        string $elementType = ElementTypes::TYPE_OBJECT
     ): void {
-        $element = $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+        $element = $this->makeEmpty($class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
         $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
             'hasElementPermission' => static function ($element, $user, string $permission) use ($denied): void {
                 if ($permission === $denied || $denied === '*') {
@@ -236,7 +238,7 @@ final class PatchServiceTest extends Unit
         );
 
         try {
-            $service->patchElement($element, ElementTypes::TYPE_OBJECT, $patch, $this->user);
+            $service->patchElement($element, $elementType, $patch, $this->user);
             $this->fail('Expected ForbiddenException');
         } catch (ForbiddenException) {
             $this->assertFalse($saved);
@@ -255,6 +257,18 @@ final class PatchServiceTest extends Unit
             'children sort without settings' => [
                 ['childrenSortBy' => 'index', 'childrenSortOrder' => 'DESC'],
                 'settings',
+            ],
+            'asset lock without settings' => [
+                ['locked' => 'self'],
+                'settings',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
+            ],
+            'asset subtree unlock without settings' => [
+                ['locked' => 'unlockPropagate'],
+                'settings',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
             ],
         ];
     }

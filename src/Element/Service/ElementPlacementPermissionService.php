@@ -23,6 +23,7 @@ use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use function array_intersect_key;
+use function array_key_exists;
 
 /**
  * @internal
@@ -35,8 +36,12 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
 
     private const string PARENT_ID = 'parentId';
 
-    private const array TREE_SETTINGS = [
-        'locked' => true,
+    private const string LOCKED = 'locked';
+
+    /**
+     * Only data objects and documents have a position and a children sort.
+     */
+    private const array POSITION_SETTINGS = [
         'index' => true,
         'childrenSortBy' => true,
         'childrenSortOrder' => true,
@@ -72,16 +77,16 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
 
     /**
      * The presence of a name counts, not its value: `locked: null` unlocks, and an unchanged position or sort method
-     * still renumbers other elements. Asset writes need `publish`, which the calling services check.
+     * still renumbers other elements.
      *
      * @throws ForbiddenException
      */
     private function checkTreeSettingsPermission(ElementInterface $element, array $data, UserInterface $user): void
     {
-        if (
-            ($element instanceof AbstractObject || $element instanceof Document)
-            && array_intersect_key($data, self::TREE_SETTINGS) !== []
-        ) {
+        $setsPosition = ($element instanceof AbstractObject || $element instanceof Document)
+            && array_intersect_key($data, self::POSITION_SETTINGS) !== [];
+
+        if ($setsPosition || array_key_exists(self::LOCKED, $data)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
         }
     }

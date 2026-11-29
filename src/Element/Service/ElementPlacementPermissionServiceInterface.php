@@ -27,8 +27,8 @@ interface ElementPlacementPermissionServiceInterface
      * Checks the workspace permissions for the changes of an element's place in the tree contained in the data.
      * A new key requires `rename`. A new parent requires `create` on that parent and `settings` or `rename` on the
      * element. Key and parent equal to the element's current ones are not checked, so the element has to be passed
-     * as it is stored. `locked`, `index`, `childrenSortBy` and `childrenSortOrder` of a data object or document
-     * require `settings` whenever they are contained in the data, whatever their value.
+     * as it is stored. `locked` of any element, and `index`, `childrenSortBy` and `childrenSortOrder` of a data object
+     * or document, require `settings` whenever they are contained in the data, whatever their value.
      *
      * @throws ForbiddenException|NotFoundException
      */

@@ -746,6 +746,8 @@ final class UpdateServiceTest extends Unit
             ],
             'document: lock' => [Page::class, ElementTypes::TYPE_DOCUMENT, ['locked' => 'propagate']],
             'document: position' => [Page::class, ElementTypes::TYPE_DOCUMENT, ['index' => 2]],
+            'asset: lock' => [Asset::class, ElementTypes::TYPE_ASSET, ['locked' => 'self']],
+            'asset: unlock the subtree' => [Asset::class, ElementTypes::TYPE_ASSET, ['locked' => 'unlockPropagate']],
         ];
     }
 
