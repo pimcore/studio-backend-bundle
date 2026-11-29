@@ -15,8 +15,8 @@ namespace Pimcore\Bundle\StudioBackendBundle\Updater\Adapter;
 
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\Loader\TaggedIteratorAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Updater\Service\Loader\TaggedIteratorAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\Concrete;
@@ -24,7 +24,6 @@ use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
-use function array_key_exists;
 use function sprintf;
 
 /**
@@ -45,7 +44,9 @@ final readonly class PublishAdapter implements UpdateAdapterInterface
      */
     public function update(ElementInterface $element, array $data): void
     {
-        if (!array_key_exists($this->getIndexKey(), $data)) {
+        // the field is nullable: missing and null both keep the current state
+        $published = $data[$this->getIndexKey()] ?? null;
+        if ($published === null) {
             return;
         }
 
@@ -53,15 +54,20 @@ final readonly class PublishAdapter implements UpdateAdapterInterface
             return;
         }
 
+        // sending the current state is no change and needs no publish / unpublish permission
+        if ($published === $element->isPublished()) {
+            return;
+        }
+
         $user = $this->securityService->getCurrentUser();
-        match ($data[$this->getIndexKey()]) {
+        match ($published) {
             true => $this->publishElement($element, $user),
             false => $this->unpublishElement($element, $user),
             default => throw new ElementSavingFailedException(
                 $element->getId(),
                 sprintf(
                     'Invalid value (%s) provided for %s',
-                    $data[$this->getIndexKey()],
+                    $published,
                     $this->getIndexKey()
                 )
             )
@@ -87,7 +93,6 @@ final readonly class PublishAdapter implements UpdateAdapterInterface
     private function publishElement(Concrete|Document $element, UserInterface $user): void
     {
         $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        $element->deleteAutoSaveVersions($user->getId());
         $element->setPublished(true);
     }
 
@@ -101,7 +106,9 @@ final readonly class PublishAdapter implements UpdateAdapterInterface
             $user,
             ElementPermissions::UNPUBLISH_PERMISSION
         );
-        $element->setOmitMandatoryCheck(true);
+        if ($element instanceof Concrete) {
+            $element->setOmitMandatoryCheck(true);
+        }
         $element->setPublished(false);
     }
 }
