@@ -44,6 +44,7 @@ use Pimcore\Model\Element\DuplicateFullPathException;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
+use function array_key_exists;
 use function in_array;
 use function is_bool;
 use function sprintf;
