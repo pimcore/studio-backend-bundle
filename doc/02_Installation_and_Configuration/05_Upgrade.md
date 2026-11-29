@@ -13,6 +13,10 @@ The following steps are necessary during updating to newer versions.
 - [Documents] Changed: `settingsData` of a document update applies only the settings of the document type, other names
   are ignored. A project's own setters on document classes are no longer reached through it. For custom document type
   adapters, `id`, `key`, `parentId` and `values` are removed from `settingsData` before the adapter receives it.
+- [Data Objects] [Documents] Changed: updating and patching data objects and documents with `locked`, `index`,
+  `childrenSortBy` or `childrenSortOrder` needs the `settings` permission on the element and returns `403` otherwise,
+  also when the value equals the stored one. A patch of several elements or of a folder runs as a job, where the
+  refusal is a job error.
 - [Documents] Changed: a `published` value in `settingsData` which differs from the current state needs the `publish` or
   `unpublish` permission and returns `403` otherwise. A value which is not a boolean is ignored.
 

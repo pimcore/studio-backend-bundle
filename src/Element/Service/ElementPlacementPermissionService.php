@@ -18,8 +18,11 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
+use Pimcore\Model\DataObject\AbstractObject;
+use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
+use function array_intersect_key;
 
 /**
  * @internal
@@ -32,6 +35,13 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
 
     private const string PARENT_ID = 'parentId';
 
+    private const array TREE_SETTINGS = [
+        'locked' => true,
+        'index' => true,
+        'childrenSortBy' => true,
+        'childrenSortOrder' => true,
+    ];
+
     public function __construct(
         private SecurityServiceInterface $securityService,
         private ServiceResolverInterface $serviceResolver,
@@ -40,6 +50,8 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
 
     public function checkPlacementPermissions(ElementInterface $element, array $data, UserInterface $user): void
     {
+        $this->checkTreeSettingsPermission($element, $data, $user);
+
         if (isset($data[self::KEY]) && (string) $data[self::KEY] !== (string) $element->getKey()) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
         }
@@ -56,6 +68,22 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
             (int) $data[self::PARENT_ID]
         );
         $this->securityService->hasElementPermission($parent, $user, ElementPermissions::CREATE_PERMISSION);
+    }
+
+    /**
+     * The presence of a name counts, not its value: `locked: null` unlocks, and an unchanged position or sort method
+     * still renumbers other elements. Asset writes need `publish`, which the calling services check.
+     *
+     * @throws ForbiddenException
+     */
+    private function checkTreeSettingsPermission(ElementInterface $element, array $data, UserInterface $user): void
+    {
+        if (
+            ($element instanceof AbstractObject || $element instanceof Document)
+            && array_intersect_key($data, self::TREE_SETTINGS) !== []
+        ) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+        }
     }
 
     /**
