@@ -151,7 +151,11 @@ final class McpServerControllerProtocolTest extends Unit
         $accessResolver->method('isAllowed')->willReturn(true);
 
         $security = $this->createMock(SecurityServiceInterface::class);
-        $security->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $user = $this->createMock(UserInterface::class);
+        $user->method('getId')->willReturn(7);
+
+        $security = $this->createMock(SecurityServiceInterface::class);
+        $security->method('getCurrentUser')->willReturn($user);
 
         $registry = $this->createMock(McpToolRegistryInterface::class);
         $registry->method('getLocator')->willReturn(new ServiceLocator([]));

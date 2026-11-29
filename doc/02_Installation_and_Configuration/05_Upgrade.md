@@ -36,6 +36,9 @@ The following steps are necessary during updating to newer versions.
   - On the Studio MCP servers, the `arguments` of a `tools/call` request are an object or left out. `"arguments": []`
     and `"arguments": null` are refused with `-32602`, also for tools without parameters; send `{}` or leave
     `arguments` out.
+- [MCP] On the configured Studio MCP servers, an MCP session belongs to the user who initialized it. A request with
+  that `Mcp-Session-Id` from another user is answered with `404`, like an unknown session. A session initialized before
+  the update is answered with `404` as well; the client initializes a new one.
 - [MCP] Deprecated: `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer` and
   `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer`. mcp/sdk 0.10 keeps `{}` and `[]` apart,
   so declare an object parameter with `#[Schema(type: 'object')]` instead. Both keep working on 2026.x, raise a
