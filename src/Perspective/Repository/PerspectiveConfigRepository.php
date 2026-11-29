@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Util\Constant\Perspectives;
 use Pimcore\Bundle\StudioBackendBundle\Util\Config\ConfigKeyMapperInterface;
 use Pimcore\Config\LocationAwareConfigRepository;
+use function array_diff;
 use function sprintf;
 
 /**
@@ -60,7 +61,7 @@ final class PerspectiveConfigRepository implements PerspectiveConfigRepositoryIn
      */
     public function saveConfiguration(string $perspectiveId, array $perspectiveData): void
     {
-        $this->isRepositoryWritable(message: 'Could not save the perspective configuration: %s');
+        $this->assertWriteable($perspectiveId);
 
         try {
             $snakeCaseData = $this->configKeyMapper->mapKeysForConfig($perspectiveData);
@@ -88,7 +89,8 @@ final class PerspectiveConfigRepository implements PerspectiveConfigRepositoryIn
     public function listConfigurations(): array
     {
         $configurations = [];
-        foreach ($this->getConfigurationKeys() as $key) {
+        // an entry stored under the built-in ID would show up as a second default perspective
+        foreach (array_diff($this->getConfigurationKeys(), [Perspectives::DEFAULT_ID->value]) as $key) {
             $configurations[] = $this->getConfiguration($key);
         }
 
@@ -101,11 +103,11 @@ final class PerspectiveConfigRepository implements PerspectiveConfigRepositoryIn
     public function deleteConfiguration(
         string $perspectiveId
     ): void {
-        $this->loadConfig($perspectiveId);
+        $this->assertWriteable($perspectiveId);
+        [, $dataSource] = $this->loadConfig($perspectiveId);
 
         try {
-            $repository = $this->getRepository();
-            $repository->deleteData($perspectiveId, $repository->getWriteTarget());
+            $this->getRepository()->deleteData($perspectiveId, $dataSource);
         } catch (Exception $exception) {
             throw new NotWriteableException(
                 'perspective',
@@ -160,6 +162,28 @@ final class PerspectiveConfigRepository implements PerspectiveConfigRepositoryIn
         }
 
         return $data;
+    }
+
+    /**
+     * The built-in perspective and a configuration the write target cannot change are read-only. A new
+     * ID has no data source yet, so only the write target decides.
+     *
+     * @throws NotWriteableException
+     */
+    private function assertWriteable(string $perspectiveId): void
+    {
+        $isWriteable = $perspectiveId !== Perspectives::DEFAULT_ID->value && $this->isRepositoryWritable(
+            $perspectiveId,
+            $this->getRepository()->loadConfigByKey($perspectiveId)[1],
+            'Could not write the perspective configuration: %s'
+        );
+
+        if (!$isWriteable) {
+            throw new NotWriteableException(
+                'perspective',
+                sprintf('Perspective configuration (%s) is not writeable.', $perspectiveId)
+            );
+        }
     }
 
     /**
