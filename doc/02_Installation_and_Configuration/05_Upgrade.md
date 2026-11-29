@@ -33,6 +33,9 @@ The following steps are necessary during updating to newer versions.
     the parameter out, not `[]`.
   - On the Studio MCP servers, arguments that do not fit a tool are answered as a tool error (`isError: true`)
     instead of the JSON-RPC error `-32602`.
+  - On the Studio MCP servers, the `arguments` of a `tools/call` request are an object or left out. `"arguments": []`
+    and `"arguments": null` are refused with `-32602`, also for tools without parameters; send `{}` or leave
+    `arguments` out.
 - [MCP] Deprecated: `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer` and
   `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer`. mcp/sdk 0.10 keeps `{}` and `[]` apart,
   so declare an object parameter with `#[Schema(type: 'object')]` instead. Both keep working on 2026.x, raise a
