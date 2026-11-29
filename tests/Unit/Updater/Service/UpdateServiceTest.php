@@ -36,6 +36,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\VersionCoauthor;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as DataObjectFolder;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
@@ -53,6 +54,8 @@ use function str_repeat;
 final class UpdateServiceTest extends Unit
 {
     private const int ELEMENT_ID = 42;
+
+    private const string PROPERTIES = 'properties';
 
     private Asset $element;
 
@@ -636,6 +639,73 @@ final class UpdateServiceTest extends Unit
             'not sent' => [['title' => 'x']],
             'null' => [['published' => null]],
             'not a boolean' => [['published' => 0]],
+        ];
+    }
+
+    /**
+     * @dataProvider propertiesWithoutPermissionProvider
+     */
+    public function testPropertiesUpdateWithoutPropertiesPermissionIsDenied(string $class, array $data): void
+    {
+        $element = $this->createMock($class);
+        $this->resolve([5 => $element]);
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission): void {
+                if ($permission === self::PROPERTIES) {
+                    throw new ForbiddenException('denied');
+                }
+            });
+
+        $this->documentDataService->expects($this->never())->method('updateDocumentData');
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->update('element', 5, $data);
+    }
+
+    public static function propertiesWithoutPermissionProvider(): array
+    {
+        $data = [self::PROPERTIES => [['key' => 'a', 'type' => 'text', 'data' => 'b', 'inheritable' => false]]];
+
+        return [
+            'asset' => [Asset::class, $data],
+            'document' => [Page::class, $data],
+            'document folder' => [DocumentFolder::class, $data],
+            'data object' => [Concrete::class, $data],
+            'data object folder' => [DataObjectFolder::class, $data],
+            'publish task' => [Concrete::class, $data + ['task' => ElementSaveTasks::PUBLISH->value]],
+            'empty list removes all properties' => [Asset::class, [self::PROPERTIES => []]],
+            'null' => [Asset::class, [self::PROPERTIES => null]],
+        ];
+    }
+
+    /**
+     * @dataProvider checkedPermissionsProvider
+     */
+    public function testPropertiesPermissionIsOnlyCheckedForPropertiesUpdates(array $data, array $expected): void
+    {
+        $asset = $this->createMock(Asset::class);
+        $this->resolve([4 => $asset]);
+        $permissions = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use (&$permissions): void {
+                $permissions[] = $permission;
+            });
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('asset', 4, $data);
+
+        $this->assertSame($expected, $permissions);
+    }
+
+    public static function checkedPermissionsProvider(): array
+    {
+        return [
+            'with properties' => [[self::PROPERTIES => []], ['publish', self::PROPERTIES]],
+            'without properties' => [[], ['publish']],
         ];
     }
 

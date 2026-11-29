@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.8
+- [Properties] Fixed: updating an asset, document or data object with `properties` requires the `properties` workspace
+  permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
+  `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
+  affected.
 - [Elements] Changed: updating and patching assets, data objects and documents checks the workspace permissions when
   the key or the parent of an element changes. Values equal to the stored ones are not checked. A request without the
   needed permission returns `403`:

@@ -28,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedExcept
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Property\Repository\PropertyRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
@@ -43,6 +44,7 @@ use Pimcore\Model\Element\DuplicateFullPathException;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
+use function array_key_exists;
 use function in_array;
 use function is_bool;
 use function sprintf;
@@ -83,6 +85,8 @@ final readonly class UpdateService implements UpdateServiceInterface
         $element = $this->getLatestElement($storedElement, $data, $task);
 
         $this->checkWritePermissions($element, $user, $task);
+
+        $this->checkPropertiesPermission($element, $user, $data);
 
         if (isset($data[self::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
             $this->objectDataService->updateEditableData(
@@ -157,7 +161,7 @@ final readonly class UpdateService implements UpdateServiceInterface
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
 
-        // Data object folders have no publish state, so every task writes them. View: the folder is returned afterwards.
+        // Data object folders have no publish state: every task writes them. View: the folder is returned afterwards.
         if ($element instanceof DataObjectFolder) {
             $this->securityService->hasElementPermissions(
                 $element,
@@ -186,6 +190,18 @@ final readonly class UpdateService implements UpdateServiceInterface
             $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
         );
         $document->setPublished($published);
+    }
+
+    /**
+     * Writing properties requires the workspace `properties` permission, whatever the task.
+     *
+     * @throws ForbiddenException
+     */
+    private function checkPropertiesPermission(ElementInterface $element, UserInterface $user, array $data): void
+    {
+        if (array_key_exists(PropertyRepositoryInterface::INDEX_KEY, $data)) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PROPERTIES_PERMISSION);
+        }
     }
 
     private function getLatestElement(
