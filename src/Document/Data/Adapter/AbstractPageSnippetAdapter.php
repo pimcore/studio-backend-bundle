@@ -122,7 +122,7 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
 
         $this->securityService->hasElementPermission($document, $user, ElementPermissions::SETTINGS_PERMISSION);
         $settings = $data[DocumentFieldKeys::SETTINGS_DATA->value];
-        if ($document instanceof Page && ($settings['published'] ?? false)) {
+        if ($document instanceof Page && ($settings['published'] ?? false) === true) {
             $document->setMissingRequiredEditable(null);
         }
 
