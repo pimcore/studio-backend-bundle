@@ -1,0 +1,167 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * This source file is available under the terms of the
+ * Pimcore Open Core License (POCL)
+ * Full copyright and license information is available in
+ * LICENSE.md which is distributed with this source code.
+ *
+ *  @copyright  Copyright (c) Pimcore GmbH (https://www.pimcore.com)
+ *  @license    Pimcore Open Core License (POCL)
+ */
+
+namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Element\Service;
+
+use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Model\Asset;
+use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Folder as DataObjectFolder;
+use Pimcore\Model\Document\Page;
+use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\UserInterface;
+use function in_array;
+
+/**
+ * @internal
+ */
+final class ElementPlacementPermissionServiceTest extends Unit
+{
+    private const string KEY = 'name';
+
+    private const int PARENT_ID = 1;
+
+    private const int NEW_PARENT_ID = 5;
+
+    /**
+     * @var array<int, array{0: int, 1: string}> element id and permission of every check
+     */
+    private array $checks = [];
+
+    /**
+     * @dataProvider elementProvider
+     */
+    public function testRenameChecksTheRenamePermission(string $class): void
+    {
+        $this->check($class, ['key' => 'other']);
+
+        $this->assertSame([[2, 'rename']], $this->checks);
+    }
+
+    /**
+     * @dataProvider elementProvider
+     */
+    public function testMoveChecksTheElementAndCreateOnTheNewParent(string $class): void
+    {
+        $this->check($class, ['parentId' => self::NEW_PARENT_ID]);
+
+        $this->assertSame([[2, 'settings'], [self::NEW_PARENT_ID, 'create']], $this->checks);
+    }
+
+    public static function elementProvider(): array
+    {
+        return [
+            'asset' => [Asset::class],
+            'document' => [Page::class],
+            'data object' => [Concrete::class],
+            'data object folder' => [DataObjectFolder::class],
+        ];
+    }
+
+    /**
+     * @dataProvider unchangedDataProvider
+     */
+    public function testUnchangedKeyAndParentNeedNoPermission(array $data): void
+    {
+        $this->check(Concrete::class, $data, ['rename', 'create', 'settings']);
+
+        $this->assertSame([], $this->checks);
+    }
+
+    public static function unchangedDataProvider(): array
+    {
+        return [
+            'nothing sent' => [[]],
+            'same key and parent' => [['key' => self::KEY, 'parentId' => self::PARENT_ID]],
+            'parent sent as string' => [['parentId' => (string) self::PARENT_ID]],
+            'null values' => [['key' => null, 'parentId' => null]],
+            'other fields' => [['locked' => 'self', 'index' => 3]],
+        ];
+    }
+
+    public function testRenamePermissionIsEnoughToMoveTheElement(): void
+    {
+        $this->check(Asset::class, ['parentId' => self::NEW_PARENT_ID], ['settings']);
+
+        $this->assertSame([[2, 'settings'], [2, 'rename'], [self::NEW_PARENT_ID, 'create']], $this->checks);
+    }
+
+    /**
+     * @dataProvider deniedProvider
+     */
+    public function testMissingPermissionIsRefused(array $data, array $denied): void
+    {
+        $this->expectException(ForbiddenException::class);
+
+        $this->check(Asset::class, $data, $denied);
+    }
+
+    public static function deniedProvider(): array
+    {
+        return [
+            'rename' => [['key' => 'other'], ['rename']],
+            'move: neither settings nor rename' => [['parentId' => self::NEW_PARENT_ID], ['settings', 'rename']],
+            'move: no create on the new parent' => [['parentId' => self::NEW_PARENT_ID], ['create']],
+            'move and rename without rename' => [
+                ['parentId' => self::NEW_PARENT_ID, 'key' => 'other'],
+                ['rename'],
+            ],
+        ];
+    }
+
+    public function testUnknownNewParentIsReported(): void
+    {
+        $this->expectException(NotFoundException::class);
+
+        $this->check(Asset::class, ['parentId' => 99]);
+    }
+
+    private function check(string $class, array $data, array $denied = []): void
+    {
+        $element = $this->element($class, 2);
+        $parent = $this->element($class, self::NEW_PARENT_ID);
+
+        $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => function (
+                ElementInterface $checked,
+                UserInterface $user,
+                string $permission
+            ) use ($denied): void {
+                $this->checks[] = [$checked->getId(), $permission];
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException('denied');
+                }
+            },
+        ]);
+        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
+            'getElementById' => static fn (string $type, int $id) => $id === self::NEW_PARENT_ID ? $parent : null,
+        ]);
+
+        (new ElementPlacementPermissionService($securityService, $serviceResolver))
+            ->checkPlacementPermissions($element, $data, $this->makeEmpty(UserInterface::class));
+    }
+
+    private function element(string $class, int $id): ElementInterface
+    {
+        return $this->makeEmpty($class, [
+            'getId' => $id,
+            'getParentId' => self::PARENT_ID,
+            'getKey' => self::KEY,
+        ]);
+    }
+}
