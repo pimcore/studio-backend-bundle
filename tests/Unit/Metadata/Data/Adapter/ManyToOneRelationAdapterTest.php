@@ -24,7 +24,8 @@ use Pimcore\Model\Asset\Image;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
-use Pimcore\Model\UserInterface;
+use Pimcore\Model\User;
+use function sprintf;
 
 /**
  * @internal
@@ -47,8 +48,11 @@ final class ManyToOneRelationAdapterTest extends Unit
     public function testDenormalizeRefusesAValueThatCannotBeStored(string $metadataType, mixed $value): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('"' . self::FIELD . '"');
-        $this->expectExceptionMessage((string)json_encode($value));
+        $this->expectExceptionMessage(sprintf(
+            'The value %s of metadata "%s" cannot be stored',
+            json_encode($value),
+            self::FIELD
+        ));
 
         $this->denormalize($metadataType, $value);
     }
@@ -92,6 +96,66 @@ final class ManyToOneRelationAdapterTest extends Unit
             // The default value of a predefined metadata definition carries the subtype of the target.
             'asset subtype' => ['asset', ['id' => self::ID, 'type' => 'image']],
             'document subtype' => ['document', ['id' => self::ID, 'type' => 'page']],
+        ];
+    }
+
+    /**
+     * Refusing or accepting by the subtype of the target would tell it to a user who may not view the target.
+     *
+     * @dataProvider subtypesTheTargetDoesNotHave
+     *
+     * @throws Exception
+     */
+    public function testDenormalizeDoesNotCompareTheSubtypeWithoutViewAccess(string $metadataType, string $type): void
+    {
+        $target = $this->denormalize($metadataType, ['id' => self::ID, 'type' => $type], hasViewAccess: false);
+
+        $this->assertSame(self::ID, $target?->getId());
+    }
+
+    /**
+     * @dataProvider subtypesTheTargetDoesNotHave
+     *
+     * @throws Exception
+     */
+    public function testDenormalizeComparesTheSubtypeWithViewAccess(string $metadataType, string $type): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->denormalize($metadataType, ['id' => self::ID, 'type' => $type]);
+    }
+
+    public static function subtypesTheTargetDoesNotHave(): array
+    {
+        return [
+            'video for an image' => ['asset', 'video'],
+            'asset subtype document for an image' => ['asset', 'document'],
+            'snippet for a page' => ['document', 'snippet'],
+            'variant for an object' => ['object', 'variant'],
+        ];
+    }
+
+    /**
+     * @dataProvider typesOfOtherElements
+     *
+     * @throws Exception
+     */
+    public function testDenormalizeRefusesAnotherElementTypeWithoutViewAccess(string $metadataType, string $type): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->denormalize($metadataType, ['id' => self::ID, 'type' => $type], hasViewAccess: false);
+    }
+
+    public static function typesOfOtherElements(): array
+    {
+        return [
+            'object for an asset field' => ['asset', 'object'],
+            'data-object for an asset field' => ['asset', 'data-object'],
+            'asset for a document field' => ['document', 'asset'],
+            'object for a document field' => ['document', 'object'],
+            'asset for an object field' => ['object', 'asset'],
+            'document for an object field' => ['object', 'document'],
         ];
     }
 
@@ -163,12 +227,16 @@ final class ManyToOneRelationAdapterTest extends Unit
      *
      * @throws Exception
      */
-    private function denormalize(string $metadataType, mixed $value): ?ElementInterface
-    {
+    private function denormalize(
+        string $metadataType,
+        mixed $value,
+        bool $hasViewAccess = true
+    ): ?ElementInterface {
+        $target = ['getId' => self::ID, 'isAllowed' => $hasViewAccess];
         $elements = [
-            'asset' => $this->makeEmpty(Image::class, ['getId' => self::ID, 'getType' => 'image']),
-            'document' => $this->makeEmpty(Page::class, ['getId' => self::ID, 'getType' => 'page']),
-            'object' => $this->makeEmpty(Concrete::class, ['getId' => self::ID, 'getType' => 'object']),
+            'asset' => $this->makeEmpty(Image::class, $target + ['getType' => 'image']),
+            'document' => $this->makeEmpty(Page::class, $target + ['getType' => 'page']),
+            'object' => $this->makeEmpty(Concrete::class, $target + ['getType' => 'object']),
         ];
         $adapter = new ManyToOneRelationAdapter(
             $this->makeEmpty(ServiceResolverInterface::class, [
@@ -180,7 +248,7 @@ final class ManyToOneRelationAdapterTest extends Unit
 
         return $adapter->denormalize(
             ['name' => self::FIELD, 'type' => $metadataType, 'data' => $value],
-            $this->makeEmpty(UserInterface::class)
+            new User()
         );
     }
 
