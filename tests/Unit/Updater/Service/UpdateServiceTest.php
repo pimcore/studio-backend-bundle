@@ -725,9 +725,11 @@ final class UpdateServiceTest extends Unit
         $element = $this->pageWithDraft($live, $draft);
         $this->resolve([6 => $element]);
         $this->securityService->method('hasElementPermission')
-            ->willReturnCallback(function ($element, $user, string $checked) use ($permission): void {
+            ->willReturnCallback(function ($checkedOn, $user, string $checked) use ($element, $permission): void {
                 $this->assertSame($this->user, $user);
                 if ($checked === $permission) {
+                    $this->assertSame($element, $checkedOn);
+
                     throw new ForbiddenException('denied');
                 }
             });
@@ -757,6 +759,12 @@ final class UpdateServiceTest extends Unit
             ],
             'publish by field over a published draft' => [
                 false, true, ['useDraftData' => true, 'published' => true], 'publish',
+            ],
+            'unpublish by field against the settings value' => [
+                true, null, ['published' => false, 'settingsData' => ['published' => true]], 'unpublish',
+            ],
+            'unpublish by settings value over an unpublished draft' => [
+                true, false, ['useDraftData' => true, 'settingsData' => ['published' => false]], 'unpublish',
             ],
         ];
     }
@@ -832,6 +840,24 @@ final class UpdateServiceTest extends Unit
             'unpublish task ignores the field' => [false, null, ['published' => true, 'task' => 'unpublish']],
             'version task of an unpublished draft' => [true, false, ['useDraftData' => true, 'task' => 'version']],
         ];
+    }
+
+    public function testSettingsValueKeepingTheLiveStateOverADraftNeedsNoUnpublishPermission(): void
+    {
+        $element = $this->pageWithDraft(true, false);
+        $this->resolve([6 => $element]);
+        $permissions = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use (&$permissions): void {
+                $permissions[] = $permission;
+            });
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('document', 6, ['useDraftData' => true, 'settingsData' => ['published' => true]]);
+
+        $this->assertContains('publish', $permissions);
+        $this->assertNotContains('unpublish', $permissions);
     }
 
     private function pageWithDraft(bool $live, ?bool $draft): MockObject&Page

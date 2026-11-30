@@ -191,7 +191,10 @@ final class PublishAdapterTest extends Unit
 
     public function testIgnoresElementsWithoutAPublishedState(): void
     {
-        $this->adapter->update($this->createMock(ElementInterface::class), [self::FIELD => true]);
+        $element = $this->createMock(ElementInterface::class);
+        $element->expects($this->never())->method($this->anything());
+
+        $this->adapter->update($element, [self::FIELD => true]);
     }
 
     /**

@@ -180,8 +180,8 @@ final readonly class UpdateService implements UpdateServiceInterface
      */
     private function applyPublishedSetting(Document $document, array $data, UserInterface $user): void
     {
-        $published = $data[DocumentFieldKeys::SETTINGS_DATA->value][self::PUBLISHED_KEY] ?? null;
-        if (!is_bool($published) || $published === $document->isPublished()) {
+        $published = $this->getPublishedSetting($document, $data);
+        if ($published === null || $published === $document->isPublished()) {
             return;
         }
 
@@ -191,6 +191,20 @@ final readonly class UpdateService implements UpdateServiceInterface
             $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
         );
         $document->setPublished($published);
+    }
+
+    /**
+     * The `published` value of a document's settings data. A value which is not a boolean counts as not sent.
+     */
+    private function getPublishedSetting(ElementInterface $element, array $data): ?bool
+    {
+        if (!$element instanceof Document || $element instanceof Folder) {
+            return null;
+        }
+
+        $published = $data[DocumentFieldKeys::SETTINGS_DATA->value][self::PUBLISHED_KEY] ?? null;
+
+        return is_bool($published) ? $published : null;
     }
 
     /**
@@ -206,14 +220,14 @@ final readonly class UpdateService implements UpdateServiceInterface
     }
 
     /**
-     * A plain save writes the element in the state given by the `published` field or else by the loaded
-     * data, which may be a draft. Changing the live state that way requires the matching workspace
-     * permission. It is checked here, before anything of the request is written.
+     * A plain save writes the element in the state given by the `published` field, else by the settings data,
+     * else by the loaded data, which may be a draft. Changing the live state that way requires the matching
+     * workspace permission. It is checked here, before anything of the request is written.
      *
      * @throws ForbiddenException
      */
     private function checkPublishedStatePermission(
-        ElementInterface $liveElement,
+        ElementInterface $storedElement,
         ElementInterface $element,
         UserInterface $user,
         array $data,
@@ -221,25 +235,29 @@ final readonly class UpdateService implements UpdateServiceInterface
     ): void {
         if (
             !ElementSaveTasks::isPlainSave($task)
-            || (!$liveElement instanceof Concrete && !$liveElement instanceof Document)
+            || (!$storedElement instanceof Concrete && !$storedElement instanceof Document)
             || (!$element instanceof Concrete && !$element instanceof Document)
         ) {
             return;
         }
 
         $requested = $data[self::PUBLISHED_KEY] ?? null;
-        $published = $requested ?? $element->isPublished();
-        if ($published === $liveElement->isPublished()) {
+        $published = $requested ?? $this->getPublishedSetting($element, $data) ?? $element->isPublished();
+        if ($published === $storedElement->isPublished()) {
             return;
         }
 
         if ($published === false) {
-            $this->securityService->hasElementPermission($liveElement, $user, ElementPermissions::UNPUBLISH_PERMISSION);
+            $this->securityService->hasElementPermission(
+                $storedElement,
+                $user,
+                ElementPermissions::UNPUBLISH_PERMISSION
+            );
         }
 
         // without the field, the save service stores a published draft as a version if publishing is not permitted
         if ($requested === true) {
-            $this->securityService->hasElementPermission($liveElement, $user, ElementPermissions::PUBLISH_PERMISSION);
+            $this->securityService->hasElementPermission($storedElement, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
     }
 
