@@ -81,6 +81,12 @@ final class ReplaceService implements ReplaceServiceInterface
     {
         $user = $this->securityService->getCurrentUser();
         $document = $this->getValidDocument($user, $id, true);
+        $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
+        if (!$document instanceof Folder && $document->isPublished()) {
+            // the converted document is saved live, so publishing rights are required as well
+            $this->securityService->hasElementPermission($document, $user, ElementPermissions::PUBLISH_PERMISSION);
+        }
+
         $newClass = $this->getClassByType($type, $this->classResolver);
 
         try {
