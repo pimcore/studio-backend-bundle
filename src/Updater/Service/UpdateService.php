@@ -17,6 +17,7 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface as DataObjectDataService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ViewableLanguagesTrait;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
@@ -36,7 +37,6 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
-use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Document;
@@ -47,7 +47,6 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use function array_key_exists;
-use function array_values;
 use function in_array;
 use function is_bool;
 use function sprintf;
@@ -59,6 +58,7 @@ final readonly class UpdateService implements UpdateServiceInterface
 {
     use ElementProviderTrait;
     use ValidateObjectDataTrait;
+    use ViewableLanguagesTrait;
 
     private const string PUBLISHED_KEY = 'published';
 
@@ -132,7 +132,7 @@ final readonly class UpdateService implements UpdateServiceInterface
             throw new FieldValidationFailedException(
                 $e->getMessage(),
                 previous: $e,
-                viewableLanguages: $this->getViewableLanguages($element, $user)
+                viewableLanguages: $this->getViewableLanguages($this->languageService, $element, $user)
             );
         } catch (ForbiddenException $e) {
             // Publish/unpublish permission is checked inside elementSaveService->save();
@@ -242,41 +242,5 @@ final readonly class UpdateService implements UpdateServiceInterface
         $version = $this->getLatestVersionForUser($element, $this->securityService->getCurrentUser());
 
         return $this->getVersionData($element, $version);
-    }
-
-    /**
-     * @return list<string>|null
-     */
-    private function getViewableLanguages(ElementInterface $element, UserInterface $user): ?array
-    {
-        if (!$element instanceof Concrete) {
-            return null;
-        }
-
-        // a classification store follows its own language rule (the language independent value counts as a language)
-        $languages = $this->hasClassificationStore($element)
-            ? $this->languageService->getUserAllowedLanguagesWithLanguageIndependentValue(
-                $element,
-                $user,
-                ElementPermissions::LANGUAGE_VIEW_PERMISSIONS
-            )
-            : $this->languageService->getUserAllowedLanguages(
-                $element,
-                $user,
-                ElementPermissions::LANGUAGE_VIEW_PERMISSIONS
-            );
-
-        return array_values($languages);
-    }
-
-    private function hasClassificationStore(Concrete $element): bool
-    {
-        foreach ($element->getClass()->getFieldDefinitions() as $definition) {
-            if ($definition instanceof Classificationstore) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
