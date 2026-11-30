@@ -55,9 +55,14 @@ final readonly class GdprManagerService implements GdprManagerServiceInterface
         return $this->getDataProviderCollection($providers);
     }
 
+    /**
+     * @throws ForbiddenException
+     */
     public function search(CollectionFilterParameter $parameters, string $provider): Collection
     {
         $providerClass = $this->loader->resolve($provider);
+
+        $this->checkProviderPermission($providerClass);
 
         $results = $providerClass->findData(
             $parameters->getFilters() ?? new FilterParameter()
