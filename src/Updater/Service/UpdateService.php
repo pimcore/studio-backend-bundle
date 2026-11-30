@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataT
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
@@ -32,10 +33,10 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Folder;
 use Pimcore\Model\Document\PageSnippet;
@@ -45,6 +46,7 @@ use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use function array_key_exists;
 use function in_array;
+use function is_bool;
 use function sprintf;
 
 /**
@@ -54,8 +56,6 @@ final readonly class UpdateService implements UpdateServiceInterface
 {
     use ElementProviderTrait;
     use ValidateObjectDataTrait;
-
-    private const PARENT_ID_KEY = 'parentId';
 
     private const string PUBLISHED_KEY = 'published';
 
@@ -68,6 +68,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         private ElementIndexServiceInterface $indexService,
         private ElementSaveServiceInterface $elementSaveService,
         private CoauthorServiceInterface $coauthorService,
+        private ElementPlacementPermissionServiceInterface $placementPermissionService,
     ) {
     }
 
@@ -79,23 +80,14 @@ final readonly class UpdateService implements UpdateServiceInterface
     {
         $user = $this->securityService->getCurrentUser();
         $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
-        $liveElement = $this->getElement($this->serviceResolver, $elementType, $id);
-        $element = $this->getLatestElement($liveElement, $data, $task);
+        $storedElement = $this->getElement($this->serviceResolver, $elementType, $id);
+        $this->placementPermissionService->checkPlacementPermissions($storedElement, $data, $user);
+        $element = $this->getLatestElement($storedElement, $data, $task);
 
-        if ($element instanceof Concrete && $this->requiresSavePermission($task)) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
-        }
-
-        if ($element instanceof Asset) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        }
-
-        if ($element instanceof Document) {
-            $this->checkDocumentPermissions($element, $user, $data, $task);
-        }
+        $this->checkWritePermissions($element, $user, $task);
 
         $this->checkPropertiesPermission($element, $user, $data);
-        $this->checkPublishedStatePermission($liveElement, $element, $user, $data, $task);
+        $this->checkPublishedStatePermission($storedElement, $element, $user, $data, $task);
 
         if (isset($data[self::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
             $this->objectDataService->updateEditableData(
@@ -108,6 +100,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         }
 
         if ($element instanceof Document && !$element instanceof Folder) {
+            $this->applyPublishedSetting($element, $data, $user);
             $this->documentDataService->updateDocumentData($element, $data, $user);
             unset($data[DocumentFieldKeys::EDITABLE_DATA->value], $data[DocumentFieldKeys::SETTINGS_DATA->value]);
         }
@@ -157,36 +150,47 @@ final readonly class UpdateService implements UpdateServiceInterface
     }
 
     /**
-     * Writing document data requires the workspace `save` permission on the document; moving it to
-     * another parent additionally requires the `create` permission on the destination document.
-     *
-     * @throws ForbiddenException|NotFoundException
+     * @throws ForbiddenException
      */
-    private function checkDocumentPermissions(
-        Document $document,
-        UserInterface $user,
-        array $data,
-        ?string $task
-    ): void {
-        if ($this->requiresSavePermission($task)) {
-            $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
+    private function checkWritePermissions(ElementInterface $element, UserInterface $user, ?string $task): void
+    {
+        if (($element instanceof Concrete || $element instanceof Document) && $this->requiresSavePermission($task)) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         }
 
-        if (!array_key_exists(self::PARENT_ID_KEY, $data)) {
+        if ($element instanceof Asset) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
+        }
+
+        // Data object folders have no publish state: every task writes them. View: the folder is returned afterwards.
+        if ($element instanceof DataObjectFolder) {
+            $this->securityService->hasElementPermissions(
+                $element,
+                $user,
+                [ElementPermissions::VIEW_PERMISSION, ElementPermissions::SAVE_PERMISSION]
+            );
+        }
+    }
+
+    /**
+     * The type adapters apply no publish state from the settings data: a changed one needs the publish or unpublish
+     * permission.
+     *
+     * @throws ForbiddenException
+     */
+    private function applyPublishedSetting(Document $document, array $data, UserInterface $user): void
+    {
+        $published = $data[DocumentFieldKeys::SETTINGS_DATA->value][self::PUBLISHED_KEY] ?? null;
+        if (!is_bool($published) || $published === $document->isPublished()) {
             return;
         }
 
-        if ($data[self::PARENT_ID_KEY] === null) {
-            return;
-        }
-
-        $parentId = (int)$data[self::PARENT_ID_KEY];
-        if ($parentId === $document->getParentId()) {
-            return;
-        }
-
-        $destination = $this->getElement($this->serviceResolver, ElementTypes::TYPE_DOCUMENT, $parentId);
-        $this->securityService->hasElementPermission($destination, $user, ElementPermissions::CREATE_PERMISSION);
+        $this->securityService->hasElementPermission(
+            $document,
+            $user,
+            $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
+        );
+        $document->setPublished($published);
     }
 
     /**

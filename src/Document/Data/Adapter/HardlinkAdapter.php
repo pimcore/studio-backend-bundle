@@ -33,6 +33,8 @@ final readonly class HardlinkAdapter implements SetterDataInterface, SettingsNor
 {
     private const string SOURCE_PATH_KEY = 'sourcePath';
 
+    private const array SETTINGS_FIELDS = ['sourceId', 'propertiesFromSource', 'childrenFromSource'];
+
     public function __construct(
         private DocumentResolverInterface $documentResolver
     ) {
@@ -56,7 +58,7 @@ final readonly class HardlinkAdapter implements SetterDataInterface, SettingsNor
         }
 
         $document->setSourceId($sourceId);
-        $document->setValues($settingsData);
+        $document->setValues(array_intersect_key($settingsData, array_flip(self::SETTINGS_FIELDS)));
     }
 
     public function normalizeSettings(Document $document): ?SettingsDataInterface

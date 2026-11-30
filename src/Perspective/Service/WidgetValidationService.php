@@ -69,8 +69,8 @@ final readonly class WidgetValidationService implements WidgetValidationServiceI
                 $this->getValidateRootPath($widgetData['elementType'], $widgetData['rootFolder']),
                 $widgetData['showRoot'],
                 $this->getValidClasses($widgetData),
-                $widgetData['pql'],
-                $widgetData['pageSize']
+                $widgetData['pql'] ?? null,
+                $widgetData['pageSize'] ?? null
             );
         } catch (Throwable $exception) {
             throw new ValidationFailedException(

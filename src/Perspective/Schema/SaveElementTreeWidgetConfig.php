@@ -32,8 +32,6 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
         'rootFolder',
         'showRoot',
         'classes',
-        'pql',
-        'pageSize',
     ],
     type: 'object'
 )]

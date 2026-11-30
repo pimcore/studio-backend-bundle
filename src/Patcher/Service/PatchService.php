@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\AutomationAction\
 use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\Util\JobSteps;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
@@ -75,6 +76,7 @@ final readonly class PatchService implements PatchServiceInterface
         private ElementSaveServiceInterface $elementSaveService,
         private SecurityServiceInterface $securityService,
         private CoauthorServiceInterface $coauthorService,
+        private ElementPlacementPermissionServiceInterface $placementPermissionService,
     ) {
     }
 
@@ -163,6 +165,8 @@ final readonly class PatchService implements PatchServiceInterface
             // Assets have no workspace `save` permission; `publish` is their edit/write permission.
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
+
+        $this->placementPermissionService->checkPlacementPermissions($element, $elementPatchData, $user);
 
         $coauthor = $this->coauthorService->extractFromPayload($elementPatchData);
 

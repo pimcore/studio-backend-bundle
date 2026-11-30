@@ -15,6 +15,18 @@ The following steps are necessary during updating to newer versions.
   `publish` or `unpublish` workspace permission, whether the state comes from `published` or from the draft
   (`useDraftData`). Without it, `403` is returned and nothing of the request is saved. A published draft of an
   unpublished element is still stored as a version without the `publish` permission.
+- [Elements] Changed: updating and patching assets, data objects and documents checks the workspace permissions when
+  the key or the parent of an element changes. Values equal to the stored ones are not checked. A request without the
+  needed permission returns `403`:
+  - a new key needs `rename`;
+  - a new parent needs `create` on the new parent, and `settings` or `rename` on the element.
+- [Data Objects] Changed: updating a data object folder (`PUT /data-objects/{id}`) needs the `view` and `save`
+  permissions on the folder and returns `403` otherwise.
+- [Documents] Changed: `settingsData` of a document update applies only the settings of the document type, other names
+  are ignored. A project's own setters on document classes are no longer reached through it. For custom document type
+  adapters, `id`, `key`, `parentId` and `values` are removed from `settingsData` before the adapter receives it.
+- [Documents] Changed: a `published` value in `settingsData` which differs from the current state needs the `publish` or
+  `unpublish` permission and returns `403` otherwise. A value which is not a boolean is ignored.
 
 ## Upgrade to 2026.3.5
 - [Data Objects] Fixed: `POST /data-objects/select-options` resolves the keys of a classification store, so select
