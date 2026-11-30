@@ -17,9 +17,11 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface as DataObjectDataService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ViewableLanguagesTrait;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
@@ -27,16 +29,16 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedExcept
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Property\Repository\PropertyRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
-use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Folder;
 use Pimcore\Model\Document\PageSnippet;
@@ -45,8 +47,8 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use function array_key_exists;
-use function array_values;
 use function in_array;
+use function is_bool;
 use function sprintf;
 
 /**
@@ -56,8 +58,9 @@ final readonly class UpdateService implements UpdateServiceInterface
 {
     use ElementProviderTrait;
     use ValidateObjectDataTrait;
+    use ViewableLanguagesTrait;
 
-    private const PARENT_ID_KEY = 'parentId';
+    private const string PUBLISHED_KEY = 'published';
 
     public function __construct(
         private AdapterLoaderInterface $adapterLoader,
@@ -69,6 +72,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         private ElementSaveServiceInterface $elementSaveService,
         private CoauthorServiceInterface $coauthorService,
         private LanguageServiceInterface $languageService,
+        private ElementPlacementPermissionServiceInterface $placementPermissionService,
     ) {
     }
 
@@ -80,19 +84,13 @@ final readonly class UpdateService implements UpdateServiceInterface
     {
         $user = $this->securityService->getCurrentUser();
         $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
-        $element = $this->getLatestElement($this->getElement($this->serviceResolver, $elementType, $id), $data, $task);
+        $storedElement = $this->getElement($this->serviceResolver, $elementType, $id);
+        $this->placementPermissionService->checkPlacementPermissions($storedElement, $data, $user);
+        $element = $this->getLatestElement($storedElement, $data, $task);
 
-        if ($element instanceof Concrete && $this->requiresSavePermission($task)) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
-        }
+        $this->checkWritePermissions($element, $user, $task);
 
-        if ($element instanceof Asset) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        }
-
-        if ($element instanceof Document) {
-            $this->checkDocumentPermissions($element, $user, $data, $task);
-        }
+        $this->checkPropertiesPermission($element, $user, $data);
 
         if (isset($data[self::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
             $this->objectDataService->updateEditableData(
@@ -105,6 +103,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         }
 
         if ($element instanceof Document && !$element instanceof Folder) {
+            $this->applyPublishedSetting($element, $data, $user);
             $this->documentDataService->updateDocumentData($element, $data, $user);
             unset($data[DocumentFieldKeys::EDITABLE_DATA->value], $data[DocumentFieldKeys::SETTINGS_DATA->value]);
         }
@@ -133,7 +132,7 @@ final readonly class UpdateService implements UpdateServiceInterface
             throw new FieldValidationFailedException(
                 $e->getMessage(),
                 previous: $e,
-                viewableLanguages: $this->getViewableLanguages($element, $user)
+                viewableLanguages: $this->getViewableLanguages($this->languageService, $element, $user)
             );
         } catch (ForbiddenException $e) {
             // Publish/unpublish permission is checked inside elementSaveService->save();
@@ -158,36 +157,59 @@ final readonly class UpdateService implements UpdateServiceInterface
     }
 
     /**
-     * Writing document data requires the workspace `save` permission on the document; moving it to
-     * another parent additionally requires the `create` permission on the destination document.
-     *
-     * @throws ForbiddenException|NotFoundException
+     * @throws ForbiddenException
      */
-    private function checkDocumentPermissions(
-        Document $document,
-        UserInterface $user,
-        array $data,
-        ?string $task
-    ): void {
-        if ($this->requiresSavePermission($task)) {
-            $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
+    private function checkWritePermissions(ElementInterface $element, UserInterface $user, ?string $task): void
+    {
+        if (($element instanceof Concrete || $element instanceof Document) && $this->requiresSavePermission($task)) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         }
 
-        if (!array_key_exists(self::PARENT_ID_KEY, $data)) {
+        if ($element instanceof Asset) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
+        }
+
+        // Data object folders have no publish state: every task writes them. View: the folder is returned afterwards.
+        if ($element instanceof DataObjectFolder) {
+            $this->securityService->hasElementPermissions(
+                $element,
+                $user,
+                [ElementPermissions::VIEW_PERMISSION, ElementPermissions::SAVE_PERMISSION]
+            );
+        }
+    }
+
+    /**
+     * The type adapters apply no publish state from the settings data: a changed one needs the publish or unpublish
+     * permission.
+     *
+     * @throws ForbiddenException
+     */
+    private function applyPublishedSetting(Document $document, array $data, UserInterface $user): void
+    {
+        $published = $data[DocumentFieldKeys::SETTINGS_DATA->value][self::PUBLISHED_KEY] ?? null;
+        if (!is_bool($published) || $published === $document->isPublished()) {
             return;
         }
 
-        if ($data[self::PARENT_ID_KEY] === null) {
-            return;
-        }
+        $this->securityService->hasElementPermission(
+            $document,
+            $user,
+            $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
+        );
+        $document->setPublished($published);
+    }
 
-        $parentId = (int)$data[self::PARENT_ID_KEY];
-        if ($parentId === $document->getParentId()) {
-            return;
+    /**
+     * Writing properties requires the workspace `properties` permission, whatever the task.
+     *
+     * @throws ForbiddenException
+     */
+    private function checkPropertiesPermission(ElementInterface $element, UserInterface $user, array $data): void
+    {
+        if (array_key_exists(PropertyRepositoryInterface::INDEX_KEY, $data)) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PROPERTIES_PERMISSION);
         }
-
-        $destination = $this->getElement($this->serviceResolver, ElementTypes::TYPE_DOCUMENT, $parentId);
-        $this->securityService->hasElementPermission($destination, $user, ElementPermissions::CREATE_PERMISSION);
     }
 
     private function getLatestElement(
@@ -220,41 +242,5 @@ final readonly class UpdateService implements UpdateServiceInterface
         $version = $this->getLatestVersionForUser($element, $this->securityService->getCurrentUser());
 
         return $this->getVersionData($element, $version);
-    }
-
-    /**
-     * @return list<string>|null
-     */
-    private function getViewableLanguages(ElementInterface $element, UserInterface $user): ?array
-    {
-        if (!$element instanceof Concrete) {
-            return null;
-        }
-
-        // a classification store follows its own language rule (the language independent value counts as a language)
-        $languages = $this->hasClassificationStore($element)
-            ? $this->languageService->getUserAllowedLanguagesWithLanguageIndependentValue(
-                $element,
-                $user,
-                ElementPermissions::LANGUAGE_VIEW_PERMISSIONS
-            )
-            : $this->languageService->getUserAllowedLanguages(
-                $element,
-                $user,
-                ElementPermissions::LANGUAGE_VIEW_PERMISSIONS
-            );
-
-        return array_values($languages);
-    }
-
-    private function hasClassificationStore(Concrete $element): bool
-    {
-        foreach ($element->getClass()->getFieldDefinitions() as $definition) {
-            if ($definition instanceof Classificationstore) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

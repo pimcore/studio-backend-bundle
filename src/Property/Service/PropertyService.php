@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Property\Schema\ElementProperty;
 use Pimcore\Bundle\StudioBackendBundle\Property\Schema\PredefinedProperty;
 use Pimcore\Bundle\StudioBackendBundle\Property\Schema\UpdatePredefinedProperty;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -112,7 +113,7 @@ final readonly class PropertyService implements PropertyServiceInterface
         $this->securityService->hasElementPermission(
             $element,
             $this->securityService->getCurrentUser(),
-            'properties'
+            ElementPermissions::PROPERTIES_PERMISSION
         );
 
         $version = $this->getLatestVersionForUser($element, $this->securityService->getCurrentUser());

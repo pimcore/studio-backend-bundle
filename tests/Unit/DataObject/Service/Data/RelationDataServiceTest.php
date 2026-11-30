@@ -27,6 +27,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSummaryDataServiceInterface;
@@ -860,6 +861,7 @@ final class RelationDataServiceTest extends Unit
             elementSaveService: $this->makeEmpty(ElementSaveServiceInterface::class),
             securityService: $this->makeEmpty(SecurityServiceInterface::class),
             coauthorService: $this->makeEmpty(CoauthorServiceInterface::class),
+            placementPermissionService: $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
         );
 
         return new RelationDataService(

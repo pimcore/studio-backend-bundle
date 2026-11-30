@@ -60,6 +60,11 @@ final class ReplaceService implements ReplaceServiceInterface
         $source = $this->getValidDocument($user, $sourceId);
         $target = $this->getValidDocument($user, $targetId);
         $this->securityService->hasElementPermission($target, $user, ElementPermissions::CREATE_PERMISSION);
+        // replacing contents saves the target, so a published target is changed live
+        $this->securityService->hasElementPermission($target, $user, ElementPermissions::SAVE_PERMISSION);
+        if ($target->isPublished()) {
+            $this->securityService->hasElementPermission($target, $user, ElementPermissions::PUBLISH_PERMISSION);
+        }
 
         try {
             if ($source instanceof PageSnippet && $source->getLatestVersion()) {
@@ -81,6 +86,12 @@ final class ReplaceService implements ReplaceServiceInterface
     {
         $user = $this->securityService->getCurrentUser();
         $document = $this->getValidDocument($user, $id, true);
+        $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
+        if (!$document instanceof Folder && $document->isPublished()) {
+            // the converted document is saved live, so publishing rights are required as well
+            $this->securityService->hasElementPermission($document, $user, ElementPermissions::PUBLISH_PERMISSION);
+        }
+
         $newClass = $this->getClassByType($type, $this->classResolver);
 
         try {

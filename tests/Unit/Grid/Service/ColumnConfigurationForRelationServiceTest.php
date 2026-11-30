@@ -24,6 +24,7 @@ use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyObjectRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyObjectRelation;
 use Pimcore\Model\UserInterface;
+use RuntimeException;
 
 /**
  * @internal
@@ -100,6 +101,39 @@ final class ColumnConfigurationForRelationServiceTest extends Unit
 
         $this->assertArrayHasKey('id', $result);
         $this->assertSame('id', $result['id']->getKey());
+    }
+
+    /**
+     * A relation that names no class at all has no columns to offer, and the class resolver takes
+     * a string: reached through a `multiValue` key, the null went straight into it as a TypeError.
+     */
+    public function testAnAdvancedRelationWithoutAnAllowedClassOffersNoColumns(): void
+    {
+        $fieldDefinition = new AdvancedManyToManyObjectRelation();
+        $fieldDefinition->setName('relatedCars');
+        $fieldDefinition->setVisibleFields('id');
+
+        $service = $this->createService(
+            classDefinitionResolver: $this->makeEmpty(ClassDefinitionResolverInterface::class, [
+                'getById' => new ClassDefinition(),
+                'getByName' => static function (string $name): ?ClassDefinition {
+                    throw new RuntimeException('the class resolver must not be asked for a missing class name');
+                },
+            ]),
+            dotNotationParser: $this->makeEmpty(DotNotationParserInterface::class, [
+                'parseByClassId' => new FieldDefinitionWrapper($fieldDefinition, 'object', 'relatedCars'),
+            ]),
+            columnConfigurationService: $this->makeEmpty(ColumnConfigurationServiceInterface::class),
+        );
+
+        $this->assertSame(
+            [],
+            $service->getAvailableDataObjectColumnConfigurationForRelation(
+                'CAR',
+                'relatedCars',
+                $this->makeEmpty(UserInterface::class)
+            )
+        );
     }
 
     public function testGetAvailableDataObjectColumnConfigurationForRelationSkipsFolderPseudoClassForAdvancedRelation(): void

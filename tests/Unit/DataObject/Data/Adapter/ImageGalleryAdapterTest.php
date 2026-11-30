@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\HotspotImageAdapt
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ImageGalleryAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchServiceInterface;
 use Pimcore\Model\Asset\Image;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ImageGallery;
@@ -55,7 +56,8 @@ final class ImageGalleryAdapterTest extends Unit
         $adapter = new ImageGalleryAdapter(
             new HotspotImageAdapter(
                 $this->makeEmpty(DataServiceInterface::class),
-                $this->makeEmpty(ServiceResolverInterface::class)
+                $this->makeEmpty(ServiceResolverInterface::class),
+                $this->makeEmpty(ElementDataServiceInterface::class)
             ),
             $patchService
         );
@@ -148,7 +150,8 @@ final class ImageGalleryAdapterTest extends Unit
         $adapter = new ImageGalleryAdapter(
             new HotspotImageAdapter(
                 $this->makeEmpty(DataServiceInterface::class),
-                $this->makeEmpty(ServiceResolverInterface::class)
+                $this->makeEmpty(ServiceResolverInterface::class),
+                $this->makeEmpty(ElementDataServiceInterface::class)
             ),
             $this->makeEmpty(PatchServiceInterface::class)
         );

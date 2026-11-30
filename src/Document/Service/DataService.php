@@ -18,16 +18,27 @@ use Pimcore\Bundle\StudioBackendBundle\Document\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\SettingsNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentDetail;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\PageSnippetDraftData;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
 use Pimcore\Model\Document as DocumentModel;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
+use function in_array;
+use function is_array;
+use function strtolower;
 
 /**
  * @internal
  */
 final readonly class DataService implements DataServiceInterface
 {
+    /**
+     * Identity and placement of a document are no settings, for any type adapter, custom ones included: key and parent
+     * are only changed through their own fields of an update. Lowercase, as the settings are applied through setters,
+     * whose names are case-insensitive; `values` would apply a nested list of setters.
+     */
+    private const array NON_SETTINGS_KEYS = ['id', 'key', 'parentid', 'values'];
+
     public function __construct(
         private DocumentTypeServiceInterface $documentTypeService,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
@@ -69,7 +80,26 @@ final readonly class DataService implements DataServiceInterface
         if (!$adapter instanceof SetterDataInterface) {
             return;
         }
+
+        $settingsKey = DocumentFieldKeys::SETTINGS_DATA->value;
+        if (is_array($data[$settingsKey] ?? null)) {
+            $data[$settingsKey] = $this->withoutNonSettings($data[$settingsKey]);
+        }
+
         $adapter->setData($document, $data, $user);
+    }
+
+    private function withoutNonSettings(array $settings): array
+    {
+        return array_filter(
+            $settings,
+            static fn (int|string $name): bool => !in_array(
+                strtolower((string) $name),
+                self::NON_SETTINGS_KEYS,
+                true
+            ),
+            ARRAY_FILTER_USE_KEY
+        );
     }
 
     private function getDraftData(

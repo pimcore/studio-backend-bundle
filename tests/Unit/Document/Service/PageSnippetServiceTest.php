@@ -51,6 +51,57 @@ final class PageSnippetServiceTest extends Unit
         $service->setMainDocument(5, '/does/not/exist');
     }
 
+    public function testSaveDeniedOnTargetStopsBeforeAnyWrite(): void
+    {
+        $user = new User();
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('getCurrentUser')->willReturn($user);
+        $securityService->method('hasElementPermission')
+            ->willThrowException(new ForbiddenException('no save'));
+
+        $page = $this->createMock(Page::class);
+        $page->expects($this->never())->method('setEditables');
+        $page->expects($this->never())->method('saveVersion');
+
+        $documentService = $this->createMock(DocumentServiceInterface::class);
+        $documentService->method('getDocumentElement')->willReturn($page);
+        $documentService->expects($this->never())->method('getDocumentElementByPath');
+
+        $service = new PageSnippetService(
+            $this->createMock(ControllerDataProvider::class),
+            $documentService,
+            $this->createMock(EventDispatcherInterface::class),
+            $securityService,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $service->setMainDocument(5, '/main');
+    }
+
+    public function testVersionIsAttributedToCurrentUser(): void
+    {
+        $user = new User();
+        $user->setId(42);
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('getCurrentUser')->willReturn($user);
+
+        $page = $this->createMock(Page::class);
+        $page->expects($this->once())->method('setUserModification')->with(42);
+
+        $documentService = $this->createMock(DocumentServiceInterface::class);
+        $documentService->method('getDocumentElement')->willReturn($page);
+        $documentService->method('getDocumentElementByPath')->willReturn($this->createMock(Page::class));
+
+        $service = new PageSnippetService(
+            $this->createMock(ControllerDataProvider::class),
+            $documentService,
+            $this->createMock(EventDispatcherInterface::class),
+            $securityService,
+        );
+
+        $service->setMainDocument(5, '/main');
+    }
+
     public function testMissingSourcePathStillReportedWhenTargetIsViewable(): void
     {
         $user = new User();

@@ -1,0 +1,34 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * This source file is available under the terms of the
+ * Pimcore Open Core License (POCL)
+ * Full copyright and license information is available in
+ * LICENSE.md which is distributed with this source code.
+ *
+ *  @copyright  Copyright (c) Pimcore GmbH (https://www.pimcore.com)
+ *  @license    Pimcore Open Core License (POCL)
+ */
+
+namespace Pimcore\Bundle\StudioBackendBundle\Element\Service;
+
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\UserInterface;
+
+/**
+ * @internal
+ */
+interface ElementPlacementPermissionServiceInterface
+{
+    /**
+     * Checks the workspace permissions for the changes of key and parent contained in the data. A new key requires
+     * `rename`. A new parent requires `create` on that parent and `settings` or `rename` on the element. Values equal
+     * to the element's current ones are not checked, so the element has to be passed as it is stored.
+     *
+     * @throws ForbiddenException|NotFoundException
+     */
+    public function checkPlacementPermissions(ElementInterface $element, array $data, UserInterface $user): void;
+}

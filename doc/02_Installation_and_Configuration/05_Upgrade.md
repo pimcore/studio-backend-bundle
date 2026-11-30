@@ -220,6 +220,28 @@ The following steps are necessary during updating to newer versions.
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
 
+## Upgrade to 2026.3.8
+- [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
+  `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
+  `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the
+  request returns `403` and nothing is changed.
+- [Properties] Fixed: updating an asset, document or data object with `properties` requires the `properties` workspace
+  permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
+  `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
+  affected.
+- [Elements] Changed: updating and patching assets, data objects and documents checks the workspace permissions when
+  the key or the parent of an element changes. Values equal to the stored ones are not checked. A request without the
+  needed permission returns `403`:
+  - a new key needs `rename`;
+  - a new parent needs `create` on the new parent, and `settings` or `rename` on the element.
+- [Data Objects] Changed: updating a data object folder (`PUT /data-objects/{id}`) needs the `view` and `save`
+  permissions on the folder and returns `403` otherwise.
+- [Documents] Changed: `settingsData` of a document update applies only the settings of the document type, other names
+  are ignored. A project's own setters on document classes are no longer reached through it. For custom document type
+  adapters, `id`, `key`, `parentId` and `values` are removed from `settingsData` before the adapter receives it.
+- [Documents] Changed: a `published` value in `settingsData` which differs from the current state needs the `publish` or
+  `unpublish` permission and returns `403` otherwise. A value which is not a boolean is ignored.
+
 ## Upgrade to 2026.3.5
 - [Data Objects] Fixed: `POST /data-objects/select-options` resolves the keys of a classification store, so select
   and multiselect keys with an options provider load their options. They are addressed as
