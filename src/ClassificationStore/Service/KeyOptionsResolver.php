@@ -28,6 +28,7 @@ use Pimcore\Model\DataObject\ClassDefinition\DynamicOptionsProvider\SelectOption
 use Pimcore\Model\DataObject\ClassDefinition\Helper\OptionsProviderResolver;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\Service as ClassificationStoreService;
 use Symfony\Contracts\Service\ResetInterface;
 use Throwable;
 use function array_key_exists;
@@ -168,12 +169,16 @@ final class KeyOptionsResolver implements KeyOptionsResolverInterface, ResetInte
             return $this->publishUnresolved($keyConfig);
         }
 
-        $resolved = $this->publishNothing();
-        $resolved['units'] = $this->resolveUnits($definition);
+        // a `multiValue` declares qualifiers and no vocabulary of its own, so the inner type is
+        // asked; an `encryptedField` is not unwrapped here, which getValueDefinition() stops on
+        $answering = ClassificationStoreService::getValueDefinition($definition) ?? $definition;
 
-        if ($definition instanceof Select || $definition instanceof Multiselect) {
+        $resolved = $this->publishNothing();
+        $resolved['units'] = $this->resolveUnits($answering);
+
+        if ($answering instanceof Select || $answering instanceof Multiselect) {
             [$resolved['options'], $resolved['reason']] = $this->resolveOptions(
-                $definition,
+                $answering,
                 $keyConfig instanceof KeyGroupRelation ? $keyConfig : null
             );
         }

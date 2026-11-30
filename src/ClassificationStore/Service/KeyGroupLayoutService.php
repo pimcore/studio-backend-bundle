@@ -86,7 +86,11 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
 
         $definition->setMandatory($definition->getMandatory() || $keyGroupRelation->isMandatory());
 
-        if ($definition instanceof LayoutDefinitionEnrichmentInterface && $object) {
+        // it is the type that answers for the VALUE which fills the list, and a `multiValue` wrapper
+        // deliberately implements none of the enrichment interfaces, so the wrapper is asked through
+        $answering = KeyGroupRelationCache::getAnsweringDefinition($definition);
+
+        if ($answering instanceof LayoutDefinitionEnrichmentInterface && $object) {
             $context['object'] = $object;
             $context['class'] = $object->getClass();
             $context['ownerType'] = 'classificationstore';
@@ -95,11 +99,12 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
             $context['groupId'] = $keyGroupRelation->getGroupId();
             $context['keyDefinition'] = $definition;
 
-            $definition = $definition->enrichLayoutDefinition($object, $context);
+            // enriched in place, the way every core implementation does it, so the wrapper carries it
+            $answering->enrichLayoutDefinition($object, $context);
 
             // the provider has just replaced the list wholesale, so the subset is applied to what it handed over
             $this->providedOptionNarrower->narrow($definition, $keyGroupRelation);
-        } elseif ($definition instanceof LayoutDefinitionEnrichmentInterface) {
+        } elseif ($answering instanceof LayoutDefinitionEnrichmentInterface) {
             // the grid's field-filter panel asks without an object, and the stored blob carries no list
             $this->enrichWithoutObject($definition, $fieldName, $keyGroupRelation);
         }

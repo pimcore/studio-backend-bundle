@@ -23,7 +23,10 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\ParseException;
 use Pimcore\Bundle\StudioBackendBundle\FieldDefinition\Parser\Resolver\ClassificationStoreResolver;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
+use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyObjectRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\MultiValue;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Select;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
@@ -107,6 +110,48 @@ final class ClassificationStoreResolverTest extends Unit
         $this->assertSame($keyDefinition, $wrapper->getFieldDefinition());
         $this->assertSame(6, $wrapper->getOptionsProviderContext()['keyId']);
         $this->assertSame(2, $wrapper->getOptionsProviderContext()['groupId']);
+    }
+
+    /**
+     * A `multiValue` key resolves to the type that answers for its VALUE: the consumers of the
+     * parser ask about the value - which relation a grid is configured for, which vocabulary a
+     * select has, which formatter a path uses - and a wrapper answers none of that.
+     *
+     * @throws Exception
+     */
+    public function testResolveUnwrapsAMultiValueKeyToItsInnerType(): void
+    {
+        $delegate = new ManyToManyObjectRelation();
+        $delegate->setName('relatedProducts');
+
+        $wrapper = new MultiValue();
+        $wrapper->setName('relatedProducts');
+        $wrapper->setDelegateDatatype('manyToManyObjectRelation');
+        $wrapper->setDelegate($delegate);
+
+        $resolved = $this->createResolver($wrapper)->resolve(['attributes', '2', '6']);
+
+        $this->assertSame($delegate, $resolved->getFieldDefinition());
+        // the key definition stays the whole key, the way core's layout enrichment hands it over
+        $this->assertSame($wrapper, $resolved->getOptionsProviderContext()['keyDefinition']);
+    }
+
+    /**
+     * An `encryptedField` carries the stored form itself, so it is the definition that answers for
+     * its value and is NOT unwrapped here.
+     *
+     * @throws Exception
+     */
+    public function testResolveLeavesAnEncryptedFieldKeyAsItIs(): void
+    {
+        $wrapper = new EncryptedField();
+        $wrapper->setName('secret');
+        $wrapper->setDelegate(new Select());
+
+        $this->assertSame(
+            $wrapper,
+            $this->createResolver($wrapper)->resolve(['attributes', '2', '6'])->getFieldDefinition()
+        );
     }
 
     /**
