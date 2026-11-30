@@ -24,6 +24,9 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
 use RuntimeException;
 
+/**
+ * @internal
+ */
 final class ReplaceServiceTest extends Unit
 {
     private MockObject&SecurityServiceInterface $securityService;
