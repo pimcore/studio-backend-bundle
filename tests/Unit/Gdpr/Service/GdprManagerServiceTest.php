@@ -30,6 +30,7 @@ use Pimcore\Model\UserInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use function in_array;
 
 /**
  * @internal
@@ -92,6 +93,7 @@ final class GdprManagerServiceTest extends Unit
 
         $provider = $this->makeEmpty(DataProviderInterface::class, [
             'findData' => $results,
+            'getRequiredPermissions' => ['granted_permission'],
         ]);
 
         $loader = $this->makeEmpty(DataProviderLoaderInterface::class, [
@@ -102,7 +104,11 @@ final class GdprManagerServiceTest extends Unit
             'dispatch' => Expected::exactly(2, static fn (object $event): object => $event),
         ]);
 
-        $service = $this->createService(loader: $loader, eventDispatcher: $eventDispatcher);
+        $service = $this->createService(
+            loader: $loader,
+            eventDispatcher: $eventDispatcher,
+            securityService: $this->createSecurityService(['granted_permission']),
+        );
 
         $result = $service->search(new CollectionFilterParameter(), 'data_objects');
 
@@ -122,13 +128,17 @@ final class GdprManagerServiceTest extends Unit
 
                 return new Collection(0, []);
             },
+            'getRequiredPermissions' => ['granted_permission'],
         ]);
 
         $loader = $this->makeEmpty(DataProviderLoaderInterface::class, [
             'resolve' => $provider,
         ]);
 
-        $service = $this->createService(loader: $loader);
+        $service = $this->createService(
+            loader: $loader,
+            securityService: $this->createSecurityService(['granted_permission']),
+        );
 
         $service->search(new CollectionFilterParameter(), 'data_objects');
 
@@ -233,6 +243,57 @@ final class GdprManagerServiceTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
         $service->getExportData(7, 'data_objects');
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testSearchThrowsForbiddenWhenUserLacksPermission(): void
+    {
+        $provider = $this->makeEmpty(DataProviderInterface::class, [
+            'getRequiredPermissions' => ['required_permission'],
+            'getKey' => 'some_provider',
+            'findData' => Expected::never(),
+        ]);
+
+        $service = $this->createExportService($provider, false);
+
+        $this->expectException(ForbiddenException::class);
+        $service->search(new CollectionFilterParameter(), 'some_provider');
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testSearchGrantedWhenUserHasAnyOfRequiredPermissions(): void
+    {
+        $results = new Collection(0, []);
+        $provider = $this->makeEmpty(DataProviderInterface::class, [
+            'getRequiredPermissions' => ['denied_permission', 'granted_permission'],
+            'getKey' => 'some_provider',
+            'findData' => $results,
+        ]);
+
+        $service = $this->createService(
+            loader: $this->makeEmpty(DataProviderLoaderInterface::class, ['resolve' => $provider]),
+            securityService: $this->createSecurityService(['granted_permission']),
+        );
+
+        $this->assertSame($results, $service->search(new CollectionFilterParameter(), 'some_provider'));
+    }
+
+    /**
+     * @param array<int, string> $allowed
+     *
+     * @throws Exception
+     */
+    private function createSecurityService(array $allowed): SecurityServiceInterface
+    {
+        $user = $this->makeEmpty(UserInterface::class, [
+            'isAllowed' => static fn (string $key): bool => in_array($key, $allowed, true),
+        ]);
+
+        return $this->makeEmpty(SecurityServiceInterface::class, ['getCurrentUser' => $user]);
     }
 
     /**
