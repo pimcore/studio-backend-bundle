@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.8
+- [Assets] Changed: `PATCH /assets` and `PUT /assets/{id}` return `422` for a value of an `asset`, `document` or
+  `object` metadata that cannot be stored (target not found, wrong shape or type), and nothing of that asset is saved.
+  The message names the metadata and the value. `null`, `""` and `[]` clear the relation. Patching a metadata without a
+  name or one which does not exist returns `422` as well instead of `500`.
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
   `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
   `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the

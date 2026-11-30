@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Metadata\Data\Adapter;
 
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\DataDenormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\DataNormalizerInterface;
@@ -27,6 +28,9 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function is_array;
+use function is_int;
+use function is_string;
+use function sprintf;
 
 /**
  * @internal
@@ -66,6 +70,9 @@ final readonly class ManyToOneRelationAdapter implements
         ];
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public function denormalize(
         array $customMetadata,
         UserInterface $user,
@@ -73,14 +80,40 @@ final readonly class ManyToOneRelationAdapter implements
         bool $isPatch = false
     ): ?ElementInterface {
         $value = $customMetadata['data'] ?? null;
-        if (!is_array($value) || empty($value['id'])) {
+        if ($value === null || $value === '' || $value === []) {
+            return null;
+        }
+
+        // Returning null would clear the stored relation, so a value that cannot be stored is refused.
+        // The message must not tell why a target cannot be used, e.g. whether it exists.
+        return $this->findTarget($value, $customMetadata['type']) ?? throw new InvalidArgumentException(sprintf(
+            'The value %s of metadata "%s" cannot be stored',
+            json_encode($value),
+            $customMetadata['name'] ?? ''
+        ));
+    }
+
+    private function findTarget(mixed $value, string $metadataType): ?ElementInterface
+    {
+        if (!is_array($value) || !is_string($value['type'] ?? null) || !$this->isId($value['id'] ?? null)) {
             return null;
         }
 
         try {
-            return $this->getElement($this->serviceResolver, $value['type'], $value['id']);
+            $element = $this->getElement($this->serviceResolver, $metadataType, (int)$value['id']);
         } catch (NotFoundException) {
             return null;
         }
+
+        // The default value of a predefined metadata definition names the subtype of the target, not its type.
+        $isOfType = $this->getCoreElementType($value['type']) === $metadataType
+            || $value['type'] === $element->getType();
+
+        return $isOfType ? $element : null;
+    }
+
+    private function isId(mixed $id): bool
+    {
+        return is_int($id) || (is_string($id) && ctype_digit($id));
     }
 }

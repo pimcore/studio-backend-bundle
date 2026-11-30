@@ -158,7 +158,8 @@ final readonly class PatchService implements PatchServiceInterface
     ): void {
         // Writing object field data requires the workspace `save` permission. Publish/unpublish
         // (PublishAdapter) and the other adapters enforce their own permissions inside the try
-        // below; their ForbiddenException is re-thrown so it is not masked as a 500.
+        // below; their ForbiddenException is re-thrown so it is not masked as a 500, like an
+        // InvalidArgumentException for a refused value.
         if ($element instanceof Concrete && isset($elementPatchData[UpdateServiceInterface::EDITABLE_DATA_KEY])) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         } elseif ($element instanceof Asset) {
@@ -206,7 +207,7 @@ final readonly class PatchService implements PatchServiceInterface
             throw new ElementExistsException(
                 message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())
             );
-        } catch (ForbiddenException $exception) {
+        } catch (ForbiddenException|InvalidArgumentException $exception) {
             throw $exception;
         } catch (ValidationException $exception) {
             throw new FieldValidationFailedException($exception->getMessage(), previous: $exception);
