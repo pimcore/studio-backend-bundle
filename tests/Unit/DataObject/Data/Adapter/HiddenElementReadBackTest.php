@@ -182,6 +182,7 @@ final class HiddenElementReadBackTest extends Unit
             'getId' => 4,
             'getThumbnail' => static function () use (&$calls): never {
                 ++$calls;
+
                 throw new Exception('thumbnail must not be built');
             },
         ]);
