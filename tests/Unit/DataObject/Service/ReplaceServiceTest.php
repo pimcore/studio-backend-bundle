@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
 use RuntimeException;
+use function in_array;
 
 final class ReplaceServiceTest extends Unit
 {
