@@ -34,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServ
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchServiceInterface;
+use Pimcore\Model\Asset;
 use Pimcore\Model\Asset\Image;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyObjectRelation;
@@ -59,6 +60,8 @@ final class UnstorableRelationTargetTest extends Unit
     private const int EXISTING = 5;
 
     private const int OTHER_CLASS = 6;
+
+    private const int NOT_AN_IMAGE = 8;
 
     private const string FIELD = 'field';
 
@@ -96,7 +99,7 @@ final class UnstorableRelationTargetTest extends Unit
         ]],
         'many to many: entry without id' => [self::MANY_TO_MANY, [['type' => self::OBJECT]]],
         'many to many object: missing target' => [self::MANY_TO_MANY_OBJECT, [['id' => self::MISSING]]],
-        'many to many object: folder' => [self::MANY_TO_MANY_OBJECT, [['id' => self::FOLDER]]],
+        'many to many object: folder, resolves to no object' => [self::MANY_TO_MANY_OBJECT, [['id' => self::FOLDER]]],
         'advanced: missing target' => [self::ADVANCED, [
             [self::ELEMENT => ['id' => self::MISSING, 'type' => self::OBJECT]],
         ]],
@@ -111,9 +114,10 @@ final class UnstorableRelationTargetTest extends Unit
             [self::ELEMENT => ['id' => self::EXISTING, 'type' => 'asset']],
         ]],
         'image: missing asset' => [self::IMAGE, ['id' => self::MISSING]],
-        'image: asset is not an image' => [self::IMAGE, ['id' => self::FOLDER]],
+        'image: asset is not an image' => [self::IMAGE, ['id' => self::NOT_AN_IMAGE]],
         'image: not an element reference' => [self::IMAGE, 5],
         'hotspot image: missing asset' => [self::HOTSPOT, [self::IMAGE => ['id' => self::MISSING]]],
+        'hotspot image: asset is not an image' => [self::HOTSPOT, [self::IMAGE => ['id' => self::NOT_AN_IMAGE]]],
         'hotspot image: negative id' => [self::HOTSPOT, [self::IMAGE => ['id' => -1]]],
         'hotspot image: not an element reference' => [self::HOTSPOT, 'abc'],
         'gallery: missing asset' => [self::GALLERY, [[self::IMAGE => ['id' => self::MISSING]]]],
@@ -224,6 +228,7 @@ final class UnstorableRelationTargetTest extends Unit
         try {
             $service->runWithoutRefusal(static fn () => throw new Exception('lookup failed'));
         } catch (Exception) {
+            // Expected: only the state of the service after the failed callback matters.
         }
 
         $this->expectException(ValidationException::class);
@@ -311,7 +316,7 @@ final class UnstorableRelationTargetTest extends Unit
         $truck = $this->makeEmpty(Concrete::class, ['getClassName' => 'Truck', 'getId' => self::OTHER_CLASS]);
         $objects = [self::EXISTING => $car, self::OTHER_CLASS => $truck];
         $image = $this->makeEmpty(Image::class);
-        $assets = [self::EXISTING + 100 => $image];
+        $assets = [self::EXISTING + 100 => $image, self::NOT_AN_IMAGE => $this->makeEmpty(Asset::class)];
 
         $elements = $this->makeEmpty(ServiceResolverInterface::class, [
             'getElementById' => static fn (string $type, int $id) => $type === 'asset'

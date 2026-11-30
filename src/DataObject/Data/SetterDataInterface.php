@@ -22,7 +22,8 @@ use Pimcore\Model\UserInterface;
 interface SetterDataInterface
 {
     /**
-     * @throws ValidationException if a relation or image target which was sent cannot be stored
+     * @throws ValidationException e.g. by the built-in relation, image and video adapters, if a sent target
+     *                             cannot be stored
      */
     public function getDataForSetter(
         Concrete $element,

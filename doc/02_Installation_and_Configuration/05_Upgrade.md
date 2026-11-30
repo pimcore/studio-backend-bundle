@@ -3,13 +3,16 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.8
-- [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored (not found, not an image,
-  class not allowed, unusable reference) is refused, and the object is not saved. Before, the request succeeded and the
-  stored value was removed or shortened. `PUT /data-objects/{id}` and `PATCH /data-objects` with one object return `422`
-  with `errorKey` `error_element_validation_failed` and a message naming the field and the ID; patching several objects
-  or a folder runs as a job, which reports the refused object as failed. This includes a target which was deleted while
-  an editor still holds it. Clearing a field (`null`, `[]`), the `remove` action and the select options lookup behave as
-  before. Reverse relation owners of the same request may already have been written when a later field is refused.
+- [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
+  object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
+  image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
+  object relations. It applies to every caller of the data adapters, including Change Control review amendments. Before,
+  the request succeeded and the stored value was removed or shortened. `PUT /data-objects/{id}` and
+  `PATCH /data-objects` with one object return `422` with `errorKey` `error_element_validation_failed` and a message
+  naming the field and the ID; patching several objects or a folder runs as a job, which reports the refused object as
+  failed. This includes a target which was deleted while an editor still holds it. Clearing a field (`null`, `[]`), the
+  `remove` action and the select options lookup behave as before. Reverse relation owners of the same request may
+  already have been written when a later field is refused.
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
   target fields `linkType`, `internalType`, `internal` and `direct` are only applied together with `path`; send `path`
   as `null` or an empty string to clear the target.

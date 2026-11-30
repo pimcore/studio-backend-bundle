@@ -585,6 +585,27 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * Replacing the owner with one which does not exist must not unlink the current owner.
+     *
+     * @throws Exception
+     */
+    public function testMissingOwnerToAddIsRefusedAndNoOwnerIsWritten(): void
+    {
+        $element = $this->makeElement(ownerIds: [self::OWNER_ID]);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), [$element]);
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The target with ID 21 of field "reverse" cannot be stored');
+
+        try {
+            $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID + 1]]);
+        } finally {
+            $this->assertSame([$element], $owner->getPublisher(), 'the owner must keep its relation');
+            $this->assertSame(0, $owner->getSaveCount(), 'the owner must not be saved');
+        }
+    }
+
+    /**
      * @throws Exception
      */
     public function testPermissionIsCheckedForThePassedUser(): void
