@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\AssetPreviewDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
@@ -45,7 +46,8 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
 
     public function __construct(
         private AssetResolverInterface $assetResolver,
-        private DataServiceInterface $dataService
+        private DataServiceInterface $dataService,
+        private ElementDataServiceInterface $elementDataService
     ) {
     }
 
@@ -88,6 +90,11 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
             return $data;
         }
 
+        // The thumbnail path contains the asset folder path, so it is only built for viewable assets.
+        if (!$this->hasViewAccess($value)) {
+            return $data;
+        }
+
         $key = $this->dataService->getPreviewFieldName($fieldDefinition);
         $data[$key] = $this->getSearchPreviewThumbnailPath($value);
 
@@ -125,16 +132,29 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
 
         $data = $fieldDefinition->normalize($value);
 
+        // Poster and video asset can be any asset id, so their path and subtype are only handed out
+        // to a user who is allowed to view them.
         if (isset($data['poster'])) {
-            $data['poster']['fullPath'] = $value->getPoster()?->getRealFullPath();
+            $poster = $value->getPoster();
+            $hasViewAccess = $poster instanceof Asset && $this->hasViewAccess($poster);
+            $data['poster']['fullPath'] = $hasViewAccess ? $poster->getRealFullPath() : '';
+            $data['poster']['hasViewAccess'] = $hasViewAccess;
         }
 
         $type = $data['type'] ?? '';
         if (isset($data['data']) && $type === ElementTypes::TYPE_ASSET) {
-            $data['data']['fullPath'] = $value->getData()?->getRealFullPath();
-            $data['data']['subtype'] = $value->getData()?->getType();
+            $asset = $value->getData();
+            $hasViewAccess = $asset instanceof Asset && $this->hasViewAccess($asset);
+            $data['data']['fullPath'] = $hasViewAccess ? $asset->getRealFullPath() : '';
+            $data['data']['subtype'] = $hasViewAccess ? $asset->getType() : '';
+            $data['data']['hasViewAccess'] = $hasViewAccess;
         }
 
         return $data;
+    }
+
+    private function hasViewAccess(Asset $asset): bool
+    {
+        return $this->elementDataService->getRelatedElementData($asset)->getHasViewAccess();
     }
 }

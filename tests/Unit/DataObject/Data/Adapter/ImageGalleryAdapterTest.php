@@ -20,6 +20,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\HotspotImageAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ImageGalleryAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ImageGallery;
 use Pimcore\Model\DataObject\Concrete;
@@ -50,7 +51,8 @@ final class ImageGalleryAdapterTest extends Unit
         $adapter = new ImageGalleryAdapter(
             new HotspotImageAdapter(
                 $this->makeEmpty(DataServiceInterface::class),
-                $this->makeEmpty(ServiceResolverInterface::class)
+                $this->makeEmpty(ServiceResolverInterface::class),
+                $this->makeEmpty(ElementDataServiceInterface::class)
             ),
             $patchService
         );

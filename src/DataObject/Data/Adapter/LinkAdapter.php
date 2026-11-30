@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -37,8 +38,10 @@ final readonly class LinkAdapter implements SetterDataInterface, DataNormalizerI
 {
     use ElementProviderTrait;
 
-    public function __construct(private ServiceResolverInterface $serviceResolver)
-    {
+    public function __construct(
+        private ServiceResolverInterface $serviceResolver,
+        private ElementDataServiceInterface $elementDataService
+    ) {
     }
 
     /**
@@ -98,6 +101,12 @@ final readonly class LinkAdapter implements SetterDataInterface, DataNormalizerI
                 $link->getInternalType(),
                 $link->getInternal()
             );
+
+            // The internal target can be any element id, so its path is only handed out to a user who
+            // is allowed to view it.
+            if (!$this->elementDataService->getRelatedElementData($element)->getHasViewAccess()) {
+                return null;
+            }
 
             return $element->getRealFullPath();
         } catch (NotFoundException) {

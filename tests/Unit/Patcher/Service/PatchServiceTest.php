@@ -209,9 +209,13 @@ final class PatchServiceTest extends Unit
     /**
      * @dataProvider deniedPlacementProvider
      */
-    public function testPatchWithoutThePermissionForKeyOrParentChangeSavesNothing(array $patch, string $denied): void
-    {
-        $element = $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+    public function testPatchWithoutThePermissionForKeyParentOrTreeSettingSavesNothing(
+        array $patch,
+        string $denied,
+        string $class = DataObjectFolder::class,
+        string $elementType = ElementTypes::TYPE_OBJECT
+    ): void {
+        $element = $this->makeEmpty($class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
         $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
             'hasElementPermission' => static function ($element, $user, string $permission) use ($denied): void {
                 if ($permission === $denied || $denied === '*') {
@@ -234,7 +238,7 @@ final class PatchServiceTest extends Unit
         );
 
         try {
-            $service->patchElement($element, ElementTypes::TYPE_OBJECT, $patch, $this->user);
+            $service->patchElement($element, $elementType, $patch, $this->user);
             $this->fail('Expected ForbiddenException');
         } catch (ForbiddenException) {
             $this->assertFalse($saved);
@@ -247,6 +251,25 @@ final class PatchServiceTest extends Unit
             'rename without rename' => [['key' => 'new'], 'rename'],
             'move without create on the new parent' => [['parentId' => 5], 'create'],
             'move without settings or rename on the element' => [['parentId' => 5], '*'],
+            'lock without settings' => [['locked' => 'propagate'], 'settings'],
+            'unlock the subtree without settings' => [['locked' => 'unlockPropagate'], 'settings'],
+            'position without settings' => [['index' => 3], 'settings'],
+            'children sort without settings' => [
+                ['childrenSortBy' => 'index', 'childrenSortOrder' => 'DESC'],
+                'settings',
+            ],
+            'asset lock without settings' => [
+                ['locked' => 'self'],
+                'settings',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
+            ],
+            'asset subtree unlock without settings' => [
+                ['locked' => 'unlockPropagate'],
+                'settings',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
+            ],
         ];
     }
 
