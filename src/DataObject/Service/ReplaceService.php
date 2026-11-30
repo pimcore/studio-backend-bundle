@@ -52,6 +52,11 @@ final readonly class ReplaceService implements ReplaceServiceInterface
         $source = $this->getConcreteElement($user, $sourceId);
         $target = $this->getConcreteElement($user, $targetId);
         $this->securityService->hasElementPermission($target, $user, ElementPermissions::CREATE_PERMISSION);
+        // replacing contents saves the target, so a published target is changed live
+        $this->securityService->hasElementPermission($target, $user, ElementPermissions::SAVE_PERMISSION);
+        if ($target->isPublished()) {
+            $this->securityService->hasElementPermission($target, $user, ElementPermissions::PUBLISH_PERMISSION);
+        }
 
         try {
             if ($source->getLatestVersion()) {
