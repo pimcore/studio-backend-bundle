@@ -68,8 +68,7 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
         $settings = $this->setLinkData($data[DocumentFieldKeys::SETTINGS_DATA->value]);
 
-        unset($settings[self::PATH_KEY]);
-        $document->setValues($settings);
+        $document->setValues(array_intersect_key($settings, array_flip(self::SETTINGS_FIELDS)));
     }
 
     public function normalizeSettings(Document $document): ?SettingsDataInterface
@@ -90,9 +89,9 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
     private function setLinkData(array $settingsData): array
     {
-        // Only `path` sets the target. Setters are case-insensitive, so are the field names here.
+        // Only `path` sets the target: without it, none of the target fields is applied.
         if (!array_key_exists(self::PATH_KEY, $settingsData)) {
-            return array_diff_ukey($settingsData, array_flip(self::SETTINGS_FIELDS), strcasecmp(...));
+            return [];
         }
 
         $path = $settingsData[self::PATH_KEY];

@@ -18,6 +18,7 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\VideoAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Model\Asset\Video as VideoAsset;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Video as VideoDefinition;
 use Pimcore\Model\DataObject\Concrete;
@@ -117,7 +118,8 @@ final class VideoAdapterTest extends Unit
             $this->makeEmpty(AssetResolverInterface::class, [
                 'getById' => static fn (int $id) => $assets[$id] ?? null,
             ]),
-            $this->makeEmpty(DataServiceInterface::class)
+            $this->makeEmpty(DataServiceInterface::class),
+            $this->makeEmpty(ElementDataServiceInterface::class)
         );
 
         return $adapter->getDataForSetter(
