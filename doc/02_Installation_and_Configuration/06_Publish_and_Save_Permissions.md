@@ -41,6 +41,9 @@ An update or patch that contains `locked` additionally requires the `settings` w
 assets, documents and data objects. The same applies to `index`, `childrenSortBy` and `childrenSortOrder` of documents
 and data objects. Without it the request is rejected with `403`.
 
+For data objects and object folders, `childrenSortBy` also requires the `objects_sort_method` user permission. Both
+permissions are needed; the `settings` workspace permission alone is not enough.
+
 ## Practical Consequences
 
 - Grant `publish` (and `unpublish`) only to users who are also trusted to change the content of the data objects in
