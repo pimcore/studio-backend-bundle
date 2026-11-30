@@ -221,6 +221,9 @@ The following steps are necessary during updating to newer versions.
 > Connect (SSO) login.
 
 ## Upgrade to 2026.3.8
+- [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
+  target fields `linkType`, `internalType`, `internal` and `direct` are only applied together with `path`; send `path`
+  as `null` or an empty string to clear the target.
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
   `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
   `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the

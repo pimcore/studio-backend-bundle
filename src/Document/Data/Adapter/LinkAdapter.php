@@ -26,6 +26,7 @@ use Pimcore\Model\Document\Link;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function array_key_exists;
 
 /**
  * @internal
@@ -88,7 +89,12 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
     private function setLinkData(array $settingsData): array
     {
-        $path = $settingsData[self::PATH_KEY] ?? null;
+        // Only `path` sets the target: without it, none of the target fields is applied.
+        if (!array_key_exists(self::PATH_KEY, $settingsData)) {
+            return [];
+        }
+
+        $path = $settingsData[self::PATH_KEY];
 
         if ($path === null || $path === '') {
             return $this->clearLinkData($settingsData);
