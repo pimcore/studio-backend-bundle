@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\AssetPreviewDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset\Image;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -40,7 +41,8 @@ final readonly class ImageAdapter implements SetterDataInterface, SearchPreviewD
 
     public function __construct(
         private AssetResolverInterface $assetResolver,
-        private DataServiceInterface $dataService
+        private DataServiceInterface $dataService,
+        private ElementDataServiceInterface $elementDataService
     ) {
     }
 
@@ -70,6 +72,11 @@ final readonly class ImageAdapter implements SetterDataInterface, SearchPreviewD
         array $data
     ): array {
         if (!$fieldDefinition instanceof ImageData || !$value instanceof Image) {
+            return $data;
+        }
+
+        // The thumbnail path contains the asset folder path, so it is only built for viewable assets.
+        if (!$this->elementDataService->getRelatedElementData($value)->getHasViewAccess()) {
             return $data;
         }
 
