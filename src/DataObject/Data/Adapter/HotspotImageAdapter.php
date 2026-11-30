@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\AssetPreviewDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidDataTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
@@ -34,6 +35,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\Hotspotimage;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\Data\MarkerHotspotItem;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function get_class;
@@ -54,7 +56,8 @@ final readonly class HotspotImageAdapter implements
 
     public function __construct(
         private DataServiceInterface $dataService,
-        private ServiceResolverInterface $serviceResolver
+        private ServiceResolverInterface $serviceResolver,
+        private ElementDataServiceInterface $elementDataService
     ) {
     }
 
@@ -91,6 +94,11 @@ final readonly class HotspotImageAdapter implements
         array $data
     ): array {
         if (!$fieldDefinition instanceof HotspotImageData || !$value instanceof Image) {
+            return $data;
+        }
+
+        // The thumbnail path contains the asset folder path, so it is only built for viewable assets.
+        if (!$this->hasViewAccess($value)) {
             return $data;
         }
 
@@ -164,13 +172,22 @@ final readonly class HotspotImageAdapter implements
     private function normalizeElementData(int $id, string $type, array $imageData): array
     {
         $element = $this->getElementData($id, $type);
+        // A hotspot image can reference any element id, so path, subtype and publish state of the
+        // referenced element are only handed out to a user who is allowed to view it.
+        $hasViewAccess = $this->hasViewAccess($element);
         if ($element instanceof Concrete || $element instanceof Document) {
-            $imageData['published'] = $element->isPublished();
+            $imageData['published'] = $hasViewAccess ? $element->isPublished() : null;
         }
-        $imageData['subtype'] = $element->getType();
-        $imageData['fullPath']  = $element->getFullPath();
+        $imageData['subtype'] = $hasViewAccess ? $element->getType() : '';
+        $imageData['fullPath'] = $hasViewAccess ? $element->getFullPath() : '';
+        $imageData['hasViewAccess'] = $hasViewAccess;
 
         return $imageData;
+    }
+
+    private function hasViewAccess(ElementInterface $element): bool
+    {
+        return $this->elementDataService->getRelatedElementData($element)->getHasViewAccess();
     }
 
     private function getElementData(int $id, string $type): Asset|Document|AbstractObject
