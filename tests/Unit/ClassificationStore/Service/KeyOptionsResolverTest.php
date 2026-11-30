@@ -26,6 +26,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\InputQuantityValue;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Multiselect;
+use Pimcore\Model\DataObject\ClassDefinition\Data\MultiValue;
 use Pimcore\Model\DataObject\ClassDefinition\Data\QuantityValue;
 use Pimcore\Model\DataObject\ClassDefinition\Data\QuantityValueRange;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Select;
@@ -311,6 +312,31 @@ final class KeyOptionsResolverTest extends Unit
         $this->assertNull($this->resolver->getOptionsUnavailableReason($key));
     }
 
+    /**
+     * A `multiValue` declares the qualifiers a key's values may carry and nothing about the values
+     * themselves, so the vocabulary published for one is the inner type's.
+     */
+    public function testAMultiValueKeyPublishesTheVocabularyOfItsInnerType(): void
+    {
+        $key = $this->key('multiValue', (string) json_encode(['options' => self::OWN_OPTIONS]));
+
+        $this->assertSame(self::OWN_OPTIONS, $this->asArrays($this->resolver->getOptions($key)));
+        $this->assertNull($this->resolver->getOptionsUnavailableReason($key));
+    }
+
+    /**
+     * The units of a wrapped quantity value are the inner type's for the same reason.
+     */
+    public function testAMultiValueKeyPublishesTheUnitsOfItsInnerType(): void
+    {
+        $key = $this->key(
+            'multiValue',
+            (string) json_encode(['delegateDatatype' => 'quantityValue', 'defaultUnit' => 'kg'])
+        );
+
+        $this->assertSame('kg', $this->resolver->getUnits($key)?->getDefaultUnit());
+    }
+
     public function testASelectKeyNamingNoProviderPublishesItsOwnOptionsInTheirOrder(): void
     {
         $key = $this->key('select', (string) json_encode(['options' => self::OWN_OPTIONS]));
@@ -537,6 +563,7 @@ final class KeyOptionsResolverTest extends Unit
             'quantityValueRange' => new QuantityValueRange(),
             'inputQuantityValue' => new InputQuantityValue(),
             'encryptedField' => new EncryptedField(),
+            'multiValue' => new MultiValue(),
             default => new Input(),
         };
 
@@ -560,6 +587,12 @@ final class KeyOptionsResolverTest extends Unit
             $delegate->setOptionsProviderType('class');
             $delegate->setOptionsProviderClass($blob['optionsProviderClass'] ?? null);
             $definition->setDelegate($delegate);
+        }
+
+        if ($definition instanceof MultiValue) {
+            $delegateType = $blob['delegateDatatype'] ?? 'select';
+            $definition->setDelegateDatatype($delegateType);
+            $definition->setDelegate($this->buildDefinition($blob, $delegateType));
         }
 
         return $definition;
