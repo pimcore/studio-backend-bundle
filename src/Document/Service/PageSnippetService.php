@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ReflectionException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Controller\Config\ControllerDataProvider;
 use Pimcore\Model\Document\PageSnippet;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -85,17 +86,17 @@ final readonly class PageSnippetService implements PageSnippetServiceInterface
     public function setMainDocument(int $documentId, ?string $mainDocumentPath = null): void
     {
         $snippet = $this->getPageSnippet($documentId);
+        $user = $this->securityService->getCurrentUser();
+        $this->securityService->hasElementPermission($snippet, $user, ElementPermissions::SAVE_PERMISSION);
 
         if ($mainDocumentPath !== null && $mainDocumentPath !== '') {
-            $this->documentService->getDocumentElementByPath(
-                $this->securityService->getCurrentUser(),
-                $mainDocumentPath
-            );
+            $this->documentService->getDocumentElementByPath($user, $mainDocumentPath);
         }
 
         try {
             $snippet->setEditables([]);
             $snippet->setContentMainDocumentId($mainDocumentPath, true);
+            $snippet->setUserModification($user->getId());
             $snippet->saveVersion();
         } catch (Exception $exception) {
             throw new ElementSavingFailedException($documentId, $exception->getMessage(), $exception);
