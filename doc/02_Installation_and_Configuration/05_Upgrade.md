@@ -9,15 +9,16 @@ The following steps are necessary during updating to newer versions.
   affected.
 - [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
   applied on a save without `task` or with `task: save`; before, it was ignored. With any other `task`, the task
-  decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data. A value
+  decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data, unless
+  `settingsData.published` of a document sets it. A value
   that is not a boolean is rejected. Publishing validates mandatory fields.
 - [Documents, Data Objects] A save without `task` or with `task: save` that changes the published state requires the
   `publish` or `unpublish` workspace permission, whether the state comes from `published`, from
   `settingsData.published` of a document or from the draft (`useDraftData`). Without it, `403` is returned and nothing
   of the request is saved. A published draft of an unpublished element is still stored as a version without the
   `publish` permission.
-- [Documents] On such a save `published` takes precedence over `settingsData.published`. A `settingsData.published`
-  value which differs from the current state still needs its permission, as described below.
+- [Documents] On such a save a boolean `published` takes precedence over `settingsData.published`, which is then
+  neither applied nor permission-checked.
 - [Elements] Changed: updating and patching assets, data objects and documents checks the workspace permissions when
   the key or the parent of an element changes. Values equal to the stored ones are not checked. A request without the
   needed permission returns `403`:

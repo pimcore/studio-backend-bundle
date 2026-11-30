@@ -766,6 +766,13 @@ final class UpdateServiceTest extends Unit
             'unpublish by settings value over an unpublished draft' => [
                 true, false, ['useDraftData' => true, 'settingsData' => ['published' => false]], 'unpublish',
             ],
+            'unpublish by settings value, field null' => [
+                true, null, ['published' => null, 'settingsData' => ['published' => false]], 'unpublish',
+            ],
+            'unpublish by settings value, task ignores the field' => [
+                true, null, ['published' => true, 'task' => 'version', 'settingsData' => ['published' => false]],
+                'unpublish',
+            ],
         ];
     }
 
@@ -858,6 +865,34 @@ final class UpdateServiceTest extends Unit
 
         $this->assertContains('publish', $permissions);
         $this->assertNotContains('unpublish', $permissions);
+    }
+
+    /**
+     * @dataProvider overriddenSettingsValues
+     */
+    public function testIgnoresTheSettingsValueWhenTheFieldDecidesTheState(bool $live, array $data): void
+    {
+        $page = $this->pageWithDraft($live, null);
+        $page->expects($this->never())->method('setPublished');
+        $this->resolve([6 => $page]);
+        $this->denyPermissions(['publish', 'unpublish']);
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('document', 6, $data);
+    }
+
+    /**
+     * @return array<string, array{0: bool, 1: array<string, mixed>}>
+     */
+    public static function overriddenSettingsValues(): array
+    {
+        return [
+            'published field' => [true, ['published' => true, 'settingsData' => ['published' => false]]],
+            'unpublished field, save task' => [
+                false, ['published' => false, 'task' => 'save', 'settingsData' => ['published' => true]],
+            ],
+        ];
     }
 
     private function pageWithDraft(bool $live, ?bool $draft): MockObject&Page

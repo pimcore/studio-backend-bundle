@@ -100,7 +100,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         }
 
         if ($element instanceof Document && !$element instanceof Folder) {
-            $this->applyPublishedSetting($element, $data, $user);
+            $this->applyPublishedSetting($element, $data, $user, $task);
             $this->documentDataService->updateDocumentData($element, $data, $user);
             unset($data[DocumentFieldKeys::EDITABLE_DATA->value], $data[DocumentFieldKeys::SETTINGS_DATA->value]);
         }
@@ -174,12 +174,16 @@ final readonly class UpdateService implements UpdateServiceInterface
 
     /**
      * The type adapters apply no publish state from the settings data: a changed one needs the publish or unpublish
-     * permission.
+     * permission. On a plain save the `published` field decides the state, so the settings value is not applied.
      *
      * @throws ForbiddenException
      */
-    private function applyPublishedSetting(Document $document, array $data, UserInterface $user): void
+    private function applyPublishedSetting(Document $document, array $data, UserInterface $user, ?string $task): void
     {
+        if (ElementSaveTasks::isPlainSave($task) && is_bool($data[self::PUBLISHED_KEY] ?? null)) {
+            return;
+        }
+
         $published = $this->getPublishedSetting($document, $data);
         if ($published === null || $published === $document->isPublished()) {
             return;
