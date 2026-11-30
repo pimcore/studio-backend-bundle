@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.8
+- [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
+  `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
+  `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the
+  request returns `403` and nothing is changed.
 - [Properties] Fixed: updating an asset, document or data object with `properties` requires the `properties` workspace
   permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
   `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
