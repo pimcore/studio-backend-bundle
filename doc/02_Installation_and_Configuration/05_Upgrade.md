@@ -254,6 +254,10 @@ The following steps are necessary during updating to newer versions.
 - [Studio UI] The "login as different user" action and the role options in the user form should be limited to what the
   backend now allows (admins only for login links, the caller's own roles for non-admins). Until then, non-admin user
   managers see `403` errors for these actions.
+- [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
+  `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
+  `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the
+  request returns `403` and nothing is changed.
 
 ## Upgrade to 2025.4.21
 - [Documents] Security (GHSA): updating a document (`PUT /documents/{id}`) now checks the per-element workspace
