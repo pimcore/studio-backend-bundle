@@ -13,16 +13,14 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Updater\Adapter;
 
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Updater\Service\Loader\TaggedIteratorAdapter;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
-use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function sprintf;
 
@@ -34,19 +32,19 @@ final readonly class PublishAdapter implements UpdateAdapterInterface
 {
     private const string INDEX_KEY = 'published';
 
-    public function __construct(
-        private SecurityServiceInterface $securityService
-    ) {
-    }
-
     /**
-     * @throws ElementSavingFailedException|ForbiddenException
+     * The publish / unpublish permission is checked by the update service before anything is written.
+     *
+     * @throws ElementSavingFailedException
      */
     public function update(ElementInterface $element, array $data): void
     {
         // the field is nullable: missing and null both keep the current state
         $published = $data[$this->getIndexKey()] ?? null;
-        if ($published === null) {
+
+        // with any other task the task decides the state, and a draft must not carry the field
+        $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
+        if ($published === null || !ElementSaveTasks::isPlainSave($task)) {
             return;
         }
 
@@ -54,15 +52,13 @@ final readonly class PublishAdapter implements UpdateAdapterInterface
             return;
         }
 
-        // sending the current state is no change and needs no publish / unpublish permission
         if ($published === $element->isPublished()) {
             return;
         }
 
-        $user = $this->securityService->getCurrentUser();
         match ($published) {
-            true => $this->publishElement($element, $user),
-            false => $this->unpublishElement($element, $user),
+            true => $element->setPublished(true),
+            false => $this->unpublishElement($element),
             default => throw new ElementSavingFailedException(
                 $element->getId(),
                 sprintf(
@@ -87,25 +83,8 @@ final readonly class PublishAdapter implements UpdateAdapterInterface
         ];
     }
 
-    /**
-     * @throws ForbiddenException
-     */
-    private function publishElement(Concrete|Document $element, UserInterface $user): void
+    private function unpublishElement(Concrete|Document $element): void
     {
-        $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        $element->setPublished(true);
-    }
-
-    /**
-     * @throws ForbiddenException
-     */
-    private function unpublishElement(Concrete|Document $element, UserInterface $user): void
-    {
-        $this->securityService->hasElementPermission(
-            $element,
-            $user,
-            ElementPermissions::UNPUBLISH_PERMISSION
-        );
         if ($element instanceof Concrete) {
             $element->setOmitMandatoryCheck(true);
         }

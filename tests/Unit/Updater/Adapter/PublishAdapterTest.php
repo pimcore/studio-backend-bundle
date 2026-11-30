@@ -14,18 +14,13 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Updater\Adapter;
 
 use Codeception\Test\Unit;
-use PHPUnit\Framework\MockObject\MockObject;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Updater\Adapter\PublishAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Updater\Service\Loader\TaggedIteratorAdapter;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
-use Pimcore\Model\UserInterface;
 use ReflectionAttribute;
 use ReflectionClass;
 use Symfony\Component\Config\FileLocator;
@@ -41,15 +36,11 @@ final class PublishAdapterTest extends Unit
 {
     private const string FIELD = 'published';
 
-    private MockObject&SecurityServiceInterface $securityService;
-
     private PublishAdapter $adapter;
 
     protected function _before(): void
     {
-        $this->securityService = $this->createMock(SecurityServiceInterface::class);
-        $this->securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
-        $this->adapter = new PublishAdapter($this->securityService);
+        $this->adapter = new PublishAdapter();
     }
 
     public function testIsRegisteredAsUpdateAdapterOnly(): void
@@ -76,17 +67,9 @@ final class PublishAdapterTest extends Unit
      *
      * @param class-string<Concrete|Page|DocumentFolder> $class
      */
-    public function testAppliesTheNewStateWithTheMatchingPermission(string $class, bool $published): void
+    public function testAppliesTheNewState(string $class, bool $published): void
     {
         $element = $this->element($class, !$published);
-
-        $this->securityService->expects($this->once())
-            ->method('hasElementPermission')
-            ->with(
-                $element,
-                $this->anything(),
-                $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
-            );
 
         $this->adapter->update($element, [self::FIELD => $published]);
 
@@ -108,6 +91,59 @@ final class PublishAdapterTest extends Unit
         ];
     }
 
+    /**
+     * @dataProvider plainSaves
+     */
+    public function testAppliesTheFieldOnAPlainSave(array $data): void
+    {
+        $element = $this->element(Page::class, false);
+
+        $this->adapter->update($element, $data + [self::FIELD => true]);
+
+        $this->assertTrue($element->isPublished());
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function plainSaves(): array
+    {
+        return [
+            'no task' => [[]],
+            'null task' => [['task' => null]],
+            'save task' => [['task' => 'save']],
+        ];
+    }
+
+    /**
+     * The task decides the state: a draft or an autosave must not carry the field.
+     *
+     * @dataProvider otherTasks
+     */
+    public function testIgnoresTheFieldWithAnotherTask(string $task): void
+    {
+        foreach ([true, false] as $published) {
+            $element = $this->element(Page::class, !$published);
+
+            $this->adapter->update($element, [self::FIELD => $published, 'task' => $task]);
+
+            $this->assertSame(!$published, $element->isPublished());
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function otherTasks(): array
+    {
+        return [
+            'version' => ['version'],
+            'autoSave' => ['autoSave'],
+            'publish' => ['publish'],
+            'unpublish' => ['unpublish'],
+        ];
+    }
+
     public function testUnpublishingADataObjectSkipsTheMandatoryCheck(): void
     {
         $element = $this->element(Concrete::class, true);
@@ -123,7 +159,6 @@ final class PublishAdapterTest extends Unit
     public function testLeavesTheElementAloneWithoutAChange(bool $current, array $data): void
     {
         $element = $this->element(Page::class, $current);
-        $this->securityService->expects($this->never())->method('hasElementPermission');
 
         $this->adapter->update($element, $data);
 
@@ -145,30 +180,6 @@ final class PublishAdapterTest extends Unit
         ];
     }
 
-    /**
-     * @dataProvider booleanValues
-     */
-    public function testKeepsTheStateWhenThePermissionIsMissing(bool $published): void
-    {
-        $element = $this->element(Page::class, !$published);
-        $this->securityService->method('hasElementPermission')->willThrowException(new ForbiddenException());
-
-        try {
-            $this->adapter->update($element, [self::FIELD => $published]);
-            $this->fail('Expected a ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertSame(!$published, $element->isPublished());
-        }
-    }
-
-    /**
-     * @return array<string, array{0: bool}>
-     */
-    public static function booleanValues(): array
-    {
-        return ['publish' => [true], 'unpublish' => [false]];
-    }
-
     public function testRefusesANonBooleanValue(): void
     {
         $element = $this->element(Page::class, false);
@@ -180,8 +191,6 @@ final class PublishAdapterTest extends Unit
 
     public function testIgnoresElementsWithoutAPublishedState(): void
     {
-        $this->securityService->expects($this->never())->method('hasElementPermission');
-
         $this->adapter->update($this->createMock(ElementInterface::class), [self::FIELD => true]);
     }
 

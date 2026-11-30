@@ -8,10 +8,13 @@ The following steps are necessary during updating to newer versions.
   `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
   affected.
 - [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
-  applied; before, it was ignored. A value that changes the state publishes or unpublishes the element and requires the
-  `publish` or `unpublish` workspace permission, otherwise `403` is returned and the element is not saved.
-  Publishing validates mandatory fields. A missing field, `null` or the current state changes nothing. A value that is
-  not a boolean is rejected.
+  applied on a save without `task` or with `task: save`; before, it was ignored. With any other `task`, the task
+  decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data. A value
+  that is not a boolean is rejected. Publishing validates mandatory fields.
+- [Documents, Data Objects] A save without `task` or with `task: save` that changes the published state requires the
+  `publish` or `unpublish` workspace permission, whether the state comes from `published` or from the draft
+  (`useDraftData`). Without it, `403` is returned and nothing of the request is saved. A published draft of an
+  unpublished element is still stored as a version without the `publish` permission.
 
 ## Upgrade to 2026.3.5
 - [Data Objects] Fixed: `POST /data-objects/select-options` resolves the keys of a classification store, so select
