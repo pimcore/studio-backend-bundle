@@ -220,6 +220,11 @@ The following steps are necessary during updating to newer versions.
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
 
+- [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
+  `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
+  `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the
+  request returns `403` and nothing is changed.
+
 ## Upgrade to 2026.3.5
 - [Data Objects] Fixed: `POST /data-objects/select-options` resolves the keys of a classification store, so select
   and multiselect keys with an options provider load their options. They are addressed as
