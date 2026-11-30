@@ -7,6 +7,11 @@ The following steps are necessary during updating to newer versions.
   permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
   `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
   affected.
+- [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
+  applied; before, it was ignored. A value that changes the state publishes or unpublishes the element and requires the
+  `publish` or `unpublish` workspace permission, otherwise `403` is returned and the element is not saved.
+  Publishing validates mandatory fields. A missing field, `null` or the current state changes nothing. A value that is
+  not a boolean is rejected.
 
 ## Upgrade to 2026.3.5
 - [Data Objects] Fixed: `POST /data-objects/select-options` resolves the keys of a classification store, so select
