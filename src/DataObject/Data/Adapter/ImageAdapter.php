@@ -17,9 +17,11 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SearchPreviewDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\AssetPreviewDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset\Image;
@@ -38,11 +40,13 @@ final readonly class ImageAdapter implements SetterDataInterface, SearchPreviewD
 {
     use AssetPreviewDataTrait;
     use ElementProviderTrait;
+    use TargetIdTrait;
 
     public function __construct(
         private AssetResolverInterface $assetResolver,
         private DataServiceInterface $dataService,
-        private ElementDataServiceInterface $elementDataService
+        private ElementDataServiceInterface $elementDataService,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -57,13 +61,19 @@ final readonly class ImageAdapter implements SetterDataInterface, SearchPreviewD
     ): ?Image {
         $imageData = $data[$key] ?? null;
 
-        if (!is_array($imageData) || !isset($imageData['id'])) {
+        if ($this->namesNoTarget($imageData)) {
             return null;
         }
 
-        $image = $this->assetResolver->getById($imageData['id']);
+        $id = is_array($imageData) ? $this->toTargetId($imageData['id']) : null;
+        $image = $id === null ? null : $this->assetResolver->getById($id);
+        if (!$image instanceof Image) {
+            $this->targetRefusalService->refuse($key, $imageData);
 
-        return $image instanceof Image ? $image : null;
+            return null;
+        }
+
+        return $image;
     }
 
     public function getPreviewFieldData(

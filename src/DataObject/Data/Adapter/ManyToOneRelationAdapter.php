@@ -17,7 +17,9 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
@@ -37,10 +39,12 @@ use function is_array;
 final readonly class ManyToOneRelationAdapter implements SetterDataInterface, DataNormalizerInterface
 {
     use ElementProviderTrait;
+    use TargetIdTrait;
 
     public function __construct(
         private ServiceResolverInterface $serviceResolver,
         private ElementDataServiceInterface $elementDataService,
+        private TargetRefusalServiceInterface $targetRefusalService,
     ) {
     }
 
@@ -54,15 +58,16 @@ final readonly class ManyToOneRelationAdapter implements SetterDataInterface, Da
         bool $isPatch = false
     ): ?ElementInterface {
         $relationData = $data[$key];
-        if (!is_array($relationData) || empty($relationData['id']) || empty($relationData['type'])) {
+        if ($this->namesNoTarget($relationData)) {
             return null;
         }
 
-        try {
-            return $this->getElement($this->serviceResolver, $relationData['type'], $relationData['id']);
-        } catch (NotFoundException) {
-            return null;
+        $element = $this->findTarget($relationData);
+        if ($element === null) {
+            $this->targetRefusalService->refuse($key, $relationData);
         }
+
+        return $element;
     }
 
     public function normalize(mixed $value, Data $fieldDefinition): mixed
@@ -90,5 +95,19 @@ final readonly class ManyToOneRelationAdapter implements SetterDataInterface, Da
         }
 
         return $data;
+    }
+
+    private function findTarget(mixed $relationData): ?ElementInterface
+    {
+        $id = is_array($relationData) ? $this->toTargetId($relationData['id']) : null;
+        if ($id === null || empty($relationData['type'])) {
+            return null;
+        }
+
+        try {
+            return $this->getElement($this->serviceResolver, $relationData['type'], $id);
+        } catch (NotFoundException) {
+            return null;
+        }
     }
 }

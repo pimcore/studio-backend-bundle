@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\SelectOptionHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\MappedParameter\SelectOptionsParameter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\SelectOption;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\SelectOptionsService;
@@ -384,6 +385,7 @@ final class SelectOptionsServiceTest extends Unit
         return new SelectOptionsService(
             $this->makeEmpty(ConcreteObjectResolverInterface::class, ['getById' => $object]),
             $dataService,
+            new TargetRefusalService(),
             $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $user,
                 'hasElementPermission' => function (
