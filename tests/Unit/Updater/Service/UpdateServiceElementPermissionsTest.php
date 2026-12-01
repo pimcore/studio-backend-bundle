@@ -127,6 +127,29 @@ final class UpdateServiceElementPermissionsTest extends Unit
         $this->service->update('data-object', 3, ['locked' => 'self']);
     }
 
+    /**
+     * @dataProvider childrenSortingProvider
+     */
+    public function testChildrenSortingRequiresSettings(array $data): void
+    {
+        $folder = $this->folder(3, 1);
+        $this->resolve([3 => $folder]);
+        $this->denyOn($folder, 'settings');
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('data-object', 3, $data);
+    }
+
+    public static function childrenSortingProvider(): array
+    {
+        return [
+            'childrenSortBy' => [['childrenSortBy' => 'index']],
+            'childrenSortOrder' => [['childrenSortOrder' => 'DESC']],
+        ];
+    }
+
     public function testFolderPropertiesRequiresPropertiesPermission(): void
     {
         $folder = $this->folder(3, 1);

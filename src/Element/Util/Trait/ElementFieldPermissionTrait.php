@@ -43,8 +43,7 @@ trait ElementFieldPermissionTrait
         ElementInterface $element,
         UserInterface $user,
         array $data,
-        Closure $destinationLoader,
-        bool $checkRename = true
+        Closure $destinationLoader
     ): void {
         // Elements without a type-specific write check (e.g. data object folders) cannot be published,
         // so every update saves them and requires `save`.
@@ -64,12 +63,16 @@ trait ElementFieldPermissionTrait
             }
         }
 
-        if ($checkRename && array_key_exists('key', $data) && $data['key'] !== $element->getKey()) {
+        if (array_key_exists('key', $data) && $data['key'] !== $element->getKey()) {
             $securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
         }
 
-        if (array_key_exists('locked', $data)) {
-            $securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+        foreach (['locked', 'childrenSortBy', 'childrenSortOrder'] as $settingsKey) {
+            if (array_key_exists($settingsKey, $data)) {
+                $securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+
+                break;
+            }
         }
 
         if (array_key_exists('properties', $data)) {

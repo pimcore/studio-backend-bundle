@@ -253,22 +253,7 @@ final readonly class PatchService implements PatchServiceInterface
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
         }
 
-        if (array_key_exists(self::PARENT_ID_KEY, $data) && $data[self::PARENT_ID_KEY] !== null) {
-            $parentId = (int)$data[self::PARENT_ID_KEY];
-            if ($parentId !== $element->getParentId()) {
-                $this->securityService->hasElementPermission(
-                    $element,
-                    $user,
-                    ElementPermissions::SETTINGS_PERMISSION
-                );
-                $destination = $this->elementService->getElementById($elementType, $parentId);
-                $this->securityService->hasElementPermission(
-                    $destination,
-                    $user,
-                    ElementPermissions::CREATE_PERMISSION
-                );
-            }
-        }
+        $this->checkMovePermissions($element, $elementType, $data, $user);
 
         if (array_key_exists(self::PROPERTIES_KEY, $data)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PROPERTIES_PERMISSION);
@@ -292,6 +277,32 @@ final readonly class PatchService implements PatchServiceInterface
                 return;
             }
         }
+    }
+
+    /**
+     * Moving requires `settings` on the element, checked before the destination is loaded, and `create`
+     * on the destination.
+     *
+     * @throws ForbiddenException|NotFoundException
+     */
+    private function checkMovePermissions(
+        ElementInterface $element,
+        string $elementType,
+        array $data,
+        UserInterface $user
+    ): void {
+        if (!array_key_exists(self::PARENT_ID_KEY, $data) || $data[self::PARENT_ID_KEY] === null) {
+            return;
+        }
+
+        $parentId = (int)$data[self::PARENT_ID_KEY];
+        if ($parentId === $element->getParentId()) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+        $destination = $this->elementService->getElementById($elementType, $parentId);
+        $this->securityService->hasElementPermission($destination, $user, ElementPermissions::CREATE_PERMISSION);
     }
 
     /**
