@@ -141,21 +141,13 @@ final readonly class ReverseObjectRelationAdapter implements
         // Resolve every removal, then validate all of them against the planned values, and only then
         // write, so that a rejected removal leaves no owner changed. An owner with repeated assignments
         // is listed once per assignment; it is processed once and loses every occurrence of the element.
-        $removals = [];
-        $plannedValues = [];
-        foreach (array_unique(array_diff($dataToProcess['originals'], $dataToProcess['changed'])) as $id) {
-            $remoteObject = $this->concreteObjectResolver->getById($id);
-            if ($remoteObject === null) {
-                continue;
-            }
-
-            $this->assertOwnerAccessible($remoteObject, $ownerClassName, $user);
-            $removal = $this->resolveRemoval($remoteObject, $element, $getter);
-            $removals[] = [$remoteObject, $removal];
-            if ($removal !== null) {
-                $plannedValues[$remoteObject->getId()] = $removal['value'];
-            }
-        }
+        [$removals, $plannedValues] = $this->resolveRemovals(
+            array_unique(array_diff($dataToProcess['originals'], $dataToProcess['changed'])),
+            $element,
+            $getter,
+            $ownerClassName,
+            $user
+        );
 
         foreach ($removals as [$remoteObject, $removal]) {
             if ($removal !== null) {
@@ -196,6 +188,40 @@ final readonly class ReverseObjectRelationAdapter implements
                 }
             }
         );
+    }
+
+    /**
+     * @param array<int, int|string> $ids
+     *
+     * @return array{0: array<int, array{0: Concrete, 1: array{value: mixed}|null}>, 1: array<int, mixed>}
+     *         the removals and the post-removal value of every owner that changes, by id
+     *
+     * @throws ForbiddenException|ValidationException
+     */
+    private function resolveRemovals(
+        array $ids,
+        Concrete $element,
+        string $getter,
+        string $ownerClassName,
+        UserInterface $user
+    ): array {
+        $removals = [];
+        $plannedValues = [];
+        foreach ($ids as $id) {
+            $remoteObject = $this->concreteObjectResolver->getById($id);
+            if ($remoteObject === null) {
+                continue;
+            }
+
+            $this->assertOwnerAccessible($remoteObject, $ownerClassName, $user);
+            $removal = $this->resolveRemoval($remoteObject, $element, $getter);
+            $removals[] = [$remoteObject, $removal];
+            if ($removal !== null) {
+                $plannedValues[$remoteObject->getId()] = $removal['value'];
+            }
+        }
+
+        return [$removals, $plannedValues];
     }
 
     /**
