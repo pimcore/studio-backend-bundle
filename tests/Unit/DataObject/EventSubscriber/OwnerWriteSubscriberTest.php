@@ -75,6 +75,35 @@ final class OwnerWriteSubscriberTest extends Unit
     }
 
     /**
+     * A listener of a bundle registered before this one, such as the search index, sees the owners written.
+     *
+     * @throws Exception
+     */
+    public function testTheOwnersAreWrittenBeforeADefaultPriorityListenerRegisteredFirst(): void
+    {
+        $queue = new OwnerWriteQueue();
+        $dispatcher = new EventDispatcher();
+        $writtenWhenIndexed = [];
+        $written = 0;
+        foreach ([DataObjectEvents::POST_ADD, DataObjectEvents::POST_UPDATE] as $eventName) {
+            $dispatcher->addListener($eventName, static function () use (&$written, &$writtenWhenIndexed): void {
+                $writtenWhenIndexed[] = $written;
+            });
+        }
+        $dispatcher->addSubscriber(new OwnerWriteSubscriber($queue));
+        $element = $this->makeEmpty(Concrete::class);
+
+        foreach ([DataObjectEvents::POST_ADD, DataObjectEvents::POST_UPDATE] as $eventName) {
+            $queue->defer($element, static function () use (&$written): void {
+                $written++;
+            });
+            $dispatcher->dispatch(new DataObjectEvent($element), $eventName);
+        }
+
+        $this->assertSame([1, 2], $writtenWhenIndexed);
+    }
+
+    /**
      * @return array{0: EventDispatcher, 1: OwnerWriteQueue}
      */
     private function createDispatcher(): array

@@ -26,6 +26,8 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  */
 final readonly class OwnerWriteSubscriber implements EventSubscriberInterface
 {
+    private const int OWNER_WRITE_PRIORITY = 10;
+
     public function __construct(
         private OwnerWriteQueueInterface $ownerWriteQueue
     ) {
@@ -34,8 +36,9 @@ final readonly class OwnerWriteSubscriber implements EventSubscriberInterface
     public static function getSubscribedEvents(): array
     {
         return [
-            DataObjectEvents::POST_ADD => 'onSaved',
-            DataObjectEvents::POST_UPDATE => 'onSaved',
+            // before the search index listeners, which read the edited object's reverse relations from its owners
+            DataObjectEvents::POST_ADD => ['onSaved', self::OWNER_WRITE_PRIORITY],
+            DataObjectEvents::POST_UPDATE => ['onSaved', self::OWNER_WRITE_PRIORITY],
             DataObjectEvents::POST_ADD_FAILURE => 'onSaveFailed',
             DataObjectEvents::POST_UPDATE_FAILURE => 'onSaveFailed',
         ];
