@@ -451,6 +451,63 @@ final class PatchServiceTest extends Unit
         );
     }
 
+    public function testObjectIdOnlyPatchWithoutSaveIsDenied(): void
+    {
+        $this->assertPatchDenied(Concrete::class, ElementTypes::TYPE_OBJECT, ['id' => 2], 'save');
+    }
+
+    public function testObjectCoauthorOnlyPatchWithoutSaveIsDenied(): void
+    {
+        $this->assertPatchDenied(
+            Concrete::class,
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
+            'save'
+        );
+    }
+
+    public function testObjectFolderPublishedFlagWithoutSaveIsDenied(): void
+    {
+        $this->assertPatchDenied(
+            DataObjectFolder::class,
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'published' => true],
+            'save'
+        );
+    }
+
+    public function testObjectFolderPublishedFlagWithSaveStillSaves(): void
+    {
+        $checked = $this->patchWithDenied(
+            DataObjectFolder::class,
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'published' => false],
+            []
+        );
+
+        $this->assertContains('save', $checked);
+    }
+
+    public function testPublishTaskDeniedIsRejectedBeforeAnyAdapterRuns(): void
+    {
+        $this->assertPatchDenied(
+            Concrete::class,
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'publish'],
+            'publish'
+        );
+    }
+
+    public function testUnpublishTaskDeniedIsRejectedBeforeAnyAdapterRuns(): void
+    {
+        $this->assertPatchDenied(
+            DocumentFolder::class,
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'unpublish'],
+            'unpublish'
+        );
+    }
+
     public function testAssetKeyChangeWithoutRenameIsDenied(): void
     {
         $element = $this->makeEmpty(Image::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'a']);
