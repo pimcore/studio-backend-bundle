@@ -2,18 +2,7 @@
 
 The following steps are necessary during updating to newer versions.
 
-## Upgrade to 2026.3.8
-- [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
-  target fields `linkType`, `internalType`, `internal` and `direct` are only applied together with `path`; send `path`
-  as `null` or an empty string to clear the target.
-- [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
-  `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
-  `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the
-  request returns `403` and nothing is changed.
-- [Properties] Fixed: updating an asset, document or data object with `properties` requires the `properties` workspace
-  permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
-  `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
-  affected.
+## Upgrade to 2026.3.9
 - [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
   applied on a save without `task` or with `task: save`; before, it was ignored. With any other `task`, the task
   decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data, unless
@@ -26,6 +15,19 @@ The following steps are necessary during updating to newer versions.
   `publish` permission.
 - [Documents] On such a save a boolean `published` takes precedence over `settingsData.published`, which is then
   neither applied nor permission-checked.
+
+## Upgrade to 2026.3.8
+- [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
+  target fields `linkType`, `internalType`, `internal` and `direct` are only applied together with `path`; send `path`
+  as `null` or an empty string to clear the target.
+- [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
+  `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
+  `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the
+  request returns `403` and nothing is changed.
+- [Properties] Fixed: updating an asset, document or data object with `properties` requires the `properties` workspace
+  permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
+  `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
+  affected.
 - [Elements] Changed: updating and patching assets, data objects and documents checks the workspace permissions when
   the key or the parent of an element changes. Values equal to the stored ones are not checked. A request without the
   needed permission returns `403`:
