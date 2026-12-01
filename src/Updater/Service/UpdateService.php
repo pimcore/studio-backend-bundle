@@ -84,8 +84,8 @@ final readonly class UpdateService implements UpdateServiceInterface
             $this->checkDocumentPermissions($element, $user, $task);
         }
 
-        // Document key changes are covered by the document `save` check (GHSA-p5r5-r6mc-hc7j), unless the
-        // task (publish/unpublish) skipped it; then `rename` must still be checked.
+        // Document key changes are covered by the document `save` check, unless the task
+        // (publish/unpublish) skipped it; then `rename` must still be checked.
         $this->checkElementFieldPermissions(
             $this->securityService,
             $element,

@@ -17,17 +17,24 @@ use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\Model\SettingsDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\SettingsNormalizerInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\AdapterLoader;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Document\StaticPageGenerator;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\Email;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Document\Snippet;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function array_key_exists;
+use function is_array;
 
 /**
  * @internal
@@ -36,6 +43,32 @@ use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterface, SettingsNormalizerInterface
 {
     private const string PRETTY_URL_KEY = 'prettyUrl';
+
+    private const string PUBLISHED_KEY = 'published';
+
+    private const string CONTENT_MAIN_DOCUMENT_ID_KEY = 'contentMainDocumentId';
+
+    private const array ALLOWED_SETTINGS_KEYS = [
+        'controller',
+        'template',
+        'staticGeneratorEnabled',
+        'staticGeneratorLifetime',
+    ];
+
+    private const array ALLOWED_PAGE_SETTINGS_KEYS = [
+        'title',
+        'description',
+        self::PRETTY_URL_KEY,
+    ];
+
+    private const array ALLOWED_EMAIL_SETTINGS_KEYS = [
+        'subject',
+        'from',
+        'replyTo',
+        'to',
+        'cc',
+        'bcc',
+    ];
 
     public function __construct(
         private SecurityServiceInterface $securityService,
@@ -92,6 +125,9 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
         );
     }
 
+    /**
+     * @throws ForbiddenException|NotFoundException
+     */
     private function setSettings(PageSnippet $document, array $data, UserInterface $user): void
     {
         if (!isset($data[DocumentFieldKeys::SETTINGS_DATA->value])) {
@@ -100,7 +136,11 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
 
         $this->securityService->hasElementPermission($document, $user, ElementPermissions::SETTINGS_PERMISSION);
         $settings = $data[DocumentFieldKeys::SETTINGS_DATA->value];
-        if ($document instanceof Page && ($settings['published'] ?? false)) {
+        if (!is_array($settings)) {
+            return;
+        }
+
+        if ($document instanceof Page && ($settings[self::PUBLISHED_KEY] ?? false)) {
             $document->setMissingRequiredEditable(null);
         }
 
@@ -109,7 +149,98 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
             $settings[self::PRETTY_URL_KEY] = htmlspecialchars($prettyUrl);
         }
 
-        $document->setValues($settings);
+        $this->setContentMainDocument($document, $settings, $user);
+        $this->setPublished($document, $settings, $user);
+        $document->setValues(
+            array_intersect_key($settings, array_flip($this->getAllowedSettingsKeys($document)))
+        );
+    }
+
+    /**
+     * @return string[]
+     */
+    private function getAllowedSettingsKeys(PageSnippet $document): array
+    {
+        $allowedKeys = self::ALLOWED_SETTINGS_KEYS;
+        if ($document instanceof Page) {
+            $allowedKeys = [...$allowedKeys, ...self::ALLOWED_PAGE_SETTINGS_KEYS];
+        }
+
+        if ($document instanceof Email) {
+            $allowedKeys = [...$allowedKeys, ...self::ALLOWED_EMAIL_SETTINGS_KEYS];
+        }
+
+        return $allowedKeys;
+    }
+
+    /**
+     * @throws ForbiddenException|NotFoundException
+     */
+    private function setContentMainDocument(PageSnippet $document, array $settings, UserInterface $user): void
+    {
+        if (!array_key_exists(self::CONTENT_MAIN_DOCUMENT_ID_KEY, $settings)) {
+            return;
+        }
+
+        $mainDocumentId = $settings[self::CONTENT_MAIN_DOCUMENT_ID_KEY];
+        $currentId = $document->getContentMainDocumentId();
+        if ($mainDocumentId === null || $mainDocumentId === '' || $mainDocumentId === 0) {
+            if ($currentId === null) {
+                return;
+            }
+            $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
+            $document->setContentMainDocumentId(null);
+
+            return;
+        }
+
+        if (is_numeric($mainDocumentId) && (int) $mainDocumentId === $currentId) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
+
+        $mainDocument = is_numeric($mainDocumentId)
+            ? PageSnippet::getById((int) $mainDocumentId)
+            : PageSnippet::getByPath((string) $mainDocumentId);
+
+        if (!$mainDocument instanceof PageSnippet) {
+            throw new NotFoundException(ElementTypes::TYPE_DOCUMENT, (string) $mainDocumentId);
+        }
+
+        if ($mainDocument->getId() === $currentId) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission($mainDocument, $user, ElementPermissions::VIEW_PERMISSION);
+
+        try {
+            $document->setContentMainDocumentId($mainDocument->getId(), true);
+        } catch (Exception $exception) {
+            throw new ElementSavingFailedException($document->getId(), $exception->getMessage(), $exception);
+        }
+    }
+
+    /**
+     * @throws ForbiddenException
+     */
+    private function setPublished(PageSnippet $document, array $settings, UserInterface $user): void
+    {
+        if (!isset($settings[self::PUBLISHED_KEY])) {
+            return;
+        }
+
+        $published = (bool) $settings[self::PUBLISHED_KEY];
+        if ($published === $document->isPublished()) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission(
+            $document,
+            $user,
+            $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
+        );
+        $document->setPublished($published);
     }
 
     private function setEditableData(PageSnippet $document, array $data): void

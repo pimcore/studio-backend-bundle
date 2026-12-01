@@ -167,6 +167,31 @@ final class UpdateServiceElementPermissionsTest extends Unit
         $this->service->update('asset', 4, ['parentId' => 2]);
     }
 
+    /**
+     * @dataProvider folderWriteFieldProvider
+     */
+    public function testFolderWriteFieldsRequireSave(array $data): void
+    {
+        $folder = $this->folder(3, 1);
+        $this->resolve([3 => $folder]);
+        $this->denyOn($folder, 'save');
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('data-object', 3, $data);
+    }
+
+    public static function folderWriteFieldProvider(): array
+    {
+        return [
+            'index' => [['index' => 3]],
+            'childrenSortBy' => [['childrenSortBy' => 'index']],
+            'childrenSortOrder' => [['childrenSortOrder' => 'DESC']],
+            'index with publish task' => [['index' => 3, 'task' => 'publish']],
+        ];
+    }
+
     public function testFolderWithUnchangedFieldsIsSavedWithoutDestinationLookup(): void
     {
         $folder = $this->folder(3, 1);

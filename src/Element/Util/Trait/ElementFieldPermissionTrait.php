@@ -46,9 +46,10 @@ trait ElementFieldPermissionTrait
         Closure $destinationLoader,
         bool $checkRename = true
     ): void {
-        // Elements without a type-specific write check (e.g. data object folders) need at least `view`.
+        // Elements without a type-specific write check (e.g. data object folders) cannot be published,
+        // so every update saves them and requires `save`.
         if (!$element instanceof Concrete && !$element instanceof Asset && !$element instanceof Document) {
-            $securityService->hasElementPermission($element, $user, ElementPermissions::VIEW_PERMISSION);
+            $securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         }
 
         if (array_key_exists('parentId', $data) && $data['parentId'] !== null) {
