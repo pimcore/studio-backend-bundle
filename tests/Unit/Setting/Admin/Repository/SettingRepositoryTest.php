@@ -18,10 +18,37 @@ use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\DependencyInjection\Configuration;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingRepository;
+use Pimcore;
 use Pimcore\Config\LocationAwareConfigRepository;
+use ReflectionProperty;
+use Symfony\Component\HttpKernel\KernelInterface;
+use function sys_get_temp_dir;
+use function uniqid;
 
 final class SettingRepositoryTest extends Unit
 {
+    private ?KernelInterface $kernelBefore = null;
+
+    private bool $kernelStubbed = false;
+
+    protected function _after(): void
+    {
+        if ($this->kernelStubbed) {
+            // Pimcore::setKernel() does not take null, so the previous kernel goes back by reflection.
+            (new ReflectionProperty(Pimcore::class, 'kernel'))->setValue(null, $this->kernelBefore);
+            $this->kernelStubbed = false;
+        }
+    }
+
+    private function stubKernel(bool $debug): void
+    {
+        if (!$this->kernelStubbed) {
+            $this->kernelBefore = Pimcore::getKernel();
+            $this->kernelStubbed = true;
+        }
+        Pimcore::setKernel($this->makeEmpty(KernelInterface::class, ['isDebug' => $debug]));
+    }
+
     /**
      * The real repository reading the symfony configuration only, with saveConfig() recording
      * into `$saved` instead of writing, so no settings store or yaml file is touched.
@@ -43,7 +70,11 @@ final class SettingRepositoryTest extends Unit
             {
                 parent::__construct($containerConfig, SettingRepository::SCOPE, [
                     self::READ_TARGET => [self::TYPE => self::LOCATION_SYMFONY_CONFIG],
-                    self::WRITE_TARGET => [self::TYPE => $writeTarget],
+                    self::WRITE_TARGET => [
+                        self::TYPE => $writeTarget,
+                        // a directory without a yaml file in it
+                        self::OPTIONS => [self::DIRECTORY => sys_get_temp_dir() . '/' . uniqid('settings-', true)],
+                    ],
                 ]);
             }
 
@@ -106,5 +137,62 @@ final class SettingRepositoryTest extends Unit
         $repository->saveConfiguration($values);
 
         $this->assertSame([[Configuration::ADMIN_SETTINGS_NODE, $values]], $saved->getArrayCopy());
+    }
+
+    public function testSaveIsRefusedForTheSymfonyConfigOutsideDebug(): void
+    {
+        $this->stubKernel(false);
+        $saved = new ArrayObject();
+        $repository = new SettingRepository(
+            [],
+            [],
+            $this->store($saved, LocationAwareConfigRepository::LOCATION_SYMFONY_CONFIG)
+        );
+
+        $this->assertFalse($repository->getConfiguration()['isWriteable']);
+
+        try {
+            $repository->saveConfiguration(['branding' => ['colorAdminInterface' => '#ffffff']]);
+            $this->fail('Saving the admin settings to the symfony configuration outside debug must be refused.');
+        } catch (NotWriteableException) {
+        }
+
+        $this->assertSame([], $saved->getArrayCopy());
+    }
+
+    public function testSaveIsWrittenToTheSymfonyConfigInDebug(): void
+    {
+        $this->stubKernel(true);
+        $saved = new ArrayObject();
+        $repository = new SettingRepository(
+            [],
+            [],
+            $this->store($saved, LocationAwareConfigRepository::LOCATION_SYMFONY_CONFIG)
+        );
+        $values = ['branding' => ['colorAdminInterface' => '#ffffff']];
+
+        $repository->saveConfiguration($values);
+
+        $this->assertSame([[Configuration::ADMIN_SETTINGS_NODE, $values]], $saved->getArrayCopy());
+    }
+
+    public function testSaveIsRefusedWhenTheSettingsComeFromAnotherSourceThanTheWriteTarget(): void
+    {
+        $saved = new ArrayObject();
+        $repository = new SettingRepository([], [], $this->store(
+            $saved,
+            LocationAwareConfigRepository::LOCATION_SETTINGS_STORE,
+            [Configuration::ADMIN_SETTINGS_NODE => ['branding' => ['colorAdminInterface' => '#000000']]]
+        ));
+
+        $this->assertFalse($repository->getConfiguration()['isWriteable']);
+
+        try {
+            $repository->saveConfiguration(['branding' => ['colorAdminInterface' => '#ffffff']]);
+            $this->fail('Saving admin settings read from the symfony configuration into the settings store must be refused.');
+        } catch (NotWriteableException) {
+        }
+
+        $this->assertSame([], $saved->getArrayCopy());
     }
 }
