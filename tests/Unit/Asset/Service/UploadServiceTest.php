@@ -24,8 +24,10 @@ use Pimcore\Bundle\StudioBackendBundle\Asset\Service\AssetServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\UploadService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Asset\Folder;
 use Pimcore\Model\User;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
  * @internal
@@ -219,6 +221,32 @@ final class UploadServiceTest extends Unit
 
         $this->assertSame(99, $service->uploadParentFolder('approved/new/file.jpg', 2, $user));
         $this->assertSame('/public/approved/new', $createdPath);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testReplaceAssetBinaryChecksPublishForTheGivenUser(): void
+    {
+        $user = new User();
+        $checked = [];
+        // Without a user the permission falls back to "allowed" (worker without security token)
+        $asset = $this->makeEmpty(Folder::class, [
+            'getId' => 6,
+            'isAllowed' => static function (string $type, $u = null) use (&$checked): bool {
+                $checked[] = [$type, $u];
+
+                return $u === null;
+            },
+        ]);
+        $file = $this->makeEmpty(UploadedFile::class);
+
+        try {
+            $this->getService($asset)->replaceAssetBinary(6, $file, $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertSame([[ElementPermissions::PUBLISH_PERMISSION, $user]], $checked);
+        }
     }
 
     /**
