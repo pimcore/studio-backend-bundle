@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\Util\JobSteps;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Util\Trait\ElementFieldPermissionTrait;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
@@ -57,6 +58,7 @@ use function sprintf;
  */
 final readonly class PatchService implements PatchServiceInterface
 {
+    use ElementFieldPermissionTrait;
     use ValidateObjectDataTrait;
 
     public function __construct(
@@ -155,6 +157,14 @@ final readonly class PatchService implements PatchServiceInterface
             // Assets have no workspace `save` permission; `publish` is their edit/write permission.
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
+
+        $this->checkElementFieldPermissions(
+            $this->securityService,
+            $element,
+            $user,
+            $elementPatchData,
+            fn (int $parentId): ElementInterface => $this->elementService->getElementById($elementType, $parentId)
+        );
 
         try {
             if (isset($elementPatchData[UpdateServiceInterface::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
