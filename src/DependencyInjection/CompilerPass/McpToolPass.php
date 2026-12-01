@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\DependencyInjection\CompilerPass;
 
 use InvalidArgumentException;
-use Mcp\Capability\Attribute\McpTool;
-use Mcp\Capability\Discovery\DocBlockParser;
+use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Discovery\DocBlockParser;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolRegistry;
 use ReflectionClass;
 use ReflectionException;
@@ -39,6 +39,9 @@ use function sprintf;
 final class McpToolPass implements CompilerPassInterface
 {
     private const string LOCATOR_ID = 'pimcore_studio_backend.mcp.tool_locator';
+
+    // The attribute of mcp/sdk before 0.10. A tool still using it would silently disappear.
+    private const string REMOVED_TOOL_ATTRIBUTE = 'Mcp\\Capability\\Attribute\\McpTool';
 
     public function process(ContainerBuilder $container): void
     {
@@ -118,6 +121,18 @@ final class McpToolPass implements CompilerPassInterface
 
         $tools = [];
         foreach ($reflection->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            if ($method->getAttributes(self::REMOVED_TOOL_ATTRIBUTE) !== []) {
+                throw new InvalidArgumentException(sprintf(
+                    'MCP tool method "%s::%s()" uses the attribute "%s", which mcp/sdk 0.10 moved. Use "%s" '
+                    . 'instead and update the other Mcp\\ imports: see "Upgrade to 2026.4.0" in the upgrade '
+                    . 'notes of the Pimcore Studio Backend Bundle.',
+                    $class,
+                    $method->getName(),
+                    self::REMOVED_TOOL_ATTRIBUTE,
+                    McpTool::class
+                ));
+            }
+
             $attributes = $method->getAttributes(McpTool::class);
             if ($attributes === []) {
                 continue;
