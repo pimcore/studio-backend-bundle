@@ -28,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\QualifiedValu
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\StoreEngineResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ClassificationStoreAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\InheritanceData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
@@ -79,10 +80,10 @@ final class ClassificationStoreAdapterUpstreamPathsUserTest extends Unit
                     Data $definition,
                     string $key,
                     ?FieldContextData $contextData = null
-                ): array {
+                ): InheritanceData {
                     $this->contexts[] = $contextData;
 
-                    return [];
+                    return new InheritanceData(1);
                 },
             ]),
         );
@@ -150,6 +151,7 @@ final class ClassificationStoreAdapterUpstreamPathsUserTest extends Unit
     private function write(UserInterface $user, bool $isPatch): void
     {
         $existingContainer = $this->make(Classificationstore::class, [
+            'getObject' => $this->makeEmpty(Concrete::class),
             'setLocalizedKeyValue' => function () use (&$existingContainer) {
                 return $existingContainer;
             },

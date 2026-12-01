@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Concrete;
@@ -125,11 +126,15 @@ final class LocalizedFieldsAdapterExplicitUserTest extends Unit
 
     private function makeLocalizedField(): Localizedfield
     {
-        return $this->makeEmpty(Localizedfield::class, [
-            'getObject' => $this->makeEmpty(Concrete::class),
-            'getLocalizedValue' => 'Title',
+        $class = new ClassDefinition();
+        $class->setFieldDefinitions(['localizedfields' => $this->makeEmpty(Localizedfields::class, [
             'getFieldDefinition' => $this->makeEmpty(Input::class, ['getName' => 'title']),
-        ]);
+            'getFieldDefinitions' => [],
+        ])]);
+        $localizedField = new Localizedfield(['en' => ['title' => 'Title'], 'de' => ['title' => 'Titel']]);
+        $localizedField->setObject($this->makeEmpty(Concrete::class, ['getClass' => $class]));
+
+        return $localizedField;
     }
 
     private function createAdapter(SecurityServiceInterface $securityService): LocalizedFieldsAdapter

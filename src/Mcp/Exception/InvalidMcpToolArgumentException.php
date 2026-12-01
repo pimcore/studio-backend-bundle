@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Mcp\Exception;
 
 use InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\McpToolErrorHandler;
+use Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer;
 
 /**
  * An MCP tool argument the caller got wrong, described in terms of that argument.
@@ -28,6 +29,9 @@ use Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\McpToolErrorHandler;
  * Never throw it wrapping another exception's message. `Failed to save element 5: <inner>` reads
  * like an argument error while carrying whatever DBAL, OpenSearch or Flysystem put in the inner
  * message, and the handler has no way to tell the difference.
+ *
+ * {@see ObjectParameterNormalizer} is the shipped example of a correct throw: the message names the
+ * parameter and says how to send nothing.
  *
  * It extends SPL `InvalidArgumentException` so that tools which already type-catch that class ahead
  * of their terminal `catch (Throwable)` keep matching without edits.

@@ -13,14 +13,12 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Metadata\Data\Adapter;
 
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\DataDenormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\MetaDataAdapterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\AdapterLoader;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
-use function is_numeric;
 
 /**
  * @internal
@@ -37,9 +35,6 @@ final readonly class DateAdapter implements MetaDataAdapterInterface, DataNormal
         return (int)$value;
     }
 
-    /**
-     * @throws InvalidArgumentException
-     */
     public function denormalize(
         array $customMetadata,
         UserInterface $user,
@@ -47,14 +42,7 @@ final readonly class DateAdapter implements MetaDataAdapterInterface, DataNormal
         bool $isPatch = false
     ): ?float {
         $value = $customMetadata['data'] ?? null;
-        if ($value === null || $value === '') {
-            return null;
-        }
 
-        if (!is_numeric($value)) {
-            throw new InvalidArgumentException('Date metadata must be a timestamp');
-        }
-
-        return (float)$value;
+        return $value ?? null;
     }
 }

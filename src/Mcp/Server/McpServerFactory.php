@@ -13,20 +13,18 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Mcp\Server;
 
+use Mcp\Capability\Discovery\DocBlockParser;
+use Mcp\Capability\Discovery\SchemaGenerator;
+use Mcp\Capability\Registry\ReferenceHandler;
 use Mcp\Schema\ServerCapabilities;
+use Mcp\Server;
 use Mcp\Server\Builder;
-use Mcp\Server\Capability\Discovery\DocBlockParser;
-use Mcp\Server\Capability\Discovery\SchemaGenerator;
-use Mcp\Server\Capability\Registry;
-use Mcp\Server\Capability\Registry\ReferenceHandler;
-use Mcp\Server\Handler\Request\CallToolHandler;
-use Mcp\Server\Server;
 use Mcp\Server\Session\Psr16SessionStore;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContextInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Dto\McpServerDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolReference;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolRegistryInterface;
-use Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\NullDefaultSchemaNormalizer;
+use Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer;
 use Pimcore\Model\Version\CoauthorContextInterface;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface;
@@ -67,19 +65,7 @@ final class McpServerFactory implements McpServerFactoryInterface
             return $this->servers[$server->id];
         }
 
-        // The one stamping point: every tool call of this server runs with the version coauthor
-        // `mcp-server` + the server's slug and marked as an MCP call.
-        $referenceHandler = new CoauthorReferenceHandler(
-            new ReferenceHandler($this->toolRegistry->getLocator()),
-            $this->coauthorContext,
-            $this->mcpCallContext,
-            $server->urlSlug,
-        );
-        $registry = new Registry(logger: $this->logger);
-
         $builder = Server::builder()
-            // Handshake revisions only: the SDK would otherwise also serve the stateless 2026-07-28 era.
-            ->withoutModernEra()
             ->setServerInfo('pimcore-' . $server->urlSlug, self::SERVER_VERSION, $server->description)
             ->setCapabilities(new ServerCapabilities(
                 tools: true,
@@ -96,12 +82,13 @@ final class McpServerFactory implements McpServerFactoryInterface
             )
             ->setContainer($this->toolRegistry->getLocator())
             ->setLogger($this->logger)
-            ->setRegistry($registry)
-            ->setReferenceHandler($referenceHandler)
-            // Registered handlers come before the SDK's own, so this one takes tools/call.
-            ->addRequestHandler(new ToolArgumentErrorHandler(
-                new CallToolHandler($registry, $referenceHandler, $this->logger),
-                $registry,
+            // The one stamping point: every tool call of this server runs with the version coauthor
+            // `mcp-server` + the server's slug and marked as an MCP call.
+            ->setReferenceHandler(new CoauthorReferenceHandler(
+                new ReferenceHandler($this->toolRegistry->getLocator()),
+                $this->coauthorContext,
+                $this->mcpCallContext,
+                $server->urlSlug,
             ));
 
         foreach ($server->toolIds as $toolId) {
@@ -139,7 +126,7 @@ final class McpServerFactory implements McpServerFactoryInterface
 
     /**
      * The SDK can derive the input schema from `#[Schema]` parameter attributes, but
-     * it is generated here so {@see NullDefaultSchemaNormalizer} can repair the
+     * it is generated here so {@see ToolInputSchemaNormalizer} can repair the
      * generated parameter types before registration.
      *
      * @param class-string $class
@@ -150,6 +137,6 @@ final class McpServerFactory implements McpServerFactoryInterface
     {
         $generator = new SchemaGenerator(new DocBlockParser());
 
-        return NullDefaultSchemaNormalizer::normalize($generator->generate(new ReflectionMethod($class, $method)));
+        return ToolInputSchemaNormalizer::normalize($generator->generate(new ReflectionMethod($class, $method)));
     }
 }

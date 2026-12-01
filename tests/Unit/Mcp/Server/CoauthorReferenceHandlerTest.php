@@ -15,9 +15,9 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Mcp\Server;
 
 use Codeception\Test\Unit;
 use InvalidArgumentException;
+use Mcp\Capability\Registry\ElementReference;
+use Mcp\Capability\Registry\ReferenceHandlerInterface;
 use Mcp\Schema\Request\CallToolRequest;
-use Mcp\Server\Capability\Registry\ElementReference;
-use Mcp\Server\Capability\Registry\ReferenceHandlerInterface;
 use Mcp\Server\Session\SessionInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContext;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Server\CoauthorReferenceHandler;

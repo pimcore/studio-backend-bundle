@@ -368,7 +368,6 @@ class PimcoreStudioBackendExtension extends Extension implements PrependExtensio
                 Configuration::ADMIN_SETTINGS_NODE => $config[Configuration::ADMIN_SETTINGS_NODE],
             ],
             '$storageConfig' => $config['config_location'][Configuration::ADMIN_SETTINGS_NODE],
-            '$locationAwareConfigRepository' => null,
         ]);
 
         $container->getDefinition(McpServerConfigRepositoryInterface::class)

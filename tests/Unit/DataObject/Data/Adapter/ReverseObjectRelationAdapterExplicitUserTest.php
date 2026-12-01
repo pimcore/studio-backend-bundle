@@ -20,6 +20,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ReverseObjectRelationAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToOneRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ReverseObjectRelation;
@@ -51,6 +52,7 @@ final class ReverseObjectRelationAdapterExplicitUserTest extends Unit
         $owner = new ReverseRelationOwnerTestObject();
         $owner->setId(20);
         $owner->setPublished(true);
+        $owner->setClassName('Owner');
         $owner->setClass(
             (new ClassDefinition())->setId('owner')->addFieldDefinition(
                 self::OWNER_FIELD,
@@ -64,7 +66,8 @@ final class ReverseObjectRelationAdapterExplicitUserTest extends Unit
             $this->makeEmpty(ConcreteObjectResolverInterface::class, ['getById' => $owner]),
             $this->makeEmpty(DataObjectServiceResolverInterface::class),
             $this->makeEmpty(LoggerInterface::class),
-            $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => []])
+            $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => []]),
+            $this->makeEmpty(SecurityServiceInterface::class)
         );
 
         $adapter->getDataForSetter(

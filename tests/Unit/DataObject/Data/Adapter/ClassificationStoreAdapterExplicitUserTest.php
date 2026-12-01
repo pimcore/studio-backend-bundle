@@ -117,6 +117,14 @@ final class ClassificationStoreAdapterExplicitUserTest extends Unit
         ]);
     }
 
+    private function makeRelation(): KeyGroupRelation
+    {
+        $relation = new KeyGroupRelation();
+        $relation->setKeyId(100);
+
+        return $relation;
+    }
+
     private function createAdapter(SecurityServiceInterface $securityService): ClassificationStoreAdapter
     {
         return new ClassificationStoreAdapter(
@@ -129,7 +137,7 @@ final class ClassificationStoreAdapterExplicitUserTest extends Unit
             $this->makeEmpty(KeyLocalizationResolverInterface::class),
             $this->makeEmpty(KeyQualifierResolverInterface::class),
             $this->makeEmpty(KeyRelationResolverInterface::class, [
-                'getByGroups' => [10 => [$this->makeEmpty(KeyGroupRelation::class, ['getKeyId' => 100])]],
+                'getByGroups' => [10 => [$this->makeRelation()]],
             ]),
             $this->makeEmpty(LanguageServiceInterface::class, [
                 'getUserAllowedLanguagesWithLanguageIndependentValue' =>

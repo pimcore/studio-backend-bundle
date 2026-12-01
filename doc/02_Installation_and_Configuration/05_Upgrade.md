@@ -3,46 +3,6 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
-- [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
-  `^0.7 || ^0.8 || ^0.9`).
-  - Update with `composer update -W`, so that a locked older SDK is replaced.
-  - mcp/sdk 0.10 moved its classes without aliases. Change the imports in your own tools and servers:
-
-    | Before | After |
-    |---|---|
-    | `Mcp\Capability\Attribute\McpTool` | `Mcp\Server\Capability\Attribute\McpTool` |
-    | `Mcp\Capability\Attribute\Schema` | `Mcp\Server\Capability\Attribute\Schema` |
-    | `Mcp\Capability\*` | `Mcp\Server\Capability\*` |
-    | `Mcp\Server` (the class) | `Mcp\Server\Server` |
-    | `Mcp\Event\*` | `Mcp\Server\Event\*` |
-    | `Mcp\JsonRpc\MessageFactory` | `Mcp\Schema\MessageFactory` |
-    | `Mcp\Exception\ToolCallException` | `Mcp\Server\Exception\ToolCallException` |
-    | `Mcp\Exception\*` | `Mcp\Server\Exception\*`, `Mcp\Client\Exception\*` or `Mcp\Schema\Exception\*` |
-
-    The result and content classes under `Mcp\Schema\` (`CallToolResult`, `TextContent`, `ToolAnnotations`, ...) keep
-    their names. The [mcp/sdk changelog](https://github.com/modelcontextprotocol/php-sdk/blob/main/CHANGELOG.md)
-    has the full list.
-  - A tagged tool whose method still uses `Mcp\Capability\Attribute\McpTool` stops the container compile.
-  - Behaviour changes of mcp/sdk 0.10 your tools may meet:
-    - A parameter typed `mixed`, `object` or not at all receives `\stdClass` for a JSON object. A parameter typed
-      `array` receives arrays at every level, as before.
-    - A nullable parameter with a default receives `null` when the client sends `null`.
-    - `CallToolResult` sends an explicit `structuredContent: null`. Leave the argument out when there is none.
-    - A session saved by the earlier SDK is not accepted: the client reconnects. JSON-RPC batches are refused.
-  - On the Studio MCP servers, an object parameter no longer accepts an array: a client sends `{}`, `null` or leaves
-    the parameter out, not `[]`.
-  - On the Studio MCP servers, arguments that do not fit a tool are answered as a tool error (`isError: true`)
-    instead of the JSON-RPC error `-32602`.
-  - On the Studio MCP servers, the `arguments` of a `tools/call` request are an object or left out. `"arguments": []`
-    and `"arguments": null` are refused with `-32602`, also for tools without parameters; send `{}` or leave
-    `arguments` out.
-- [MCP] On the configured Studio MCP servers, an MCP session belongs to the user who initialized it. A request with
-  that `Mcp-Session-Id` from another user is answered with `404`, like an unknown session. A session initialized before
-  the update is answered with `404` as well; the client initializes a new one.
-- [MCP] Deprecated: `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer` and
-  `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer`. mcp/sdk 0.10 keeps `{}` and `[]` apart,
-  so declare an object parameter with `#[Schema(type: 'object')]` instead. Both keep working on 2026.x, raise a
-  deprecation and are removed in 2027.1.
 - [Tags] Changed: the element tag endpoints (list `GET /pimcore-studio/api/tags/{elementType}/{id}`, assign,
   unassign and batch) require the permission of the element type (`assets`, `documents` or `objects`) in addition to
   the tag permission, as the other element endpoints do. A user without it receives `403`. These endpoints also
@@ -52,14 +12,13 @@ The following steps are necessary during updating to newer versions.
   files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
   answered `200`, mostly without effect. With `symfony-config` outside debug mode they wrote a file to `var/config`.
   Deleting a built-in ID, or an unknown ID while the write target is read-only, answers `500` instead of `404`.
-  - Affects API clients and custom code that write these configurations.
-  - Check `isWriteable` before updating or deleting. An element tree widget now answers `isWriteable` as its schema
-    documents and keeps `writeable` beside it, so the widget editor disables Save and Delete as the perspective editor
-    does. To change such configurations through the API, use a writeable write target
+  - Affects API clients and custom code that write these configurations, and users of the Studio widget editor:
+    for a read-only element tree widget it still offers Save and Delete, and Save now shows an error instead of a
+    success message. The perspective editor already disables both buttons.
+  - Check the writeability flag before updating or deleting (`isWriteable` on a perspective, `writeable` on an
+    element tree widget). To change such configurations through the API, use a writeable write target
     (`config_location.studio_perspectives` and `config_location.element_tree_widgets`). A definition from a
     configuration file is changed in that file.
-  - A custom widget config that exposes its flag only as `isWriteable()` is serialized as `writeable`, which the
-    widget editor does not read: add a `getIsWriteable()` getter (see [Custom Widget Types](../03_Extending/11_Perspectives/01_Extending_Widgets.md)).
 - [Mercure] Changed: Studio works with Mercure 0.x and 1.x hubs (with or without `protocol_version_compatibility 8`)
   and detects the hub's protocol (`mercure_settings.protocol_version`, default `auto`).
   See [Mercure Setup](./01_Mercure_Setup.md).

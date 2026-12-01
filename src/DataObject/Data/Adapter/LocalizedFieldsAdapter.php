@@ -188,7 +188,7 @@ final readonly class LocalizedFieldsAdapter implements
         $languages = $resolveInheritedValue
             ? $this->languageService->getUserAllowedLanguages(
                 $object,
-                $contextData?->getUser() ?? $this->securityService->getCurrentUser(),
+                $contextData->getUser() ?? $this->securityService->getCurrentUser(),
                 ElementPermissions::LANGUAGE_VIEW_PERMISSIONS
             )
             : $this->toolResolver->getValidLanguages();
