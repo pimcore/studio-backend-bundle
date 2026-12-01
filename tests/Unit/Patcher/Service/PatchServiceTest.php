@@ -329,6 +329,16 @@ final class PatchServiceTest extends Unit
                 'unpublish',
                 ...$documentFolder,
             ],
+            'unpublish task denied before any adapter runs' => [
+                ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'unpublish'],
+                'unpublish',
+                ...$documentFolder,
+            ],
+            'publish task denied before any adapter runs' => [
+                ['id' => 2, 'key' => 'x', 'task' => 'publish'],
+                'publish',
+                ...$object,
+            ],
             'publish denied before any adapter runs' => [
                 ['id' => 2, 'key' => 'x', 'published' => true],
                 'publish',
