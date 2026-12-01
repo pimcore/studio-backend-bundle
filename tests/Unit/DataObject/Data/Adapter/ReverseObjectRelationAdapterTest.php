@@ -495,6 +495,22 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * An owner that no longer exists is skipped on removal; the other owners are still written.
+     *
+     * @throws Exception
+     */
+    public function testRemovalOfAnOwnerThatNoLongerExistsIsSkipped(): void
+    {
+        $element = $this->makeElement(ownerIds: [self::OWNER_ID, self::OWNER_ID + 1]);
+        $owner = $this->makeOwner($this->makeManyToOne(mandatory: false), $element);
+
+        $this->callAdapter($element, $owner, remainingRelations: []);
+
+        $this->assertNull($owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
      * @throws Exception
      */
     public function testRejectedRemovalLeavesEarlierOwnersUntouched(): void
