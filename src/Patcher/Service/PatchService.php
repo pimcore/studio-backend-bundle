@@ -151,7 +151,7 @@ final readonly class PatchService implements PatchServiceInterface
         // Writing object field data requires the workspace `save` permission. Publish/unpublish
         // (PublishAdapter) and the other adapters enforce their own permissions inside the try
         // below; their ForbiddenException is re-thrown so it is not masked as a 500.
-        if ($element instanceof Concrete && isset($elementPatchData[UpdateServiceInterface::EDITABLE_DATA_KEY])) {
+        if ($element instanceof Concrete && $this->hasObjectWriteData($elementPatchData)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         } elseif ($element instanceof Asset) {
             // Assets have no workspace `save` permission; `publish` is their edit/write permission.
@@ -200,6 +200,20 @@ final readonly class PatchService implements PatchServiceInterface
         } catch (Exception $exception) {
             throw new ElementSavingFailedException($element->getId(), $exception->getMessage());
         }
+    }
+
+    /**
+     * Editable data, index and children sorting all persist object data and need the `save` permission.
+     */
+    private function hasObjectWriteData(array $data): bool
+    {
+        foreach ([UpdateServiceInterface::EDITABLE_DATA_KEY, 'index', 'childrenSortBy', 'childrenSortOrder'] as $key) {
+            if (isset($data[$key])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function handlePatchDataField(array $fieldData, array $existingValues, ?string $dataKey = null): array
