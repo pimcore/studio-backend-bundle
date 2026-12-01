@@ -27,6 +27,7 @@ use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\In
 use Pimcore\Bundle\StudioBackendBundle\Translation\Repository\TranslationRepositoryInterface;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use ReflectionProperty;
 use function array_keys;
 use function array_map;
 
@@ -157,6 +158,42 @@ final class KeyGroupRelationRepositoryTest extends Unit
         $this->assertSame([11], array_keys($keyConfigs));
         $this->assertNull($keyConfigs[11]->getTitle());
         $this->assertNull($keyLocalizationResolver->getLocalized($keyConfigs[11]));
+    }
+
+    /**
+     * The page's qualifier declarations are resolved from the key's type and its `definition` blob, so a
+     * key configuration built here without them reports no variants however the key is declared.
+     */
+    public function testGetKeyConfigsCarriesTheTypeAndDefinitionOfTheKey(): void
+    {
+        $definition = '{"variants":[{"name":"metric"}]}';
+        $repository = $this->createRepository(dbResolver: $this->stubKeyRowsReturning([
+            ['id' => 11, 'name' => 'length', 'type' => 'multiValue', 'definition' => $definition],
+        ]));
+
+        $keyConfig = $repository->getKeyConfigs([11])[11];
+
+        $this->assertSame('multiValue', $keyConfig->getType());
+        $this->assertSame($definition, $keyConfig->getDefinition());
+    }
+
+    /**
+     * A core whose `classificationstore_keys` carries neither column: the statement names none, so the
+     * model's own defaults stand rather than the page failing on a column that is not there.
+     */
+    public function testGetKeyConfigsLeavesTheTypeUnsetWhereTheRowCarriesNone(): void
+    {
+        $repository = $this->createRepository(dbResolver: $this->stubKeyRowsReturning([
+            ['id' => 11, 'name' => 'length'],
+        ]));
+
+        $keyConfig = $repository->getKeyConfigs([11])[11];
+
+        $this->assertFalse(
+            (new ReflectionProperty($keyConfig, 'type'))->isInitialized($keyConfig),
+            'an absent column is no type - reading it must stay the caller\'s decision, guard included'
+        );
+        $this->assertSame('[]', $keyConfig->getDefinition());
     }
 
     public function testGetKeyConfigsAsksNothingForAnEmptyPage(): void

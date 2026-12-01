@@ -271,6 +271,13 @@ The following steps are necessary during updating to newer versions.
 > the login. The login token (`POST /login/token`) still skips the code. While a code is pending, other endpoints
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
+## Upgrade to 2026.3.9
+- [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
+  wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
+  asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The
+  message names the metadata and the value. `null`, `""` and `[]` clear the relation. A `type` naming the subtype of the
+  target is compared with it only if the user may view the target. Patching a single asset with a metadata without a
+  name or one which does not exist returns `422` as well instead of `500`.
 
 ## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
@@ -293,7 +300,13 @@ The following steps are necessary during updating to newer versions.
   permissions on the folder and returns `403` otherwise.
 - [Documents] Changed: `settingsData` of a document update applies only the settings of the document type, other names
   are ignored. A project's own setters on document classes are no longer reached through it. For custom document type
-  adapters, `id`, `key`, `parentId` and `values` are removed from `settingsData` before the adapter receives it.
+  adapters, `id`, `key`, `parentId`, `locked`, `index` and `values` are removed from `settingsData` before the adapter
+  receives it.
+- [Elements] Changed: updating and patching assets, data objects and documents with `locked`, and data objects and
+  documents with `index`, `childrenSortBy` or `childrenSortOrder`, needs the `settings` permission on the element and
+  returns `403` otherwise, also when the value equals the stored one. For assets, `publish` stays required as well. For
+  data objects, `childrenSortBy` still requires the `objects_sort_method` user permission too. A patch of several
+  elements or of a folder runs as a job, where the refusal is a job error.
 - [Documents] Changed: a `published` value in `settingsData` which differs from the current state needs the `publish` or
   `unpublish` permission and returns `403` otherwise. A value which is not a boolean is ignored.
 

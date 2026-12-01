@@ -33,11 +33,11 @@ use function strtolower;
 final readonly class DataService implements DataServiceInterface
 {
     /**
-     * Identity and placement of a document are no settings, for any type adapter, custom ones included: key and parent
-     * are only changed through their own fields of an update. Lowercase, as the settings are applied through setters,
-     * whose names are case-insensitive; `values` would apply a nested list of setters.
+     * Identity, placement and lock of a document are no settings, for any type adapter, custom ones included: they are
+     * only changed through their own fields of an update, which check their permissions. Lowercase, as the settings are
+     * applied through setters, whose names are case-insensitive; `values` would apply a nested list of setters.
      */
-    private const array NON_SETTINGS_KEYS = ['id', 'key', 'parentid', 'values'];
+    private const array NON_SETTINGS_KEYS = ['id', 'key', 'parentid', 'locked', 'index', 'values'];
 
     public function __construct(
         private DocumentTypeServiceInterface $documentTypeService,

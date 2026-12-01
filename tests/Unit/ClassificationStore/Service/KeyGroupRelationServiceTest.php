@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyGroupRelati
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyFilterResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupRelationService;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation as CoreKeyGroupRelation;
@@ -232,7 +233,8 @@ final class KeyGroupRelationServiceTest extends Unit
             new KeyGroupRelationHydrator(
                 $this->createMock(KeyFilterResolverInterface::class),
                 $labelResolver,
-                $labelLanguageResolver
+                $labelLanguageResolver,
+                new KeyQualifierResolver(new MultiValueServiceResolver())
             ),
             $groupConfigResolver,
             $this->createMock(EventDispatcherInterface::class),

@@ -27,7 +27,7 @@ use Pimcore\Model\UserInterface;
  */
 final class DataServiceTest extends Unit
 {
-    public function testSettingsDataCannotSetIdentityOrPlacement(): void
+    public function testSettingsDataCannotSetIdentityPlacementOrLock(): void
     {
         $adapter = new class() implements SetterDataInterface {
             public array $received = [];
@@ -54,6 +54,10 @@ final class DataServiceTest extends Unit
                     'id' => 7,
                     'Id' => 8,
                     'values' => ['id' => 9],
+                    'locked' => null,
+                    'Locked' => 'propagate',
+                    'index' => 0,
+                    'INDEX' => 1,
                     'title' => 'kept',
                 ],
             ],
