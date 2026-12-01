@@ -41,6 +41,17 @@ interface SecurityServiceInterface
     ): void;
 
     /**
+     * Checks the module permission (objects / assets / documents) for the type of the element.
+     * Complements hasElementPermission(), which evaluates the workspaces only.
+     *
+     * @throws ForbiddenException
+     */
+    public function hasElementModulePermission(
+        ElementInterface $element,
+        UserInterface $user
+    ): void;
+
+    /**
      * @throws ForbiddenException
      *
      * @param array<string> $permissions

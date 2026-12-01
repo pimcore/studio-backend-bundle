@@ -17,6 +17,7 @@ use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
@@ -129,10 +130,35 @@ final class WorkflowActionServiceTest extends Unit
         $this->assertSame($element, $submittedElement);
     }
 
+    public function testSubmitActionChecksModulePermissionBeforeApplyingTheAction(): void
+    {
+        $element = $this->createElementWithLatestVersion(null, ['setUserModification' => Expected::never()]);
+        $submittedElement = null;
+        $service = $this->createServiceForSubmit(
+            $element,
+            $submittedElement,
+            $this->makeEmpty(DataServiceInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'hasElementModulePermission' => Expected::once(static function (): void {
+                    throw new ForbiddenException('denied');
+                }),
+                'hasElementPermission' => Expected::never(),
+            ])
+        );
+
+        try {
+            $service->submitAction($this->createUser(), $this->createSubmitAction());
+            $this->fail('A user without the module permission must not apply a transition.');
+        } catch (ForbiddenException) {
+            $this->assertNull($submittedElement, 'The action must not be submitted.');
+        }
+    }
+
     private function createServiceForSubmit(
         ElementInterface $element,
         ?ElementInterface &$submittedElement,
-        DataServiceInterface $objectDataService
+        DataServiceInterface $objectDataService,
+        ?SecurityServiceInterface $securityService = null
     ): WorkflowActionService {
         $submitter = $this->makeEmpty(TransitionActionSubmitterInterface::class, [
             'submit' => function (ElementInterface $subject) use (&$submittedElement): ActionSubmissionResponse {
@@ -145,7 +171,7 @@ final class WorkflowActionServiceTest extends Unit
         return new WorkflowActionService(
             $this->makeEmpty(Manager::class),
             $this->makeEmpty(Registry::class, ['get' => $this->makeEmpty(WorkflowInterface::class)]),
-            $this->makeEmpty(SecurityServiceInterface::class),
+            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
             $this->makeEmpty(ServiceProviderInterface::class, ['has' => true, 'get' => $submitter]),
             $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $element]),
             $this->makeEmpty(UserServiceInterface::class),

@@ -13,13 +13,16 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Workflow\Service;
 
+use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Hydrator\WorkflowDetailsHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\MappedParameter\WorkflowDetailsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsService;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\Manager;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -44,12 +47,34 @@ final class WorkflowDetailsServiceTest extends Unit
         );
     }
 
-    private function getWorkflowDetailsService(): WorkflowDetailsService
+    public function testGetElementWorkflowsChecksModulePermissionBeforeReadingWorkflows(): void
     {
+        $manager = $this->makeEmpty(Manager::class, ['getAllWorkflowsForSubject' => Expected::never()]);
+        $service = $this->getWorkflowDetailsService(
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'hasElementModulePermission' => Expected::once(static function (): void {
+                    throw new ForbiddenException('denied');
+                }),
+                'hasElementPermission' => Expected::never(),
+            ]),
+            $manager
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $service->getElementWorkflows(
+            $this->makeEmpty(ElementInterface::class),
+            $this->makeEmpty(UserInterface::class)
+        );
+    }
+
+    private function getWorkflowDetailsService(
+        ?SecurityServiceInterface $securityService = null,
+        ?Manager $manager = null
+    ): WorkflowDetailsService {
         return new WorkflowDetailsService(
             $this->makeEmpty(EventDispatcher::class),
-            $this->makeEmpty(Manager::class),
-            $this->makeEmpty(SecurityServiceInterface::class),
+            $manager ?? $this->makeEmpty(Manager::class),
+            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
             $this->makeEmpty(ServiceResolverInterface::class),
             $this->makeEmpty(WorkflowDetailsHydratorInterface::class)
         );
