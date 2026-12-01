@@ -163,8 +163,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
     {
         $this->assertSame(
             [
-                DataObjectEvents::POST_ADD => 'onSaved',
-                DataObjectEvents::POST_UPDATE => 'onSaved',
+                DataObjectEvents::POST_ADD => ['onSaved', 10],
+                DataObjectEvents::POST_UPDATE => ['onSaved', 10],
                 DataObjectEvents::POST_ADD_FAILURE => 'onSaveFailed',
                 DataObjectEvents::POST_UPDATE_FAILURE => 'onSaveFailed',
             ],
