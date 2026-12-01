@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Document\Data\Adapter;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\Adapter\LinkAdapter;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Model\Document\Link;
 use Pimcore\Model\UserInterface;
@@ -131,7 +132,6 @@ final class LinkAdapterTest extends Unit
 
         $this->apply($link, [self::LINK_TYPE => self::DIRECT, 'path' => self::URL]);
 
-        // the stored internal id stays, a direct link does not read it
         $this->assertSame(self::DIRECT, $link->getLinktype());
         $this->assertNull($link->getInternalType());
         $this->assertSame(self::URL, $link->getDirect());
@@ -159,7 +159,10 @@ final class LinkAdapterTest extends Unit
 
     private function apply(Link $link, array $settings): void
     {
-        $adapter = new LinkAdapter($this->makeEmpty(ServiceResolverInterface::class, ['getElementByPath' => null]));
+        $adapter = new LinkAdapter(
+            $this->makeEmpty(ServiceResolverInterface::class, ['getElementByPath' => null]),
+            $this->makeEmpty(SecurityServiceInterface::class)
+        );
 
         $adapter->setData(
             $link,

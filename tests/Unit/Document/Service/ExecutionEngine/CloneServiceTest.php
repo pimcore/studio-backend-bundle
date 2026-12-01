@@ -21,12 +21,15 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DocumentSearchServiceIn
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\Model\CloneData;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DocumentServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\ExecutionEngine\CloneService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\EnvironmentVariables;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Folder;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use ReflectionMethod;
+use Throwable;
 
 /**
  * @internal
@@ -85,6 +88,35 @@ final class CloneServiceTest extends Unit
             [self::ORIGINAL_PARENT_ID => self::NEW_PARENT_ID],
             $environmentData[EnvironmentVariables::REWRITE_CONFIGURATION->value]
         );
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDocumentChecksCreateForTheGivenUser(): void
+    {
+        $user = new User();
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $u === null,
+        ]);
+        $lookedUpPath = null;
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        $thrown = null;
+
+        try {
+            $service->cloneDocument(
+                $this->makeEmpty(Document::class),
+                $parent,
+                $user,
+                new CloneData()
+            );
+        } catch (Throwable $e) {
+            $thrown = $e;
+        }
+
+        $this->assertInstanceOf(ForbiddenException::class, $thrown);
     }
 
     /**
