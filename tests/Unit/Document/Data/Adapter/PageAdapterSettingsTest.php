@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\Adapter\PageAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Cache\RuntimeCache;
 use Pimcore\Document\StaticPageGenerator;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\UserInterface;
@@ -105,5 +106,40 @@ final class PageAdapterSettingsTest extends Unit
         }
 
         $this->assertFalse($page->isPublished());
+    }
+
+    public function testMainDocumentChangeRequiresSavePermission(): void
+    {
+        $main = new Page();
+        $main->setId(321);
+        RuntimeCache::set('document_321', $main);
+
+        $page = new Page();
+        $page->setId(322);
+
+        try {
+            $this->createAdapter('save')->setData($page, [
+                'settingsData' => ['contentMainDocumentId' => 321],
+            ], $this->createMock(UserInterface::class));
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertNull($page->getContentMainDocumentId());
+        }
+    }
+
+    public function testMainDocumentChangeIsAppliedWithPermissions(): void
+    {
+        $main = new Page();
+        $main->setId(331);
+        RuntimeCache::set('document_331', $main);
+
+        $page = new Page();
+        $page->setId(332);
+
+        $this->createAdapter()->setData($page, [
+            'settingsData' => ['contentMainDocumentId' => 331],
+        ], $this->createMock(UserInterface::class));
+
+        $this->assertSame(331, $page->getContentMainDocumentId());
     }
 }
