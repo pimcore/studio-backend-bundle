@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Document\Link;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
+use function in_array;
 
 final class LinkAdapterSettingsTest extends Unit
 {
@@ -66,7 +67,7 @@ final class LinkAdapterSettingsTest extends Unit
 
     private function createLink(): Link
     {
-        $link = new class () extends Link {
+        $link = new class() extends Link {
             private ?int $storedInternal = null;
 
             public function setInternal(?int $internal): static
@@ -99,6 +100,7 @@ final class LinkAdapterSettingsTest extends Unit
         $adapter = $this->createAdapter(['document' => $this->createTarget(99)], [ElementPermissions::VIEW_PERMISSION]);
 
         $thrown = false;
+
         try {
             $adapter->setData($link, ['settingsData' => ['path' => '/secret', 'linkType' => 'internal']], $this->user());
         } catch (ForbiddenException) {
@@ -115,6 +117,7 @@ final class LinkAdapterSettingsTest extends Unit
         $adapter = $this->createAdapter(['asset' => $this->createTarget(99)], [ElementPermissions::VIEW_PERMISSION]);
 
         $thrown = false;
+
         try {
             $adapter->setData($link, ['settingsData' => [
                 'path' => '/secret',
@@ -186,6 +189,7 @@ final class LinkAdapterSettingsTest extends Unit
         $adapter = $this->createAdapter([], [ElementPermissions::SETTINGS_PERMISSION]);
 
         $thrown = false;
+
         try {
             $adapter->setData($link, ['settingsData' => ['path' => '/x', 'linkType' => 'internal']], $this->user());
         } catch (ForbiddenException) {
