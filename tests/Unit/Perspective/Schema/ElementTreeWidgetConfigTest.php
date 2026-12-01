@@ -43,18 +43,40 @@ final class ElementTreeWidgetConfigTest extends Unit
         $this->assertTrue($data['writeable']);
     }
 
+    public function testWidgetCollectionSerializesIsWriteablePerWidget(): void
+    {
+        $data = $this->serializeAndDecode([
+            $this->createConfig('studio_asset_tree_widget', false),
+            $this->createConfig('custom_asset_tree_widget', true),
+        ]);
+
+        $this->assertCount(2, $data);
+        $this->assertSame('studio_asset_tree_widget', $data[0]['id']);
+        $this->assertFalse($data[0]['isWriteable']);
+        $this->assertSame('custom_asset_tree_widget', $data[1]['id']);
+        $this->assertTrue($data[1]['isWriteable']);
+    }
+
     private function normalize(bool $isWriteable): array
     {
-        $config = new ElementTreeWidgetConfig(
-            id: 'studio_asset_tree_widget',
+        return $this->serializeAndDecode($this->createConfig('studio_asset_tree_widget', $isWriteable));
+    }
+
+    private function createConfig(string $id, bool $isWriteable): ElementTreeWidgetConfig
+    {
+        return new ElementTreeWidgetConfig(
+            id: $id,
             name: 'Assets',
             contextPermissions: [],
             icon: new ElementIcon(ElementIconTypes::NAME->value, 'asset'),
             isWriteable: $isWriteable,
         );
+    }
 
+    private function serializeAndDecode(mixed $value): array
+    {
         $serializer = new Serializer([new ObjectNormalizer()], [new JsonEncoder()]);
 
-        return $serializer->decode($serializer->serialize($config, 'json'), 'json');
+        return $serializer->decode($serializer->serialize($value, 'json'), 'json');
     }
 }

@@ -135,6 +135,6 @@ final class ElementTreeWidgetConfig extends WidgetConfig
      */
     public function isWriteable(): bool
     {
-        return $this->isWriteable;
+        return $this->getIsWriteable();
     }
 }
