@@ -146,7 +146,7 @@ final readonly class UpdateService implements UpdateServiceInterface
 
     /**
      * Writing document data requires the workspace `save` permission on the document. Moving it is
-     * checked by checkElementFieldPermissions() (`settings` on it, `create` on the destination).
+     * checked by checkElementFieldPermissions() (`settings` or `rename` on it, `create` on the destination).
      *
      * @throws ForbiddenException
      */
