@@ -9,6 +9,18 @@ The following steps are necessary during updating to newer versions.
   message names the metadata and the value. `null`, `""` and `[]` clear the relation. A `type` naming the subtype of the
   target is compared with it only if the user may view the target. Patching a single asset with a metadata without a
   name or one which does not exist returns `422` as well instead of `500`.
+- [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
+  applied on a save without `task` or with `task: save`; before, it was ignored. With any other `task`, the task
+  decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data, unless
+  `settingsData.published` of a document sets it. A value
+  that is not a boolean is rejected. Publishing validates mandatory fields.
+- [Documents, Data Objects] A save without `task` or with `task: save` that changes the published state requires the
+  `publish` or `unpublish` workspace permission, whether the state comes from `published`, from
+  `settingsData.published` of a document or from the draft (`useDraftData`). Without it, `403` is returned and nothing
+  of the request is saved. A published draft of an unpublished element is still stored as a version without the
+  `publish` permission.
+- [Documents] On such a save a boolean `published` takes precedence over `settingsData.published`, which is then
+  neither applied nor permission-checked.
 
 ## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
