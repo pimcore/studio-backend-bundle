@@ -99,13 +99,23 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
         $this->assertSame(0.0, $this->writtenData());
     }
 
+    public static function invalidDates(): array
+    {
+        return [
+            'string "0"' => ['0'],
+            'false' => [false],
+        ];
+    }
+
     /**
+     * @dataProvider invalidDates
+     *
      * @throws Exception
      */
-    public function testADateGivenAsTheStringZeroIsRejectedWithoutWriting(): void
+    public function testAnInvalidFalsyDateIsRejectedWithoutWriting(mixed $value): void
     {
         try {
-            $this->addEntry('date', ['data' => '0'], $this->dateAdapterService());
+            $this->addEntry('date', ['data' => $value], $this->dateAdapterService());
         } catch (AssertionFailedError $failure) {
             throw $failure;
         } catch (Throwable) {
@@ -114,7 +124,10 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
             return;
         }
 
-        $this->fail('Expected the date "0" to be rejected, the metadata was written as ' . var_export($this->written, true));
+        $this->fail(
+            'Expected the date ' . var_export($value, true) . ' to be rejected, the metadata was written as ' .
+            var_export($this->written, true)
+        );
     }
 
     /**
