@@ -13,6 +13,12 @@ The following steps are necessary during updating to newer versions.
   failed. This includes a target which was deleted while an editor still holds it. Clearing a field (`null`, `[]`), the
   `remove` action and the select options lookup behave as before. Reverse relation owners of the same request may
   already have been written when a later field is refused.
+- [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
+  wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
+  asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The
+  message names the metadata and the value. `null`, `""` and `[]` clear the relation. A `type` naming the subtype of the
+  target is compared with it only if the user may view the target. Patching a single asset with a metadata without a
+  name or one which does not exist returns `422` as well instead of `500`.
 
 ## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
