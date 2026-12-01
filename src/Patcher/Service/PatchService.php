@@ -58,6 +58,7 @@ use Pimcore\Model\UserInterface;
 use function array_is_list;
 use function array_key_exists;
 use function array_keys;
+use function array_unique;
 use function count;
 use function in_array;
 use function is_array;
@@ -233,8 +234,9 @@ final readonly class PatchService implements PatchServiceInterface
 
     /**
      * Writing to a document or data object requires `save` (unless the payload only publishes or
-     * unpublishes it), assets require `publish`. Renaming requires `rename`, moving requires `create`
-     * on the destination and changing the lock or children sorting requires `settings`.
+     * unpublishes it), assets require `publish`. Publishing or unpublishing (field or task) requires
+     * `publish`/`unpublish`, renaming requires `rename`, moving requires `create` on the destination
+     * and changing the lock or children sorting requires `settings`.
      *
      * @throws ForbiddenException|NotFoundException
      */
@@ -244,10 +246,11 @@ final readonly class PatchService implements PatchServiceInterface
         array $data,
         UserInterface $user
     ): void {
+        $isPublishable = $element instanceof Concrete || $element instanceof Document;
         if ($element instanceof Asset) {
             // Assets have no workspace `save` permission; `publish` is their edit/write permission.
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        } elseif ($this->requiresSavePermission($data)) {
+        } elseif ($this->requiresSavePermission($data, $isPublishable)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         }
 
@@ -268,18 +271,10 @@ final readonly class PatchService implements PatchServiceInterface
         }
 
         // Checked here as well, so a denied publish/unpublish cannot fail after other adapters have mutated state.
-        if (
-            array_key_exists(self::PUBLISHED_KEY, $data)
-            && ($element instanceof Concrete || $element instanceof Document)
-            && is_bool($data[self::PUBLISHED_KEY])
-        ) {
-            $this->securityService->hasElementPermission(
-                $element,
-                $user,
-                $data[self::PUBLISHED_KEY]
-                    ? ElementPermissions::PUBLISH_PERMISSION
-                    : ElementPermissions::UNPUBLISH_PERMISSION
-            );
+        if ($isPublishable) {
+            foreach ($this->getPublishPermissions($data) as $permission) {
+                $this->securityService->hasElementPermission($element, $user, $permission);
+            }
         }
 
         foreach (self::SETTINGS_KEYS as $settingsKey) {
@@ -296,10 +291,36 @@ final readonly class PatchService implements PatchServiceInterface
     }
 
     /**
+     * Permissions required by the `published` field and the `publish`/`unpublish` tasks.
+     *
+     * @return array<string>
+     */
+    private function getPublishPermissions(array $data): array
+    {
+        $permissions = [];
+        if (is_bool($data[self::PUBLISHED_KEY] ?? null)) {
+            $permissions[] = $data[self::PUBLISHED_KEY]
+                ? ElementPermissions::PUBLISH_PERMISSION
+                : ElementPermissions::UNPUBLISH_PERMISSION;
+        }
+
+        $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
+        if ($task === ElementSaveTasks::PUBLISH->value) {
+            $permissions[] = ElementPermissions::PUBLISH_PERMISSION;
+        } elseif ($task === ElementSaveTasks::UNPUBLISH->value) {
+            $permissions[] = ElementPermissions::UNPUBLISH_PERMISSION;
+        }
+
+        return array_unique($permissions);
+    }
+
+    /**
      * Any write other than publishing/unpublishing requires `save`. This includes a patch without any
      * field (a plain save still runs) and the `save`, `autoSave` and `version` tasks.
+     * Elements that cannot be published (e.g. data object folders) are saved as they are, so
+     * `published` alone requires `save` for them.
      */
-    private function requiresSavePermission(array $data): bool
+    private function requiresSavePermission(array $data, bool $isPublishable): bool
     {
         $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
         if ($task !== null && !in_array(
@@ -316,7 +337,11 @@ final readonly class PatchService implements PatchServiceInterface
             }
         }
 
-        return $task === null && !array_key_exists(self::PUBLISHED_KEY, $data);
+        if ($task !== null) {
+            return false;
+        }
+
+        return !$isPublishable || !array_key_exists(self::PUBLISHED_KEY, $data);
     }
 
     public function handlePatchDataField(

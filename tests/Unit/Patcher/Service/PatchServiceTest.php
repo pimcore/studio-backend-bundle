@@ -353,6 +353,22 @@ final class PatchServiceTest extends Unit
                 'publish',
                 ...$object,
             ],
+            'object folder published flag without save' => [
+                ['id' => 2, 'published' => true],
+                'save',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+            ],
+            'publish task denied before any adapter runs' => [
+                ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'publish'],
+                'publish',
+                ...$object,
+            ],
+            'unpublish task denied before any adapter runs' => [
+                ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'unpublish'],
+                'unpublish',
+                ...$documentFolder,
+            ],
         ];
     }
 
@@ -391,6 +407,28 @@ final class PatchServiceTest extends Unit
                 ['id' => 2, 'task' => 'publish', 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
             ],
         ];
+    }
+
+    public function testObjectFolderPublishedFlagWithSaveStillSaves(): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService([], $checked)
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'published' => false],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertContains('save', $checked);
     }
 
     public function testSameKeyDoesNotRequireRename(): void
