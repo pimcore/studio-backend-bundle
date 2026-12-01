@@ -20,6 +20,11 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Cache\RuntimeCache;
 use Pimcore\Document\StaticPageGenerator;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Cache;
+use Pimcore\Cache\Core\CoreCacheHandler;
+use Pimcore\Model\Document\Folder;
+use ReflectionProperty;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\UserInterface;
 
@@ -186,6 +191,47 @@ final class PageAdapterSettingsTest extends Unit
         } catch (Exception) {
             $this->assertNull($page->getContentMainDocumentId());
         }
+    }
+
+    private function useCacheReturningFolder(int $id): void
+    {
+        $folder = new Folder();
+        $folder->setId($id);
+        $handler = $this->createMock(CoreCacheHandler::class);
+        $handler->method('load')->willReturn($folder);
+        $property = new ReflectionProperty(Cache::class, 'handler');
+        $property->setValue(null, $handler);
+    }
+
+    protected function _after(): void
+    {
+        (new ReflectionProperty(Cache::class, 'handler'))->setValue(null, null);
+    }
+
+    public function testInvalidMainDocumentWithoutSavePermissionIsForbidden(): void
+    {
+        $this->useCacheReturningFolder(371);
+
+        $page = new Page();
+        $page->setId(372);
+
+        $this->expectException(ForbiddenException::class);
+        $this->createAdapter('save')->setData($page, [
+            'settingsData' => ['contentMainDocumentId' => 371],
+        ], $this->createMock(UserInterface::class));
+    }
+
+    public function testInvalidMainDocumentWithSavePermissionIsNotFound(): void
+    {
+        $this->useCacheReturningFolder(381);
+
+        $page = new Page();
+        $page->setId(382);
+
+        $this->expectException(NotFoundException::class);
+        $this->createAdapter()->setData($page, [
+            'settingsData' => ['contentMainDocumentId' => 381],
+        ], $this->createMock(UserInterface::class));
     }
 
     public function testMainDocumentChangeIsAppliedWithPermissions(): void
