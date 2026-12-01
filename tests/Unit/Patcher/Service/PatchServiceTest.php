@@ -262,6 +262,52 @@ final class PatchServiceTest extends Unit
         );
     }
 
+    public function testSaveTaskWithoutSaveIsDenied(): void
+    {
+        $this->assertWriteTaskDenied('save');
+    }
+
+    public function testAutoSaveTaskWithoutSaveIsDenied(): void
+    {
+        $this->assertWriteTaskDenied('autoSave');
+    }
+
+    public function testVersionTaskWithoutSaveIsDenied(): void
+    {
+        $this->assertWriteTaskDenied('version');
+    }
+
+    private function assertWriteTaskDenied(string $task): void
+    {
+        $this->denied = ['save'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(Concrete::class, 'o', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'task' => $task],
+            $this->user
+        );
+    }
+
+    public function testPublishTasksDoNotRequireSave(): void
+    {
+        $this->denied = ['save'];
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->exactly(2))->method('save');
+
+        foreach (['publish', 'unpublish'] as $task) {
+            $this->service->patchElement(
+                $this->element(Concrete::class, 'o', 1),
+                ElementTypes::TYPE_OBJECT,
+                ['id' => 2, 'task' => $task],
+                $this->user
+            );
+        }
+        $this->assertNotContains('save', $this->checked);
+    }
+
     private function expectNothingWritten(): void
     {
         $this->adapterLoader->expects($this->never())->method('loadAdapters');
