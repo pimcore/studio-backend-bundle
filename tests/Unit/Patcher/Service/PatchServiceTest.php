@@ -43,12 +43,14 @@ use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as DataObjectFolder;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version\CoauthorContext;
 use RuntimeException;
 use function array_column;
 use function array_map;
+use function in_array;
 use function str_repeat;
 
 /**
@@ -271,6 +273,146 @@ final class PatchServiceTest extends Unit
                 ElementTypes::TYPE_ASSET,
             ],
         ];
+    }
+
+    /**
+     * @dataProvider deniedWritePermissionProvider
+     */
+    public function testPatchWithoutTheWritePermissionWritesNothing(
+        array $patch,
+        string $denied,
+        string $class,
+        string $elementType
+    ): void {
+        $element = $this->makeEmpty($class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+        $checked = [];
+        $saved = false;
+        $adapterLoader = $this->createMock(AdapterLoaderInterface::class);
+        $adapterLoader->expects($this->never())->method('loadAdapters');
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            adapterLoader: $adapterLoader,
+            securityService: $this->permissionCheckingSecurityService([$denied], $checked)
+        );
+
+        try {
+            $service->patchElement($element, $elementType, $patch, $this->user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($saved);
+        }
+    }
+
+    public static function deniedWritePermissionProvider(): array
+    {
+        $object = [Concrete::class, ElementTypes::TYPE_OBJECT];
+        $documentFolder = [DocumentFolder::class, ElementTypes::TYPE_DOCUMENT];
+
+        return [
+            'document folder key change without save' => [['id' => 2, 'key' => 'x'], 'save', ...$documentFolder],
+            'object folder key change without save' => [
+                ['id' => 2, 'key' => 'new'],
+                'save',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+            ],
+            'object lock without save' => [['id' => 2, 'locked' => 'propagate'], 'save', ...$object],
+            'id only without save' => [['id' => 2], 'save', ...$documentFolder],
+            'index only without save' => [['id' => 2, 'index' => 0], 'save', ...$documentFolder],
+            'save task without save' => [['id' => 2, 'task' => 'save'], 'save', ...$object],
+            'autoSave task without save' => [['id' => 2, 'task' => 'autoSave'], 'save', ...$object],
+            'version task without save' => [['id' => 2, 'task' => 'version'], 'save', ...$object],
+            'unpublish denied before any adapter runs' => [
+                ['id' => 2, 'locked' => 'unlockPropagate', 'published' => false],
+                'unpublish',
+                ...$documentFolder,
+            ],
+            'publish denied before any adapter runs' => [
+                ['id' => 2, 'key' => 'x', 'published' => true],
+                'publish',
+                ...$object,
+            ],
+        ];
+    }
+
+    /**
+     * @dataProvider publishOnlyPatchProvider
+     */
+    public function testPublishOnlyPatchDoesNotRequireSave(array $patch): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService(['save'], $checked)
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(Concrete::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'o']),
+            ElementTypes::TYPE_OBJECT,
+            $patch,
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertNotContains('save', $checked);
+    }
+
+    public static function publishOnlyPatchProvider(): array
+    {
+        return [
+            'published flag' => [['id' => 2, 'published' => true]],
+            'publish task' => [['id' => 2, 'task' => 'publish']],
+            'unpublish task' => [['id' => 2, 'task' => 'unpublish']],
+            'publish task with coauthor' => [
+                ['id' => 2, 'task' => 'publish', 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
+            ],
+        ];
+    }
+
+    public function testAuthorisedWritePatchChecksSaveAndStillSaves(): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService([], $checked)
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(DocumentFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'key' => 'new', 'locked' => 'propagate'],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertContains('save', $checked);
+    }
+
+    /**
+     * @param array<string> $denied
+     * @param array<string> $checked
+     */
+    private function permissionCheckingSecurityService(array $denied, array &$checked): SecurityServiceInterface
+    {
+        return $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => static function ($element, $user, string $permission) use (
+                $denied,
+                &$checked
+            ): void {
+                $checked[] = $permission;
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException('denied');
+                }
+            },
+        ]);
     }
 
     /**
@@ -611,7 +753,8 @@ final class PatchServiceTest extends Unit
         callable $onSave,
         ?DataAdapterServiceInterface $dataAdapterService = null,
         ?ElementPlacementPermissionServiceInterface $placementPermissionService = null,
-        ?AdapterLoaderInterface $adapterLoader = null
+        ?AdapterLoaderInterface $adapterLoader = null,
+        ?SecurityServiceInterface $securityService = null
     ): PatchService {
         return new PatchService(
             adapterLoader: $adapterLoader ?? $this->makeEmpty(AdapterLoaderInterface::class, [
@@ -624,7 +767,7 @@ final class PatchServiceTest extends Unit
             elementSaveService: $this->makeEmpty(ElementSaveServiceInterface::class, [
                 'save' => $onSave,
             ]),
-            securityService: $this->makeEmpty(SecurityServiceInterface::class),
+            securityService: $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
             coauthorService: new CoauthorService($this->coauthorContext),
             placementPermissionService: $placementPermissionService
                 ?? $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
