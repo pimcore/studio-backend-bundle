@@ -28,6 +28,10 @@ class ReverseRelationOwnerTestObject extends Concrete
 
     private int $saveCount = 0;
 
+    private int $relatedReads = 0;
+
+    private ?string $code = null;
+
     private ?Concrete $nextParentForInheritance = null;
 
     public function getPublisher(): mixed
@@ -54,6 +58,30 @@ class ReverseRelationOwnerTestObject extends Concrete
         return $this;
     }
 
+    public function getCode(): ?string
+    {
+        return $this->code;
+    }
+
+    public function setCode(?string $code): static
+    {
+        $this->code = $code;
+
+        return $this;
+    }
+
+    public function getRelated(): array
+    {
+        $this->relatedReads++;
+
+        return [];
+    }
+
+    public function getRelatedReads(): int
+    {
+        return $this->relatedReads;
+    }
+
     public function save(array $parameters = []): static
     {
         $this->saveCount++;
@@ -74,5 +102,18 @@ class ReverseRelationOwnerTestObject extends Concrete
     public function getNextParentForInheritance(): ?Concrete
     {
         return $this->nextParentForInheritance;
+    }
+}
+
+/**
+ * An owner whose getters may return a value a hook provides instead of the stored one.
+ *
+ * @internal
+ */
+class ReverseRelationOwnerWithHookTestObject extends ReverseRelationOwnerTestObject implements PreGetValueHookInterface
+{
+    public function preGetValue(string $key): mixed
+    {
+        return null;
     }
 }

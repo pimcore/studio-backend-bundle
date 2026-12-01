@@ -29,27 +29,35 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Event\DataObjectEvents;
+use Pimcore\Event\Model\DataObjectEvent;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyObjectRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\CalculatedValue;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Link;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Relations\AbstractRelations;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ReverseObjectRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Helper\UnloadedRelation;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
 use Pimcore\Model\DataObject\Data\ObjectMetadata;
+use Pimcore\Model\DataObject\PreGetValueHookInterface;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use function array_filter;
 use function array_key_exists;
 use function array_unique;
 use function array_values;
 use function count;
+use function implode;
 use function is_array;
 use function method_exists;
+use function spl_object_id;
 use function sprintf;
 use function ucfirst;
 
@@ -69,7 +77,8 @@ final readonly class ReverseObjectRelationAdapter implements
         private LoggerInterface $pimcoreLogger,
         private RelationDataServiceInterface $relationDataService,
         private SecurityServiceInterface $securityService,
-        private OwnerWriteQueueInterface $ownerWriteQueue
+        private OwnerWriteQueueInterface $ownerWriteQueue,
+        private EventDispatcherInterface $eventDispatcher
     ) {
     }
 
@@ -430,6 +439,7 @@ final readonly class ReverseObjectRelationAdapter implements
      * The owners are saved only after the edited object, so the validation core runs on an owner's save runs
      * here, while the edit can still be refused. The owner field itself is checked only for an addition (its
      * planned value, never empty): a removal only drops entries, and its mandatory check is assertRemovalAllowed's.
+     * As on save, a listener of PRE_UPDATE_VALIDATION_EXCEPTION may drop a field's refusal.
      *
      * @throws ValidationException
      */
@@ -441,6 +451,8 @@ final readonly class ReverseObjectRelationAdapter implements
         mixed $plannedValue = null
     ): void {
         $omitMandatoryCheck = $remoteObject->getOmitMandatoryCheck();
+        $refusals = [];
+        $fieldOf = [];
         foreach ($remoteObject->getClass()->getFieldDefinitions() as $fieldDefinition) {
             $fieldName = $fieldDefinition->getName();
 
@@ -455,19 +467,47 @@ final readonly class ReverseObjectRelationAdapter implements
 
                 $this->assertFieldValid($remoteObject, $fieldDefinition, $omitMandatoryCheck);
             } catch (ValidationException $e) {
-                throw new ValidationException(
-                    sprintf(
-                        'Cannot %s the relation to object [ %d ] from the reverse side:'
-                        . ' field [ %s ] of the owner object [ %d ] refuses its save: %s',
-                        $action,
-                        $element->getId(),
-                        $fieldName,
-                        $remoteObject->getId(),
-                        $e->getMessage()
-                    ),
-                    previous: $e
-                );
+                $refusals[] = $e;
+                $fieldOf[spl_object_id($e)] = $fieldName;
             }
+        }
+
+        if ($refusals === []) {
+            return;
+        }
+
+        $event = new DataObjectEvent($remoteObject, [
+            'validationExceptions' => $refusals,
+            'message' => 'Validation failed: ',
+            'separator' => ' / ',
+        ]);
+        $this->eventDispatcher->dispatch($event, DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION);
+
+        $messages = [];
+        $first = null;
+        foreach ($event->getArgument('validationExceptions') ?? [] as $refusal) {
+            if (!$refusal instanceof ValidationException) {
+                continue;
+            }
+            $first ??= $refusal;
+            $messages[] = sprintf(
+                'field [ %s ] of the owner object [ %d ] refuses its save: %s',
+                $fieldOf[spl_object_id($refusal)] ?? '',
+                $remoteObject->getId(),
+                $refusal->getMessage()
+            );
+        }
+
+        if ($first !== null) {
+            throw new ValidationException(
+                sprintf(
+                    'Cannot %s the relation to object [ %d ] from the reverse side: %s',
+                    $action,
+                    $element->getId(),
+                    implode(' / ', $messages)
+                ),
+                previous: $first
+            );
         }
     }
 
@@ -482,6 +522,7 @@ final readonly class ReverseObjectRelationAdapter implements
             $fieldDefinition instanceof CalculatedValue
             || ($fieldDefinition instanceof ReverseObjectRelation
                 && (!$fieldDefinition->getMandatory() || $omitMandatoryCheck))
+            || $this->isValidUnloadedRelation($remoteObject, $fieldDefinition, $omitMandatoryCheck)
         ) {
             return;
         }
@@ -510,6 +551,28 @@ final readonly class ReverseObjectRelationAdapter implements
                 static fn () => $fieldDefinition->checkValidity($remoteObject->$getter(), $omitMandatoryCheck, $params)
             );
         }
+    }
+
+    /**
+     * As core's save: a lazy loaded relation not read in this request is judged by its stored rows instead of
+     * loading every related element. A pre get value hook may replace the stored value, so it is loaded then.
+     */
+    private function isValidUnloadedRelation(
+        Concrete $remoteObject,
+        Data $fieldDefinition,
+        bool $omitMandatoryCheck
+    ): bool {
+        return $fieldDefinition instanceof AbstractRelations
+            && !$remoteObject instanceof PreGetValueHookInterface
+            && !$remoteObject->isLazyKeyLoaded($fieldDefinition->getName())
+            && UnloadedRelation::isValid(
+                $fieldDefinition,
+                $remoteObject,
+                [],
+                $fieldDefinition->getMandatory() && !$omitMandatoryCheck,
+                $this->concreteObjectResolver->doGetInheritedValues($remoteObject),
+                false
+            );
     }
 
     private function getValueWithAddition(

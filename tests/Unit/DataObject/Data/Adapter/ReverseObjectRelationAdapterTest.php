@@ -44,10 +44,14 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
 use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\DataObject\ReverseRelationOwnerTestObject;
+use Pimcore\Model\DataObject\ReverseRelationOwnerWithHookTestObject;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use function array_map;
+use function count;
 use function in_array;
 use function is_array;
 use function is_subclass_of;
@@ -379,6 +383,195 @@ final class ReverseObjectRelationAdapterTest extends Unit
         $this->assertSame($element, $invalidOwner->getPublisher());
         $this->assertSame(0, $validOwner->getSaveCount());
         $this->assertSame(0, $invalidOwner->getSaveCount());
+    }
+
+    /**
+     * As on core's save, a listener of PRE_UPDATE_VALIDATION_EXCEPTION may drop the refusal of an owner's field,
+     * then the owner is written as its own save would have accepted it.
+     *
+     * @throws Exception
+     */
+    public function testAListenerThatDropsTheOwnersRefusalLetsTheOwnerBeWritten(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $owner->getClass()->addFieldDefinition('title', $this->makeMandatoryTitle());
+        $dispatcher = new EventDispatcher();
+        $judged = [];
+        $dispatcher->addListener(
+            DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION,
+            static function (DataObjectEvent $event) use (&$judged): void {
+                $judged[] = [$event->getObject(), count($event->getArgument('validationExceptions'))];
+                $event->setArgument('validationExceptions', []);
+            }
+        );
+
+        $this->callAdapter(
+            $element,
+            $owner,
+            remainingRelations: [['id' => self::OWNER_ID]],
+            eventDispatcher: $dispatcher
+        );
+
+        $this->assertSame([[$owner, 1]], $judged);
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * The refusals a listener keeps still refuse the edit, and only those are named.
+     *
+     * @throws Exception
+     */
+    public function testRefusalsAListenerKeepsStillRefuseTheEdit(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $code = (new Input())->setName('code');
+        $code->setRegex('^[0-9]+$');
+        $owner->getClass()
+            ->addFieldDefinition('title', $this->makeMandatoryTitle())
+            ->addFieldDefinition('code', $code);
+        $owner->setCode('not a number');
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(
+            DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION,
+            static function (DataObjectEvent $event): void {
+                $exceptions = $event->getArgument('validationExceptions');
+                // drops the title's refusal and leaves something that is no refusal, which is ignored
+                $event->setArgument('validationExceptions', [$exceptions[1], 'not an exception']);
+            }
+        );
+
+        try {
+            $this->callAdapter(
+                $element,
+                $owner,
+                remainingRelations: [['id' => self::OWNER_ID]],
+                elementSaved: false,
+                eventDispatcher: $dispatcher
+            );
+            $this->fail('Expected the kept refusal of the code to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('field [ code ] of the owner object [ ' . self::OWNER_ID . ' ]', $e->getMessage());
+            $this->assertStringNotContainsString('field [ title ]', $e->getMessage());
+        }
+
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * Several refusals of an owner are all named, as core's save names them.
+     *
+     * @throws Exception
+     */
+    public function testEveryRefusedFieldOfTheOwnerIsNamed(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $owner->getClass()
+            ->addFieldDefinition('title', $this->makeMandatoryTitle())
+            ->addFieldDefinition('code', (new Input())->setName('code')->setMandatory(true));
+
+        try {
+            $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]], elementSaved: false);
+            $this->fail('Expected the empty mandatory fields to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('field [ title ]', $e->getMessage());
+            $this->assertStringContainsString('field [ code ]', $e->getMessage());
+        }
+
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * As on core's save, a lazy loaded relation of the owner that was not read is not loaded only to validate it.
+     *
+     * @throws Exception
+     */
+    public function testAnUnloadedLazyRelationOfTheOwnerIsNotRead(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $owner->getClass()->addFieldDefinition('related', $this->makeLazyRelated());
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
+
+        $this->assertSame(0, $owner->getRelatedReads());
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * A relation that was read in this request may have been changed, so it is validated from its value.
+     *
+     * @throws Exception
+     */
+    public function testALoadedLazyRelationOfTheOwnerIsValidated(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $owner->getClass()->addFieldDefinition('related', $this->makeLazyRelated()->setMandatory(true));
+        $owner->markLazyKeyAsLoaded('related');
+
+        try {
+            $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]], elementSaved: false);
+            $this->fail('Expected the empty mandatory relation to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('field [ related ]', $e->getMessage());
+        }
+
+        $this->assertSame(1, $owner->getRelatedReads());
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * A pre get value hook may replace the stored relation, so the stored rows cannot tell and the value is read.
+     *
+     * @throws Exception
+     */
+    public function testAnUnloadedRelationOfAnOwnerWithAValueHookIsRead(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = new ReverseRelationOwnerWithHookTestObject();
+        $owner->setId(self::OWNER_ID);
+        $owner->setPublished(true);
+        $owner->setClassName(self::OWNER_CLASS);
+        $owner->setClass($this->makeOwnerClass($this->makeManyToMany(mandatory: false)));
+        $owner->setPublisher([]);
+        $owner->getClass()->addFieldDefinition('related', $this->makeLazyRelated());
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
+
+        $this->assertSame(1, $owner->getRelatedReads());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * Saving only a version of the edited object (the version task) fires its POST_UPDATE too: the owners are
+     * written once after it, not before.
+     *
+     * @throws Exception
+     */
+    public function testOwnerWritesRunOnceAfterAVersionOnlySave(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+
+        $subscriber = $this->callAdapter(
+            $element,
+            $owner,
+            remainingRelations: [['id' => self::OWNER_ID]],
+            elementSaved: false
+        );
+        $this->assertSame(0, $owner->getSaveCount());
+        $this->assertSame([], $owner->getPublisher());
+
+        $subscriber->onSaved(new DataObjectEvent($element, ['saveVersionOnly' => true]));
+        $subscriber->onSaved(new DataObjectEvent($element, ['saveVersionOnly' => true]));
+
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
     }
 
     /**
@@ -1063,6 +1256,11 @@ final class ReverseObjectRelationAdapterTest extends Unit
         return (new ManyToManyObjectRelation())->setName(self::OWNER_FIELD)->setMandatory($mandatory);
     }
 
+    private function makeLazyRelated(): ManyToManyObjectRelation
+    {
+        return (new ManyToManyObjectRelation())->setName('related');
+    }
+
     private function makeMandatoryTitle(): Input
     {
         return (new Input())->setName('title')->setMandatory(true);
@@ -1115,7 +1313,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
         ?SecurityServiceInterface $securityService = null,
         bool $elementSaved = true,
         ?LoggerInterface $logger = null,
-        ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null
+        ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
+        ?EventDispatcherInterface $eventDispatcher = null
     ): OwnerWriteSubscriber {
         $owners = is_array($owners) ? $owners : [$owners];
         $ownersById = [];
@@ -1137,7 +1336,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $this->makeEmpty(UserInterface::class, ['getId' => 1]),
             ]),
-            $ownerWriteQueue = new OwnerWriteQueue()
+            $ownerWriteQueue = new OwnerWriteQueue(),
+            $eventDispatcher ?? new EventDispatcher()
         );
         $subscriber = new OwnerWriteSubscriber($ownerWriteQueue);
 
