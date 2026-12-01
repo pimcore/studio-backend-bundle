@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataT
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\UserInterface;
 
 /**
  * @internal
@@ -45,18 +46,19 @@ final readonly class InheritanceService implements InheritanceServiceInterface
     public function getInheritanceData(
         Concrete $object,
         array $fieldDefinitions,
-        bool $resolveInheritedValues = false
+        bool $resolveInheritedValues = false,
+        ?UserInterface $user = null
     ): array {
 
         return $this->dataObjectServiceResolver->useInheritedValues(
             false,
-            function () use ($object, $fieldDefinitions, $resolveInheritedValues) {
+            function () use ($object, $fieldDefinitions, $resolveInheritedValues, $user) {
                 $inheritanceData = [];
                 if (!$object->getParent() instanceof Concrete) {
                     return $inheritanceData;
                 }
 
-                $contextData = new FieldContextData(resolveInheritedValue: $resolveInheritedValues);
+                $contextData = new FieldContextData(resolveInheritedValue: $resolveInheritedValues, user: $user);
                 foreach ($fieldDefinitions as $key => $fieldDefinition) {
                     $inheritanceData['metaData'][$key] = $this->processFieldDefinition(
                         $object,
