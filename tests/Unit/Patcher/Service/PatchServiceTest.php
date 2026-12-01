@@ -374,6 +374,31 @@ final class PatchServiceTest extends Unit
         ];
     }
 
+    public function testPublishedOnlyPatchOfDataObjectFolderRequiresSave(): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService(['save'], $checked)
+        );
+
+        try {
+            $service->patchElement(
+                $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'f']),
+                ElementTypes::TYPE_OBJECT,
+                ['id' => 2, 'published' => true],
+                $this->user
+            );
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($saved);
+            $this->assertContains('save', $checked);
+        }
+    }
+
     public function testAuthorisedWritePatchChecksSaveAndStillSaves(): void
     {
         $checked = [];
