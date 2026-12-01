@@ -337,6 +337,62 @@ final class PatchServiceTest extends Unit
         );
     }
 
+    public function testObjectFolderPublishedFlagWithoutSaveIsDenied(): void
+    {
+        $this->denied = ['save'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(ObjectFolder::class, 'old', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'published' => true],
+            $this->user
+        );
+    }
+
+    public function testObjectFolderPublishedFlagWithSaveStillSaves(): void
+    {
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->patchElement(
+            $this->element(ObjectFolder::class, 'old', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'published' => false],
+            $this->user
+        );
+        $this->assertContains('save', $this->checked);
+    }
+
+    public function testPublishTaskDeniedIsRejectedBeforeAnyAdapterRuns(): void
+    {
+        $this->denied = ['publish'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(Concrete::class, 'o', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'publish'],
+            $this->user
+        );
+    }
+
+    public function testUnpublishTaskDeniedIsRejectedBeforeAnyAdapterRuns(): void
+    {
+        $this->denied = ['unpublish'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(DocumentFolder::class, 'old', 1),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'unpublish'],
+            $this->user
+        );
+    }
+
     private function expectNothingWritten(): void
     {
         $this->adapterLoader->expects($this->never())->method('loadAdapters');
