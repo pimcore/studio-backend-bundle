@@ -638,6 +638,48 @@ final class PatchServiceTest extends Unit
         }
     }
 
+    /**
+     * @dataProvider nonBooleanPublishedProvider
+     */
+    public function testNonBooleanPublishedWithoutSaveIsDenied(string $class, string $elementType, mixed $published): void
+    {
+        $this->assertPatchDenied($class, $elementType, ['id' => 2, 'published' => $published], 'save');
+    }
+
+    public static function nonBooleanPublishedProvider(): array
+    {
+        $object = [Concrete::class, ElementTypes::TYPE_OBJECT];
+        $documentFolder = [DocumentFolder::class, ElementTypes::TYPE_DOCUMENT];
+
+        return [
+            'object published null' => [...$object, null],
+            'document published null' => [...$documentFolder, null],
+            'object published zero' => [...$object, 0],
+            'object published string' => [...$object, 'false'],
+            'document published zero' => [...$documentFolder, 0],
+            'document published string' => [...$documentFolder, 'false'],
+        ];
+    }
+
+    public function testUnpublishFlagDoesNotRequireSave(): void
+    {
+        $checked = $this->patchWithDenied(Concrete::class, ElementTypes::TYPE_OBJECT, ['id' => 2, 'published' => false]);
+
+        $this->assertNotContains('save', $checked);
+        $this->assertContains('unpublish', $checked);
+    }
+
+    public function testPublishTaskWithNullFlagDoesNotRequireSave(): void
+    {
+        $checked = $this->patchWithDenied(
+            Concrete::class,
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'task' => 'publish', 'published' => null]
+        );
+
+        $this->assertNotContains('save', $checked);
+    }
+
     private function deniedSecurityService(array $denied, ?array &$checked): SecurityServiceInterface
     {
         $checked = [];
