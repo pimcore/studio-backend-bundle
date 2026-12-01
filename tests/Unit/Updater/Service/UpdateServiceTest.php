@@ -105,6 +105,30 @@ final class UpdateServiceTest extends Unit
         $this->service->update('document', 2, ['task' => 'publish']);
     }
 
+    public function testDocumentKeyChangeWithPublishTaskRequiresRenamePermission(): void
+    {
+        $document = $this->documentMock(2, 1);
+        $this->resolve([2 => $document]);
+        $permissions = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use (&$permissions): void {
+                $permissions[] = $permission;
+                if ($permission === 'rename') {
+                    throw new ForbiddenException('denied');
+                }
+            });
+
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        try {
+            $this->service->update('document', 2, ['key' => 'new-name', 'task' => 'publish']);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertContains('rename', $permissions);
+        }
+    }
+
     public function testDocumentMoveRequiresCreatePermissionOnDestination(): void
     {
         $document = $this->documentMock(2, 1);
