@@ -46,6 +46,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
 use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\DataObject\ReverseRelationOwnerTestObject;
+use Pimcore\Model\DataObject\ReverseRelationOwnerWithDerivedTitleTestObject;
 use Pimcore\Model\DataObject\ReverseRelationOwnerWithHookTestObject;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
@@ -361,6 +362,29 @@ final class ReverseObjectRelationAdapterTest extends Unit
 
         $this->assertSame([], $owner->getPublisher());
         $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * Core validates the owner's other fields with the owner field already holding the edit, so a field whose
+     * value depends on the relation is judged with its planned value.
+     *
+     * @throws Exception
+     */
+    public function testOtherFieldsOfTheOwnerAreValidatedWithThePlannedOwnerValue(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = new ReverseRelationOwnerWithDerivedTitleTestObject();
+        $owner->setId(self::OWNER_ID);
+        $owner->setPublished(true);
+        $owner->setClassName(self::OWNER_CLASS);
+        $owner->setClass($this->makeOwnerClass($this->makeManyToMany(mandatory: false)));
+        $owner->setPublisher([]);
+        $owner->getClass()->addFieldDefinition('title', $this->makeMandatoryTitle());
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
+
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
     }
 
     /**
@@ -793,8 +817,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
             dataObjectServiceResolver: $resolver
         );
 
-        // the title's check with inherited values, then the owner's own value read for the listeners
-        $this->assertSame([true, false], $inheritedLookups);
+        // the owner's own value read before the planned one is set, then the title's check with inherited values
+        $this->assertSame([false, true], $inheritedLookups);
         $this->assertSame([$element], $owner->getPublisher());
         $this->assertSame(1, $owner->getSaveCount());
     }

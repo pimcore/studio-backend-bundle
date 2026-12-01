@@ -117,3 +117,16 @@ class ReverseRelationOwnerWithHookTestObject extends ReverseRelationOwnerTestObj
         return null;
     }
 }
+
+/**
+ * An owner whose title getter derives its value from the relation field, as a custom getter may.
+ *
+ * @internal
+ */
+class ReverseRelationOwnerWithDerivedTitleTestObject extends ReverseRelationOwnerTestObject
+{
+    public function getTitle(): ?string
+    {
+        return empty($this->getPublisher()) ? null : 'linked';
+    }
+}

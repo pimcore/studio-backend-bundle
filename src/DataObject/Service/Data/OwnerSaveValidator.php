@@ -92,8 +92,8 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
 
     /**
      * The owner field itself is checked only for an addition (its planned value, never empty): a removal only
-     * drops entries, and its mandatory check is the caller's. As on save, PRE_UPDATE_VALIDATION_EXCEPTION
-     * listeners judge the refusals, with the owner field holding its planned value.
+     * drops entries, and its mandatory check is the caller's. As on save, the other fields are checked and
+     * PRE_UPDATE_VALIDATION_EXCEPTION listeners judge the refusals with the owner field holding its planned value.
      */
     public function assertSaveAllowed(
         Concrete $owner,
@@ -102,38 +102,21 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
         string $action,
         ?array $planned
     ): void {
-        $omitMandatoryCheck = $owner->getOmitMandatoryCheck();
-        $refusals = [];
-        $fieldOf = [];
-        foreach ($owner->getClass()->getFieldDefinitions() as $fieldDefinition) {
-            $fieldName = $fieldDefinition->getName();
-
-            try {
-                if ($fieldName === $ownerFieldName) {
-                    if ($action === 'add' && $planned !== null) {
-                        $fieldDefinition->checkValidity($planned['value'], true);
-                    }
-
-                    continue;
-                }
-
-                $this->assertFieldValid($owner, $fieldDefinition, $omitMandatoryCheck);
-            } catch (ValidationException $e) {
-                $refusals[] = $e;
-                $fieldOf[spl_object_id($e)] = $fieldName;
-            }
-        }
-
         $event = new DataObjectEvent($owner, [
-            'validationExceptions' => $refusals,
             'message' => 'Validation failed: ',
             'separator' => ' / ',
         ]);
-        $this->withPlannedOwnerValue(
+        $fieldOf = $this->withPlannedOwnerValue(
             $owner,
             $ownerFieldName,
             $planned,
-            fn () => $this->eventDispatcher->dispatch($event, DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION)
+            function () use ($owner, $ownerFieldName, $action, $planned, $event): array {
+                [$refusals, $fieldOf] = $this->collectFieldRefusals($owner, $ownerFieldName, $action, $planned);
+                $event->setArgument('validationExceptions', $refusals);
+                $this->eventDispatcher->dispatch($event, DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION);
+
+                return $fieldOf;
+            }
         );
 
         $messages = [];
@@ -167,8 +150,44 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
     }
 
     /**
-     * Runs $fn while the owner field holds its planned value, the value it has when core's save dispatches the
-     * event, and restores the owner's own value after: the owner is written only once the edited object is saved.
+     * @param array{value: mixed}|null $planned
+     *
+     * @return array{0: ValidationException[], 1: array<int, string>} the refusals and the field of each
+     */
+    private function collectFieldRefusals(
+        Concrete $owner,
+        string $ownerFieldName,
+        string $action,
+        ?array $planned
+    ): array {
+        $omitMandatoryCheck = $owner->getOmitMandatoryCheck();
+        $refusals = [];
+        $fieldOf = [];
+        foreach ($owner->getClass()->getFieldDefinitions() as $fieldDefinition) {
+            $fieldName = $fieldDefinition->getName();
+
+            try {
+                if ($fieldName === $ownerFieldName) {
+                    if ($action === 'add' && $planned !== null) {
+                        $fieldDefinition->checkValidity($planned['value'], true);
+                    }
+
+                    continue;
+                }
+
+                $this->assertFieldValid($owner, $fieldDefinition, $omitMandatoryCheck);
+            } catch (ValidationException $e) {
+                $refusals[] = $e;
+                $fieldOf[spl_object_id($e)] = $fieldName;
+            }
+        }
+
+        return [$refusals, $fieldOf];
+    }
+
+    /**
+     * Runs $fn while the owner field holds its planned value, the value it has when core's save validates it, and
+     * restores the owner's own value after: the owner is written only once the edited object is saved.
      *
      * @param array{value: mixed}|null $planned
      */
@@ -177,11 +196,9 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
         string $ownerFieldName,
         ?array $planned,
         callable $fn
-    ): void {
+    ): mixed {
         if ($planned === null) {
-            $fn();
-
-            return;
+            return $fn();
         }
 
         $getter = 'get' . ucfirst($ownerFieldName);
@@ -197,7 +214,7 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
         $owner->$setter($planned['value']);
 
         try {
-            $fn();
+            return $fn();
         } finally {
             $owner->$setter($ownValue);
         }
