@@ -34,6 +34,9 @@ use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyObjectRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\CalculatedValue;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Link;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyObjectRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToOneRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ReverseObjectRelation;
@@ -326,6 +329,168 @@ final class ReverseObjectRelationAdapterTest extends Unit
         $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
 
         $this->assertSame($element, $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * Core validates every field of an owner when it is saved, which now happens after the edited object's commit:
+     * an owner whose save would be refused for another field refuses the edit up front, while nothing is written.
+     *
+     * @throws Exception
+     */
+    public function testAdditionToAnOwnerWhoseOtherMandatoryFieldIsEmptyIsRefusedBeforeAnySave(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $owner->getClass()->addFieldDefinition('title', $this->makeMandatoryTitle());
+
+        try {
+            $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]], elementSaved: false);
+            $this->fail('Expected the owner\'s empty mandatory field to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('Cannot add the relation to object [ ' . self::ELEMENT_ID . ' ]', $e->getMessage());
+            $this->assertStringContainsString('field [ title ] of the owner object [ ' . self::OWNER_ID . ' ]', $e->getMessage());
+            $this->assertStringContainsString('Empty mandatory field', $e->getMessage());
+        }
+
+        $this->assertSame([], $owner->getPublisher());
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRemovalFromAnOwnerWhoseOtherMandatoryFieldIsEmptyIsRefusedBeforeAnySave(): void
+    {
+        $element = $this->makeElement(ownerIds: [self::OWNER_ID, self::OWNER_ID + 1]);
+        $validOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), $element);
+        $invalidOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), $element, id: self::OWNER_ID + 1);
+        $invalidOwner->getClass()->addFieldDefinition('title', $this->makeMandatoryTitle());
+
+        try {
+            $this->callAdapter($element, [$validOwner, $invalidOwner], remainingRelations: [], elementSaved: false);
+            $this->fail('Expected the owner\'s empty mandatory field to refuse the removal');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('Cannot remove the relation', $e->getMessage());
+            $this->assertStringContainsString('owner object [ ' . (self::OWNER_ID + 1) . ' ]', $e->getMessage());
+        }
+
+        $this->assertSame($element, $validOwner->getPublisher());
+        $this->assertSame($element, $invalidOwner->getPublisher());
+        $this->assertSame(0, $validOwner->getSaveCount());
+        $this->assertSame(0, $invalidOwner->getSaveCount());
+    }
+
+    /**
+     * An owner that is not checked for mandatory fields on save (unpublished) is not refused for them up front.
+     *
+     * @throws Exception
+     */
+    public function testUnpublishedOwnerWithAnEmptyMandatoryFieldIsWritten(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), [], published: false);
+        $owner->getClass()->addFieldDefinition('title', $this->makeMandatoryTitle());
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
+
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * As on core's save, an empty inheritable field is checked again with the inherited value.
+     *
+     * @throws Exception
+     */
+    public function testInheritedValueOfAnotherMandatoryFieldLetsTheOwnerBeWritten(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $owner->getClass()->addFieldDefinition('title', $this->makeMandatoryTitle())->setAllowInherit(true);
+        $inheritedLookups = [];
+        $resolver = $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+            'useInheritedValues' => static function (bool $inherit, callable $fn) use (&$inheritedLookups): mixed {
+                $inheritedLookups[] = $inherit;
+
+                // the parent provides the title, so the check with inherited values passes
+                return null;
+            },
+        ]);
+
+        $this->callAdapter(
+            $element,
+            $owner,
+            remainingRelations: [['id' => self::OWNER_ID]],
+            dataObjectServiceResolver: $resolver
+        );
+
+        $this->assertSame([true], $inheritedLookups);
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * Without inheritance, a field whose value is set but invalid is refused without looking at a parent.
+     *
+     * @throws Exception
+     */
+    public function testInvalidValueOfAnotherFieldIsRefusedWithoutAnInheritanceLookup(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $title = (new Input())->setName('title');
+        $title->setRegex('^[0-9]+$');
+        $owner->getClass()->addFieldDefinition('title', $title)->setAllowInherit(true);
+        $owner->setTitle('not a number');
+        $resolver = $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+            'useInheritedValues' => static function (): never {
+                throw new Exception('no inheritance lookup expected');
+            },
+        ]);
+
+        try {
+            $this->callAdapter(
+                $element,
+                $owner,
+                remainingRelations: [['id' => self::OWNER_ID]],
+                elementSaved: false,
+                dataObjectServiceResolver: $resolver
+            );
+            $this->fail('Expected the invalid title to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('field [ title ]', $e->getMessage());
+        }
+
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * Fields core does not check on save (a calculated value, an optional reverse relation) and fields the owner
+     * has no getter for are not checked up front either.
+     *
+     * @throws Exception
+     */
+    public function testFieldsCoreSkipsOnSaveDoNotRefuseTheOwner(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $calculated = new CalculatedValue();
+        $calculated->setName('calculated');
+        $calculated->setMandatory(true);
+        $reverse = new ReverseObjectRelation();
+        $reverse->setName('reverseOwners');
+        $link = new Link();
+        $link->setName('link');
+        $owner->getClass()
+            ->addFieldDefinition('calculated', $calculated)
+            ->addFieldDefinition('reverseOwners', $reverse)
+            ->addFieldDefinition('withoutGetter', $this->makeMandatoryTitle()->setName('withoutGetter'))
+            ->addFieldDefinition('link', $link);
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
+
+        $this->assertSame([$element], $owner->getPublisher());
         $this->assertSame(1, $owner->getSaveCount());
     }
 
@@ -882,6 +1047,11 @@ final class ReverseObjectRelationAdapterTest extends Unit
         return (new ManyToManyObjectRelation())->setName(self::OWNER_FIELD)->setMandatory($mandatory);
     }
 
+    private function makeMandatoryTitle(): Input
+    {
+        return (new Input())->setName('title')->setMandatory(true);
+    }
+
     private function makeOwnerClass(Data $ownerField): ClassDefinition
     {
         return (new ClassDefinition())->setId('owner')->addFieldDefinition(self::OWNER_FIELD, $ownerField);
@@ -928,7 +1098,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
         array $remainingRelations,
         ?SecurityServiceInterface $securityService = null,
         bool $elementSaved = true,
-        ?LoggerInterface $logger = null
+        ?LoggerInterface $logger = null,
+        ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null
     ): OwnerWriteSubscriber {
         $owners = is_array($owners) ? $owners : [$owners];
         $ownersById = [];
@@ -941,7 +1112,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $this->makeEmpty(ConcreteObjectResolverInterface::class, [
                 'getById' => static fn (int $id): ?Concrete => $ownersById[$id] ?? null,
             ]),
-            $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+            $dataObjectServiceResolver ?? $this->makeEmpty(DataObjectServiceResolverInterface::class, [
                 'useInheritedValues' => static fn (bool $inherit, callable $fn, array $args = []): mixed
                     => $fn(...$args),
             ]),

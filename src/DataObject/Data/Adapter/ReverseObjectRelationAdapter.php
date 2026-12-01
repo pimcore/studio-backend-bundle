@@ -33,6 +33,8 @@ use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyObjectRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\CalculatedValue;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Link;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ReverseObjectRelation;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
@@ -49,6 +51,7 @@ use function count;
 use function is_array;
 use function method_exists;
 use function sprintf;
+use function ucfirst;
 
 /**
  * @internal
@@ -168,8 +171,17 @@ final readonly class ReverseObjectRelationAdapter implements
             $ownerClassName,
             $user
         );
+        foreach ($removals as [$remoteObject]) {
+            $this->assertOwnerSaveAllowed($remoteObject, $element, $ownerFieldName, 'remove');
+        }
         foreach ($additions as $remoteObject) {
-            $this->assertAdditionAllowed($remoteObject, $element, $getter, $ownerFieldName);
+            $this->assertOwnerSaveAllowed(
+                $remoteObject,
+                $element,
+                $ownerFieldName,
+                'add',
+                $this->getValueWithAddition($remoteObject, $element, $getter, $ownerFieldName)
+            );
         }
 
         // The edited object's own save can still be refused, so the owners are written only once it succeeded.
@@ -415,39 +427,87 @@ final readonly class ReverseObjectRelationAdapter implements
     }
 
     /**
-     * The owners are saved only after the edited object, so the owner field's own validation (allowed classes,
-     * maximum items, multiple assignments) runs on the planned value here, while the edit can still be refused.
+     * The owners are saved only after the edited object, so the validation core runs on an owner's save runs
+     * here, while the edit can still be refused. The owner field itself is checked only for an addition (its
+     * planned value, never empty): a removal only drops entries, and its mandatory check is assertRemovalAllowed's.
      *
      * @throws ValidationException
      */
-    private function assertAdditionAllowed(
+    private function assertOwnerSaveAllowed(
         Concrete $remoteObject,
         Concrete $element,
-        string $getter,
-        string $ownerFieldName
+        string $ownerFieldName,
+        string $action,
+        mixed $plannedValue = null
     ): void {
-        $ownerFieldDefinition = $remoteObject->getClass()->getFieldDefinition($ownerFieldName);
-        if ($ownerFieldDefinition === null) {
+        $omitMandatoryCheck = $remoteObject->getOmitMandatoryCheck();
+        foreach ($remoteObject->getClass()->getFieldDefinitions() as $fieldDefinition) {
+            $fieldName = $fieldDefinition->getName();
+
+            try {
+                if ($fieldName === $ownerFieldName) {
+                    if ($action === 'add') {
+                        $fieldDefinition->checkValidity($plannedValue, true);
+                    }
+
+                    continue;
+                }
+
+                $this->assertFieldValid($remoteObject, $fieldDefinition, $omitMandatoryCheck);
+            } catch (ValidationException $e) {
+                throw new ValidationException(
+                    sprintf(
+                        'Cannot %s the relation to object [ %d ] from the reverse side:'
+                        . ' field [ %s ] of the owner object [ %d ] refuses its save: %s',
+                        $action,
+                        $element->getId(),
+                        $fieldName,
+                        $remoteObject->getId(),
+                        $e->getMessage()
+                    ),
+                    previous: $e
+                );
+            }
+        }
+    }
+
+    /**
+     * Mirrors the check of one field in core's Concrete::update.
+     *
+     * @throws ValidationException
+     */
+    private function assertFieldValid(Concrete $remoteObject, Data $fieldDefinition, bool $omitMandatoryCheck): void
+    {
+        if (
+            $fieldDefinition instanceof CalculatedValue
+            || ($fieldDefinition instanceof ReverseObjectRelation
+                && (!$fieldDefinition->getMandatory() || $omitMandatoryCheck))
+        ) {
             return;
         }
 
+        $getter = 'get' . ucfirst($fieldDefinition->getName());
+        if (!method_exists($remoteObject, $getter)) {
+            return;
+        }
+
+        $params = $fieldDefinition instanceof Link ? ['resetInvalidFields' => true] : [];
+        $value = $remoteObject->$getter();
+
         try {
-            // the planned value holds the element, so it is never empty
-            $ownerFieldDefinition->checkValidity(
-                $this->getValueWithAddition($remoteObject, $element, $getter, $ownerFieldName),
-                true
-            );
+            $fieldDefinition->checkValidity($value, $omitMandatoryCheck, $params);
         } catch (ValidationException $e) {
-            throw new ValidationException(
-                sprintf(
-                    'Cannot add the relation to object [ %d ] from the reverse side:'
-                    . ' field [ %s ] of the owner object [ %d ] refuses it: %s',
-                    $element->getId(),
-                    $ownerFieldName,
-                    $remoteObject->getId(),
-                    $e->getMessage()
-                ),
-                previous: $e
+            if (
+                !$remoteObject->getClass()->getAllowInherit()
+                || !$fieldDefinition->supportsInheritance()
+                || !$fieldDefinition->isEmpty($value)
+            ) {
+                throw $e;
+            }
+
+            $this->dataObjectServiceResolver->useInheritedValues(
+                true,
+                static fn () => $fieldDefinition->checkValidity($remoteObject->$getter(), $omitMandatoryCheck, $params)
             );
         }
     }
@@ -508,8 +568,9 @@ final readonly class ReverseObjectRelationAdapter implements
     }
 
     /**
-     * Runs after the edited object's save was committed: a failing owner is logged and the other owners are
-     * still written, as refusing the request now would report a save that already happened as refused.
+     * Runs after the edited object's save was committed, with the owner's validation already run up front: what
+     * still fails here (a listener refusing the save, the database) is logged and the other owners are still
+     * written, as refusing the request now would report a save that already happened as refused.
      */
     private function saveRemoteObject(
         Concrete $remoteObject,

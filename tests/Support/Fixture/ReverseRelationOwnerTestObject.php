@@ -24,6 +24,8 @@ class ReverseRelationOwnerTestObject extends Concrete
 {
     private mixed $publisher = null;
 
+    private ?string $title = null;
+
     private int $saveCount = 0;
 
     private ?Concrete $nextParentForInheritance = null;
@@ -36,6 +38,18 @@ class ReverseRelationOwnerTestObject extends Concrete
     public function setPublisher(mixed $publisher): static
     {
         $this->publisher = $publisher;
+
+        return $this;
+    }
+
+    public function getTitle(): ?string
+    {
+        return $this->title;
+    }
+
+    public function setTitle(?string $title): static
+    {
+        $this->title = $title;
 
         return $this;
     }
