@@ -15,7 +15,9 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Metadata\Patcher\Adapter
 
 use Codeception\Test\Unit;
 use Exception;
+use PHPUnit\Framework\AssertionFailedError;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\ColumnConfigurationServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\Adapter\DateAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Patcher\Adapter\CustomMetadataAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Repository\MetadataRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Service\DataAdapterServiceInterface;
@@ -23,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Metadata\Service\DataResolverServiceServi
 use Pimcore\Model\Asset;
 use Pimcore\Model\Metadata\Predefined;
 use Pimcore\Model\UserInterface;
+use Throwable;
 
 /**
  * Adding a metadata entry the asset does not have yet.
@@ -89,7 +92,45 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
     /**
      * @throws Exception
      */
-    private function addEntry(string $type, array $data): void
+    public function testADateOfZeroIsStoredAsTheTimestampZero(): void
+    {
+        $this->addEntry('date', ['data' => 0], $this->dateAdapterService());
+
+        $this->assertSame(0.0, $this->writtenData());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testADateGivenAsTheStringZeroIsRejectedWithoutWriting(): void
+    {
+        try {
+            $this->addEntry('date', ['data' => '0'], $this->dateAdapterService());
+        } catch (AssertionFailedError $failure) {
+            throw $failure;
+        } catch (Throwable) {
+            $this->assertNull($this->written, 'Expected the metadata not to be written');
+
+            return;
+        }
+
+        $this->fail('Expected the date "0" to be rejected, the metadata was written as ' . var_export($this->written, true));
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function dateAdapterService(): DataAdapterServiceInterface
+    {
+        return $this->makeEmpty(DataAdapterServiceInterface::class, [
+            'getDenormalizerAdapter' => new DateAdapter(),
+        ]);
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function addEntry(string $type, array $data, ?DataAdapterServiceInterface $dataAdapterService = null): void
     {
         $this->written = null;
         $asset = null;
@@ -104,7 +145,9 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
 
         $adapter = new CustomMetadataAdapter(
             $this->makeEmpty(ColumnConfigurationServiceInterface::class),
-            new DataResolverServiceService($this->makeEmpty(DataAdapterServiceInterface::class)),
+            new DataResolverServiceService(
+                $dataAdapterService ?? $this->makeEmpty(DataAdapterServiceInterface::class)
+            ),
             $this->makeEmpty(MetadataRepositoryInterface::class, [
                 'getPredefinedMetadataByName' => (new Predefined())->setType($type),
             ])
