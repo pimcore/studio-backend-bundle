@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Patcher\Adapter\PatchAdapterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\AdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -608,6 +609,35 @@ final class PatchServiceTest extends Unit
         $this->expectExceptionMessage('field is mandatory');
 
         $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [], $this->user);
+    }
+
+    /**
+     * A refused value is a client error (422), not a failed save (500).
+     */
+    public function testPatchKeepsTheInvalidArgumentOfAnAdapterAndSavesNothing(): void
+    {
+        $saved = false;
+        $refusal = new InvalidArgumentException('Value cannot be stored');
+        $adapter = $this->makeEmpty(PatchAdapterInterface::class, [
+            'patch' => static function () use ($refusal): void {
+                throw $refusal;
+            },
+        ]);
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            adapterLoader: $this->makeEmpty(AdapterLoaderInterface::class, ['loadAdapters' => [$adapter]])
+        );
+
+        try {
+            $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [], $this->user);
+            $this->fail('The refusal has to reach the caller');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame($refusal, $exception);
+        }
+
+        $this->assertFalse($saved);
     }
 
     public function testPatchRestoresOuterContextWhenSaveThrows(): void

@@ -221,7 +221,7 @@ final readonly class PatchService implements PatchServiceInterface
             throw new ElementExistsException(
                 message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())
             );
-        } catch (ForbiddenException $exception) {
+        } catch (ForbiddenException|InvalidArgumentException $exception) {
             throw $exception;
         } catch (ValidationException $exception) {
             throw new FieldValidationFailedException($exception->getMessage(), previous: $exception);
