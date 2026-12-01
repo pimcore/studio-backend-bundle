@@ -28,6 +28,7 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Property;
 use Pimcore\Model\Property\Predefined;
 use Pimcore\Model\Property\Predefined\Listing as PropertiesListing;
+use function in_array;
 use function is_float;
 use function is_int;
 use function is_string;
@@ -169,7 +170,8 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
      */
     private function setDateData(Property $property, mixed $data): void
     {
-        if ($data === null || $data === '') {
+        // Studio sends the timestamp 0 for a cleared date field
+        if (in_array($data, [null, '', 0, '0', 0.0], true)) {
             $property->setData(null);
 
             return;

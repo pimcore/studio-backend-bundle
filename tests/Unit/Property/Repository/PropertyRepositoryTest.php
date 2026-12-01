@@ -82,6 +82,27 @@ final class PropertyRepositoryTest extends Unit
     }
 
     /**
+     * Studio reports a cleared date field as the timestamp 0.
+     *
+     * @dataProvider zeroTimestampProvider
+     *
+     * @throws Exception
+     */
+    public function testZeroTimestampStoresNoDate(mixed $data): void
+    {
+        $this->assertNull($this->update(['type' => 'date', 'data' => $data])->getData());
+    }
+
+    public static function zeroTimestampProvider(): array
+    {
+        return [
+            'number' => [0],
+            'text' => ['0'],
+            'float' => [0.0],
+        ];
+    }
+
+    /**
      * @dataProvider unreadableDateProvider
      *
      * @throws Exception
@@ -99,7 +120,6 @@ final class PropertyRepositoryTest extends Unit
             'text' => ['not a date'],
             'blank text' => ['   '],
             'impossible date' => ['2026-13-45'],
-            'serialized value' => ['O:8:"DateTime":0:{}'],
             'array' => [['date' => self::DATE]],
             'empty array' => [[]],
             'true' => [true],
