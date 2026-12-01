@@ -176,6 +176,9 @@ final readonly class ReverseObjectRelationAdapter implements
             $ownerClassName,
             $user
         );
+        foreach ($additions as $remoteObject) {
+            $this->assertAdditionAllowed($remoteObject, $element, $getter, $ownerFieldName);
+        }
 
         // The edited object's own save can still be refused, so the owners are written only once it succeeded.
         $this->ownerWriteQueue->defer(
@@ -385,6 +388,60 @@ final readonly class ReverseObjectRelationAdapter implements
         return false;
     }
 
+    /**
+     * The owners are saved only after the edited object, so the owner field's own validation (allowed classes,
+     * maximum items, multiple assignments) runs on the planned value here, while the edit can still be refused.
+     *
+     * @throws ValidationException
+     */
+    private function assertAdditionAllowed(
+        Concrete $remoteObject,
+        Concrete $element,
+        string $getter,
+        string $ownerFieldName
+    ): void {
+        $ownerFieldDefinition = $remoteObject->getClass()->getFieldDefinition($ownerFieldName);
+        if ($ownerFieldDefinition === null) {
+            return;
+        }
+
+        try {
+            // the planned value holds the element, so it is never empty
+            $ownerFieldDefinition->checkValidity(
+                $this->getValueWithAddition($remoteObject, $element, $getter, $ownerFieldName),
+                true
+            );
+        } catch (ValidationException $e) {
+            throw new ValidationException(
+                sprintf(
+                    'Cannot add the relation to object [ %d ] from the reverse side:'
+                    . ' field [ %s ] of the owner object [ %d ] refuses it: %s',
+                    $element->getId(),
+                    $ownerFieldName,
+                    $remoteObject->getId(),
+                    $e->getMessage()
+                ),
+                previous: $e
+            );
+        }
+    }
+
+    private function getValueWithAddition(
+        Concrete $remoteObject,
+        Concrete $element,
+        string $getter,
+        string $ownerFieldName
+    ): mixed {
+        $currentData = method_exists($remoteObject, $getter) ? $remoteObject->$getter() : null;
+        $newEntry = $this->createOwnerEntry($remoteObject, $element, $ownerFieldName);
+        if (!is_array($currentData)) {
+            return $newEntry;
+        }
+        $currentData[] = $newEntry;
+
+        return $currentData;
+    }
+
     private function handleAddCurrentData(
         Concrete $remoteObject,
         Concrete $element,
@@ -393,14 +450,7 @@ final readonly class ReverseObjectRelationAdapter implements
         string $ownerFieldName,
         UserInterface $user
     ): void {
-        $currentData = method_exists($remoteObject, $getter) ? $remoteObject->$getter() : null;
-        $newEntry = $this->createOwnerEntry($remoteObject, $element, $ownerFieldName);
-        if (is_array($currentData)) {
-            $currentData[] = $newEntry;
-        } else {
-            $currentData = $newEntry;
-        }
-        $remoteObject->$setter($currentData);
+        $remoteObject->$setter($this->getValueWithAddition($remoteObject, $element, $getter, $ownerFieldName));
 
         $this->saveRemoteObject($remoteObject, $element, 'added', $ownerFieldName, $user);
     }
@@ -432,7 +482,8 @@ final readonly class ReverseObjectRelationAdapter implements
     }
 
     /**
-     * @throws ValidationException
+     * Runs after the edited object's save was committed: a failing owner is logged and the other owners are
+     * still written, as refusing the request now would report a save that already happened as refused.
      */
     private function saveRemoteObject(
         Concrete $remoteObject,
@@ -459,10 +510,15 @@ final readonly class ReverseObjectRelationAdapter implements
                     $fieldName
                 )
             );
-        } catch (ValidationException $e) {
-            throw $e;
         } catch (Exception $e) {
-            $this->pimcoreLogger->error('Failed to save remote object', ['exception' => $e]);
+            $this->pimcoreLogger->error(
+                sprintf(
+                    'Failed to save object id [ %d ] by remote modification through [ %d ]',
+                    $remoteObject->getId(),
+                    $element->getId()
+                ),
+                ['exception' => $e]
+            );
         }
     }
 }

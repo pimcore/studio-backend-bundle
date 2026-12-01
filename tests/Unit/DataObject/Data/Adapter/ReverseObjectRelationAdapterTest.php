@@ -211,26 +211,105 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * The owners are written after the edited object's save was committed: an owner whose save still fails is
+     * logged and the request is not reported as refused, and the other owners of the edit are still written.
+     *
      * @throws Exception
      */
-    public function testOwnerValidationFailureOnSaveIsNotSwallowed(): void
+    public function testOwnerSaveFailingAfterTheEditedObjectIsSavedIsLoggedAndTheOtherOwnersAreWritten(): void
     {
         $element = $this->makeElement();
-        $owner = new class() extends ReverseRelationOwnerTestObject {
+        $failingOwner = new class() extends ReverseRelationOwnerTestObject {
             public function save(array $parameters = []): static
             {
                 throw new ValidationException('Validation failed: some other rule');
             }
         };
-        $owner->setId(self::OWNER_ID);
-        $owner->setClassName(self::OWNER_CLASS);
-        $owner->setClass($this->makeOwnerClass($this->makeManyToOne(mandatory: false)));
-        $owner->setPublisher($element);
+        $failingOwner->setId(self::OWNER_ID);
+        $failingOwner->setPublished(true);
+        $failingOwner->setClassName(self::OWNER_CLASS);
+        $failingOwner->setClass($this->makeOwnerClass($this->makeManyToOne(mandatory: false)));
+        $failingOwner->setPublisher($element);
+        $addedOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), null, id: self::OWNER_ID + 1);
+        $logged = [];
+        $logger = $this->makeEmpty(LoggerInterface::class, [
+            'error' => static function (string $message, array $context = []) use (&$logged): void {
+                $logged[] = [$message, $context['exception'] ?? null];
+            },
+        ]);
 
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('some other rule');
+        $this->callAdapter(
+            $element,
+            [$failingOwner, $addedOwner],
+            remainingRelations: [['id' => self::OWNER_ID + 1]],
+            logger: $logger
+        );
 
-        $this->callAdapter($element, $owner, remainingRelations: []);
+        $this->assertCount(1, $logged);
+        $this->assertStringContainsString('[ ' . self::OWNER_ID . ' ]', $logged[0][0]);
+        $this->assertInstanceOf(ValidationException::class, $logged[0][1]);
+        $this->assertSame($element, $addedOwner->getPublisher());
+        $this->assertSame(1, $addedOwner->getSaveCount());
+    }
+
+    /**
+     * The owner field's own validation runs on the planned value before the edited object is saved, so an
+     * owner that would refuse the entry refuses the edit while nothing is written yet.
+     *
+     * @throws Exception
+     */
+    public function testAdditionTheOwnerFieldRefusesIsRefusedBeforeTheEditedObjectIsSaved(): void
+    {
+        $element = $this->makeElement(ownerIds: [self::OWNER_ID]);
+        $removedOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), $element);
+        $held = $this->makeEmpty(Concrete::class, ['getId' => 99]);
+        $fullOwner = $this->makeOwner(
+            $this->makeManyToMany(mandatory: false)->setMaxItems(1),
+            [$held],
+            id: self::OWNER_ID + 1
+        );
+
+        try {
+            $this->callAdapter(
+                $element,
+                [$removedOwner, $fullOwner],
+                remainingRelations: [['id' => self::OWNER_ID + 1]],
+                elementSaved: false
+            );
+            $this->fail('Expected the owner field to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('owner object [ ' . (self::OWNER_ID + 1) . ' ]', $e->getMessage());
+            $this->assertStringContainsString('exceeded (max. 1)', $e->getMessage());
+        }
+
+        $this->assertSame([$held], $fullOwner->getPublisher());
+        $this->assertSame($element, $removedOwner->getPublisher());
+        $this->assertSame(0, $fullOwner->getSaveCount());
+        $this->assertSame(0, $removedOwner->getSaveCount());
+    }
+
+    /**
+     * An owner field that does not accept the edited object's class refuses the addition up front too.
+     *
+     * @throws Exception
+     */
+    public function testAdditionOfAClassTheOwnerFieldDoesNotAllowIsRefused(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner(
+            $this->makeManyToMany(mandatory: false)->setClasses([['classes' => 'SomeOtherClass']]),
+            []
+        );
+
+        try {
+            $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]], elementSaved: false);
+            $this->fail('Expected the owner field to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('Invalid object relation', $e->getMessage());
+        }
+
+        $this->assertSame([], $owner->getPublisher());
+        $this->assertSame(0, $owner->getSaveCount());
     }
 
     /**
@@ -435,6 +514,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
         $otherObject = $this->makeEmpty(Concrete::class, ['getId' => 99]);
         $other = new ObjectMetadata(self::OWNER_FIELD, ['note'], $otherObject);
         $owner = $this->makeOwner($this->makeAdvancedObjectRelation(), [$other]);
+        RuntimeCache::set('object_99', $otherObject);
 
         $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
 
@@ -777,7 +857,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
 
     private function makeManyToOne(bool $mandatory): ManyToOneRelation
     {
-        return (new ManyToOneRelation())->setName(self::OWNER_FIELD)->setMandatory($mandatory);
+        return (new ManyToOneRelation())->setName(self::OWNER_FIELD)->setMandatory($mandatory)->setObjectsAllowed(true);
     }
 
     private function makeManyToMany(bool $mandatory): ManyToManyObjectRelation
@@ -830,7 +910,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
         Concrete|array $owners,
         array $remainingRelations,
         ?SecurityServiceInterface $securityService = null,
-        bool $elementSaved = true
+        bool $elementSaved = true,
+        ?LoggerInterface $logger = null
     ): OwnerWriteSubscriber {
         $owners = is_array($owners) ? $owners : [$owners];
         $ownersById = [];
@@ -847,7 +928,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
                 'useInheritedValues' => static fn (bool $inherit, callable $fn, array $args = []): mixed
                     => $fn(...$args),
             ]),
-            $this->makeEmpty(LoggerInterface::class),
+            $logger ?? $this->makeEmpty(LoggerInterface::class),
             $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => $remainingRelations]),
             $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $this->makeEmpty(UserInterface::class, ['getId' => 1]),
@@ -855,6 +936,9 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $ownerWriteQueue = new OwnerWriteQueue()
         );
         $subscriber = new OwnerWriteSubscriber($ownerWriteQueue);
+
+        // the owner field's validation resolves metadata entries through the runtime cache
+        RuntimeCache::set(self::ELEMENT_CACHE_KEY, $element);
 
         $fieldDefinition = (new ReverseObjectRelation())
             ->setName('reverse')
