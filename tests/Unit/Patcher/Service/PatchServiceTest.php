@@ -322,6 +322,16 @@ final class PatchServiceTest extends Unit
             'object lock without save' => [['id' => 2, 'locked' => 'propagate'], 'save', ...$object],
             'id only without save' => [['id' => 2], 'save', ...$documentFolder],
             'object id only without save' => [['id' => 2], 'save', ...$object],
+            'object published null without save' => [['id' => 2, 'published' => null], 'save', ...$object],
+            'document published null without save' => [['id' => 2, 'published' => null], 'save', ...$documentFolder],
+            'object published zero without save' => [['id' => 2, 'published' => 0], 'save', ...$object],
+            'object published string without save' => [['id' => 2, 'published' => 'false'], 'save', ...$object],
+            'document published zero without save' => [['id' => 2, 'published' => 0], 'save', ...$documentFolder],
+            'document published string without save' => [
+                ['id' => 2, 'published' => 'false'],
+                'save',
+                ...$documentFolder,
+            ],
             'object coauthor only without save' => [
                 ['id' => 2, 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
                 'save',
@@ -417,6 +427,8 @@ final class PatchServiceTest extends Unit
     {
         return [
             'published flag' => [['id' => 2, 'published' => true]],
+            'unpublish flag' => [['id' => 2, 'published' => false]],
+            'publish task with null flag' => [['id' => 2, 'task' => 'publish', 'published' => null]],
             'publish task' => [['id' => 2, 'task' => 'publish']],
             'unpublish task' => [['id' => 2, 'task' => 'unpublish']],
             'publish task with coauthor' => [
