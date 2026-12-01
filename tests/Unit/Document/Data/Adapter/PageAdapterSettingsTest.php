@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * This source file is available under the terms of the
+ * Pimcore Open Core License (POCL)
+ * Full copyright and license information is available in
+ * LICENSE.md which is distributed with this source code.
+ *
+ *  @copyright  Copyright (c) Pimcore GmbH (https://www.pimcore.com)
+ *  @license    Pimcore Open Core License (POCL)
+ */
+
+namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Document\Data\Adapter;
+
+use Codeception\Test\Unit;
+use Pimcore\Bundle\StudioBackendBundle\Document\Data\Adapter\PageAdapter;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Document\StaticPageGenerator;
+use Pimcore\Model\Document\Page;
+use Pimcore\Model\UserInterface;
+
+final class PageAdapterSettingsTest extends Unit
+{
+    private function createAdapter(?string $deniedPermission = null): PageAdapter
+    {
+        $security = $this->createMock(SecurityServiceInterface::class);
+        $security->method('hasElementPermission')->willReturnCallback(
+            static function ($element, $user, string $permission) use ($deniedPermission): void {
+                if ($permission === $deniedPermission) {
+                    throw new ForbiddenException('denied');
+                }
+            }
+        );
+
+        return new PageAdapter($security, $this->createMock(StaticPageGenerator::class));
+    }
+
+    public function testAllowListedSettingsAreApplied(): void
+    {
+        $page = new Page();
+        $this->createAdapter()->setData($page, [
+            'settingsData' => ['title' => 'New title', 'description' => 'Desc', 'prettyUrl' => '/a&b'],
+        ], $this->createMock(UserInterface::class));
+
+        $this->assertSame('New title', $page->getTitle());
+        $this->assertSame('Desc', $page->getDescription());
+        $this->assertSame('/a&amp;b', $page->getPrettyUrl());
+    }
+
+    public function testIdentityAndStateKeysAreNotApplied(): void
+    {
+        $page = new Page();
+        $page->setId(5);
+        $page->setParentId(1);
+        $page->setKey('original');
+        $page->setUserOwner(7);
+        $page->setPublished(true);
+
+        $this->createAdapter()->setData($page, [
+            'settingsData' => [
+                'title' => 'ok',
+                'id' => 999,
+                'parentId' => 42,
+                'key' => 'hijacked',
+                'userOwner' => 1,
+            ],
+        ], $this->createMock(UserInterface::class));
+
+        $this->assertSame('ok', $page->getTitle());
+        $this->assertSame(5, $page->getId());
+        $this->assertSame(1, $page->getParentId());
+        $this->assertSame('original', $page->getKey());
+        $this->assertSame(7, $page->getUserOwner());
+    }
+
+    public function testUnpublishWithoutPermissionKeepsPagePublished(): void
+    {
+        $page = new Page();
+        $page->setPublished(true);
+
+        try {
+            $this->createAdapter('unpublish')->setData($page, [
+                'settingsData' => ['published' => false],
+            ], $this->createMock(UserInterface::class));
+        } catch (ForbiddenException) {
+            // rejecting is acceptable
+        }
+
+        $this->assertTrue($page->isPublished());
+    }
+
+    public function testPublishWithoutPermissionKeepsPageUnpublished(): void
+    {
+        $page = new Page();
+        $page->setPublished(false);
+
+        try {
+            $this->createAdapter('publish')->setData($page, [
+                'settingsData' => ['published' => true],
+            ], $this->createMock(UserInterface::class));
+        } catch (ForbiddenException) {
+            // rejecting is acceptable
+        }
+
+        $this->assertFalse($page->isPublished());
+    }
+}
