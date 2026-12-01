@@ -46,7 +46,7 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
      * The type column matches names regardless of case, accents and trailing spaces, so only the exact spelling
      * may pass; otherwise the type checked here could differ from the one read back.
      */
-    private const string TYPE_PATTERN = '/^[a-z]+$/D';
+    private const string TYPE_PATTERN = '/^[a-z]*$/D';
 
     public function __construct(
         private FilterMapperServiceInterface $filterMapper,

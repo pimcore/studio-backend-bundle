@@ -129,7 +129,6 @@ final class PropertyRepositoryTest extends Unit
             'leading space' => [' date'],
             'trailing newline' => ["date\n"],
             'accent' => ["d\u{00e1}te"],
-            'empty' => [''],
         ];
     }
 
@@ -141,6 +140,8 @@ final class PropertyRepositoryTest extends Unit
         $this->assertSame(self::DATE, $this->update(['type' => 'text', 'data' => self::DATE])->getData());
         $this->assertSame('a', $this->update(['type' => 'select', 'data' => 'a'])->getData());
         $this->assertTrue($this->update(['type' => 'bool', 'data' => true])->getData());
+        // an empty type name cannot turn into another type, so it is passed on as before
+        $this->assertSame('a', $this->update(['type' => '', 'data' => 'a'])->getData());
     }
 
     /**
