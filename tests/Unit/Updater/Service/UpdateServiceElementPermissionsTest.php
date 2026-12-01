@@ -105,19 +105,36 @@ final class UpdateServiceElementPermissionsTest extends Unit
         $this->adapterLoader->expects($this->never())->method('loadAdapters');
         $this->saveService->expects($this->never())->method('save');
 
-        $this->expectException(ForbiddenException::class);
-        $this->service->update('data-object', 3, ['parentId' => 2]);
+        try {
+            $this->service->update('data-object', 3, ['parentId' => 2]);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            // Only the element itself was loaded, not the destination.
+            $this->assertSame([3], $this->lookups);
+        }
     }
 
     public function testFolderMoveWithRenameInsteadOfSettingsIsSaved(): void
     {
         $folder = $this->folder(3, 1);
         $this->resolve([3 => $folder, 2 => $this->folder(2, 1)]);
-        $this->denyOn($folder, 'settings');
+        $checked = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(
+                static function (ElementInterface $element, $user, string $permission) use ($folder, &$checked): void {
+                    $checked[] = $permission;
+                    if ($element === $folder && $permission === 'settings') {
+                        throw new ForbiddenException('denied');
+                    }
+                }
+            );
         $this->adapterLoader->method('loadAdapters')->willReturn([]);
         $this->saveService->expects($this->once())->method('save');
 
         $this->service->update('data-object', 3, ['parentId' => 2]);
+
+        $this->assertContains('rename', $checked);
+        $this->assertContains('create', $checked);
     }
 
     public function testFolderKeyChangeRequiresRename(): void
