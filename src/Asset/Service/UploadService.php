@@ -278,12 +278,8 @@ final readonly class UploadService implements UploadServiceInterface
                 continue;
             }
 
-            $segment = $this->serviceResolver->getValidKey($segment, ElementTypes::TYPE_ASSET);
-            if ($segment === '') {
-                continue;
-            }
-
-            $currentPath .= '/' . $segment;
+            $validSegment = $this->serviceResolver->getValidKey($segment, ElementTypes::TYPE_ASSET);
+            $currentPath .= '/' . ($validSegment !== '' ? $validSegment : $segment);
             $element = $this->assetResolver->getByPath($currentPath);
             if ($element === null) {
                 break;
