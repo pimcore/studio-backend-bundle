@@ -18,6 +18,7 @@ use Pimcore\Bundle\GenericExecutionEngineBundle\Model\Job;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Model\JobStep;
 use Pimcore\Bundle\StudioBackendBundle\Asset\ExecutionEngine\AutomationAction\Messenger\Messages\ExportDataCollectionMessage as AssetCollectionMessage;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\ExecutionEngine\AutomationAction\Messenger\Messages\ExportDataCollectionMessage as DataObjectCollectionMessage;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
@@ -38,6 +39,7 @@ use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\UserInterface;
 use function basename;
 use function is_string;
+use function sprintf;
 use function trim;
 
 /**
@@ -74,6 +76,9 @@ final readonly class ExportService implements ExportServiceInterface
             StepConfig::CONFIG_COLUMNS->value => $exportParameter->getColumns(),
         ];
 
+        $user ??= $this->securityService->getCurrentUser();
+        $this->checkModulePermission($elementType, $user);
+
         $creationSettings = array_merge(
             $collectionSettings,
             [
@@ -90,10 +95,6 @@ final readonly class ExportService implements ExportServiceInterface
             ),
             ...[$this->getExportFileStep($creationSettings, $exportFormat)],
         ];
-
-        if ($user === null) {
-            $user = $this->securityService->getCurrentUser();
-        }
 
         return $this->generateExportFileJob(
             $jobSteps,
@@ -117,6 +118,9 @@ final readonly class ExportService implements ExportServiceInterface
             throw new InvalidArgumentException('Class ID must be provided for object folder patching');
         }
 
+        $user = $this->securityService->getCurrentUser();
+        $this->checkModulePermission($elementType, $user);
+
         return $this->generateExportFileJob(
             [
                 new JobStep(
@@ -134,7 +138,7 @@ final readonly class ExportService implements ExportServiceInterface
                 ),
             ],
             $exportFormat,
-            $this->securityService->getCurrentUser()->getId(),
+            $user->getId(),
             [new ElementDescriptor($elementType, $folderId)],
             true,
             $this->getDownloadFileName($exportParameter->getConfig())
@@ -243,6 +247,19 @@ final readonly class ExportService implements ExportServiceInterface
         }
 
         return $name;
+    }
+
+    /**
+     * @throws ForbiddenException|InvalidElementTypeException
+     */
+    private function checkModulePermission(string $elementType, UserInterface $user): void
+    {
+        $permission = ElementTypes::TYPE_TO_USER_PERMISSION[$elementType]
+            ?? throw new InvalidElementTypeException($elementType);
+
+        if (!$user->isAllowed($permission)) {
+            throw new ForbiddenException(sprintf('User does not have permission: %s', $permission));
+        }
     }
 
     private function getMessageClass(string $elementType): string

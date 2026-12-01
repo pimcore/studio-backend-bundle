@@ -97,6 +97,7 @@ final readonly class VersionRepository implements VersionRepositoryInterface
         UserInterface $user
     ): ElementInterface {
         $element = $version->getData();
+        $this->securityService->hasElementModulePermission($element, $user);
         $this->securityService->hasElementPermission(
             $element,
             $user,

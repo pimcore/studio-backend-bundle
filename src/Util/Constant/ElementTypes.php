@@ -46,6 +46,16 @@ final readonly class ElementTypes
         self::TYPE_DOCUMENT,
     ];
 
+    /**
+     * Module permission (objects / assets / documents) a user needs for each element type.
+     */
+    public const array TYPE_TO_USER_PERMISSION = [
+        self::TYPE_ASSET => UserPermissions::ASSETS->value,
+        self::TYPE_DOCUMENT => UserPermissions::DOCUMENTS->value,
+        self::TYPE_DATA_OBJECT => UserPermissions::DATA_OBJECTS->value,
+        self::TYPE_OBJECT => UserPermissions::DATA_OBJECTS->value,
+    ];
+
     public const array ALLOWED_STUDIO_TYPES = [
         self::TYPE_DATA_OBJECT,
         self::TYPE_ASSET,
