@@ -104,6 +104,7 @@ final class CloneServiceTest extends Unit
         $service = $this->getCloneService('/a', '/b', $lookedUpPath);
 
         $thrown = null;
+
         try {
             $service->cloneDocument(
                 $this->makeEmpty(Document::class),

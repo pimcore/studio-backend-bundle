@@ -27,6 +27,7 @@ use Pimcore\Model\Asset;
 use Pimcore\Model\Asset\Folder;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
+use Throwable;
 
 /**
  * @internal
@@ -79,9 +80,10 @@ final class CloneServiceTest extends Unit
         $service = $this->getCloneService('/a', '/b', $lookedUpPath);
 
         $thrown = null;
+
         try {
             $service->cloneElement($this->makeEmpty(Asset::class), $parent, $user);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             $thrown = $e;
         }
 
