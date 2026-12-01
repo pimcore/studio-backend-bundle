@@ -146,6 +146,51 @@ final class UploadServiceTest extends Unit
     /**
      * @throws Exception
      */
+    public function testUploadParentFolderChecksFolderBehindSegmentNormalizedToEmptyKey(): void
+    {
+        $user = new User();
+        $root = $this->makeEmpty(Folder::class, [
+            'getId' => 2,
+            'getRealFullPath' => '/public',
+            'isAllowed' => true,
+        ]);
+        $approved = $this->makeEmpty(Folder::class, ['getId' => 6, 'isAllowed' => true]);
+        $locked = $this->makeEmpty(Folder::class, [
+            'getId' => 7,
+            'isAllowed' => static fn (string $type, $u = null): bool => $u === null,
+        ]);
+        $created = false;
+        $assetResolver = $this->makeEmpty(AssetResolverInterface::class, [
+            'getByPath' => static fn (string $path) => match ($path) {
+                '/public/approved' => $approved,
+                '/public/approved/locked' => $locked,
+                default => null,
+            },
+        ]);
+        $assetServiceResolver = $this->makeEmpty(AssetServiceResolverInterface::class, [
+            'createFolderByPath' => function () use (&$created) {
+                $created = true;
+
+                return $this->makeEmpty(Folder::class, ['getId' => 99]);
+            },
+        ]);
+        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
+            'getValidKey' => static fn (string $key): string => $key === '..' ? '' : $key,
+        ]);
+
+        $service = $this->getService($root, $assetResolver, $assetServiceResolver, $serviceResolver);
+
+        try {
+            $service->uploadParentFolder('approved/../locked/new/file.jpg', 2, $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($created);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
     public function testUploadParentFolderCreatesFoldersWhenDeepestExistingFolderAllowsCreate(): void
     {
         $user = new User();
