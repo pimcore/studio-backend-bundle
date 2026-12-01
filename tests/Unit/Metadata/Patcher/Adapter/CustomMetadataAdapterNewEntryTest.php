@@ -15,7 +15,6 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Metadata\Patcher\Adapter
 
 use Codeception\Test\Unit;
 use Exception;
-use PHPUnit\Framework\AssertionFailedError;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\ColumnConfigurationServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\Adapter\DateAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Patcher\Adapter\CustomMetadataAdapter;
@@ -25,7 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Metadata\Service\DataResolverServiceServi
 use Pimcore\Model\Asset;
 use Pimcore\Model\Metadata\Predefined;
 use Pimcore\Model\UserInterface;
-use Throwable;
+use TypeError;
 
 /**
  * Adding a metadata entry the asset does not have yet.
@@ -116,9 +115,7 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
     {
         try {
             $this->addEntry('date', ['data' => $value], $this->dateAdapterService());
-        } catch (AssertionFailedError $failure) {
-            throw $failure;
-        } catch (Throwable) {
+        } catch (TypeError) {
             $this->assertNull($this->written, 'Expected the metadata not to be written');
 
             return;
@@ -142,6 +139,7 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
 
     /**
      * @throws Exception
+     * @throws TypeError when the data adapter rejects the value's type
      */
     private function addEntry(string $type, array $data, ?DataAdapterServiceInterface $dataAdapterService = null): void
     {
