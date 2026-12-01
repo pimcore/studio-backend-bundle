@@ -17,7 +17,9 @@ use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\KeyGroupRelationHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyGroupRelation;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyFilterResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\LabelResolverMockTrait;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\MultiValueServiceResolver;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation as CoreKeyGroupRelation;
@@ -89,7 +91,8 @@ final class KeyTitlePublicationTest extends Unit
         $hydrator = new KeyGroupRelationHydrator(
             $this->createMock(KeyFilterResolverInterface::class),
             $this->createLabelResolver($labels),
-            $this->createLabelLanguageResolver($userLanguage, 'en')
+            $this->createLabelLanguageResolver($userLanguage, 'en'),
+            new KeyQualifierResolver(new MultiValueServiceResolver())
         );
 
         return $hydrator->hydrate($this->relation(), $this->groupConfig(), null, $keyConfig);

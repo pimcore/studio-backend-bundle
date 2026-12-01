@@ -74,6 +74,16 @@ final class ClassificationStoreResolverTest extends Unit
 
     private const string KEY_IDENTIFIER = 'weight';
 
+    private const int SECOND_KEY_ID = 401;
+
+    private const string GROUP_ID_ATTRIBUTE = 'groupId';
+
+    private const string KEY_ID_ATTRIBUTE = 'keyId';
+
+    private const string EXPORT_KEY_ATTRIBUTE = 'exportKey';
+
+    private const string VARIANT_ATTRIBUTE = 'variant';
+
     /**
      * @var string[]
      */
@@ -543,6 +553,115 @@ final class ClassificationStoreResolverTest extends Unit
         ];
     }
 
+    /**
+     * Every column of one classification store field exports under the field's own key, so the
+     * reference each one addresses is what an export consumer has to tell them apart by.
+     *
+     * @throws Exception
+     */
+    public function testTwoColumnsOfOneFieldExportUnderOneKeyAndCarryTheirOwnReference(): void
+    {
+        $this->primeKeyConfig(['fieldtype' => 'input']);
+        $this->primeKeyConfig(['fieldtype' => 'input'], keyId: self::SECOND_KEY_ID);
+
+        $second = $this->createRelation();
+        $second->setKeyId(self::SECOND_KEY_ID);
+        $second->setName('height');
+
+        $resolver = $this->createResolver(
+            null,
+            $this->createKeyFieldDefinitionResolver(),
+            relations: [$this->createRelation(), $second]
+        );
+        $element = $this->createElementHolding('80');
+        $user = $this->makeEmpty(UserInterface::class);
+
+        $first = $resolver->resolveForExport($this->createKeyColumn(), $element, $user);
+        $other = $resolver->resolveForExport(
+            $this->createColumn(['groupId' => self::GROUP_ID, 'keyId' => self::SECOND_KEY_ID]),
+            $element,
+            $user
+        );
+
+        $this->assertSame(self::COLUMN_KEY, $first->getKey());
+        $this->assertSame(self::COLUMN_KEY, $other->getKey());
+        $this->assertSame(
+            [
+                self::GROUP_ID_ATTRIBUTE => self::GROUP_ID,
+                self::KEY_ID_ATTRIBUTE => self::KEY_ID,
+                self::EXPORT_KEY_ATTRIBUTE => self::COLUMN_KEY . '.' . self::KEY_IDENTIFIER,
+            ],
+            $first->getAdditionalAttributes()
+        );
+        $this->assertSame(
+            [
+                self::GROUP_ID_ATTRIBUTE => self::GROUP_ID,
+                self::KEY_ID_ATTRIBUTE => self::SECOND_KEY_ID,
+                self::EXPORT_KEY_ATTRIBUTE => self::COLUMN_KEY . '.height',
+            ],
+            $other->getAdditionalAttributes()
+        );
+    }
+
+    /**
+     * A variant column addresses one slot of its key, so the variant belongs to the reference the
+     * export carries, the way the grid key already spells it.
+     *
+     * @throws Exception
+     */
+    public function testAnExportedVariantColumnCarriesItsVariant(): void
+    {
+        $this->primeKeyConfig(
+            ['variants' => ['Metric', 'Imperial']],
+            MultiValueServiceResolver::MULTI_VALUE_TYPE
+        );
+
+        $injected = null;
+        $reached = false;
+        $resolver = $this->createResolver(
+            [['v' => '50', 'var' => 'Metric']],
+            $this->createKeyFieldDefinitionResolver(),
+            $this->createExportRead($injected, $reached)
+        );
+
+        $export = $resolver->resolveForExport(
+            $this->createColumn([
+                'groupId' => self::GROUP_ID,
+                'keyId' => self::KEY_ID,
+                'variant' => 'Metric',
+            ]),
+            $this->createElementHolding(null, ['Metric' => [0 => '50']]),
+            $this->makeEmpty(UserInterface::class)
+        );
+
+        $this->assertSame(self::COLUMN_KEY, $export->getKey());
+        $this->assertSame(
+            [
+                self::GROUP_ID_ATTRIBUTE => self::GROUP_ID,
+                self::KEY_ID_ATTRIBUTE => self::KEY_ID,
+                self::EXPORT_KEY_ATTRIBUTE => self::COLUMN_KEY . '.' . self::KEY_IDENTIFIER . '#Metric',
+                self::VARIANT_ATTRIBUTE => 'Metric',
+            ],
+            $export->getAdditionalAttributes()
+        );
+    }
+
+    /**
+     * A bare field column resolves to no key at all, so it carries no reference either.
+     *
+     * @throws Exception
+     */
+    public function testABareColumnExportsWithoutAReference(): void
+    {
+        $result = $this->createResolver()->resolveForExport(
+            $this->createBareColumn(),
+            $this->makeObject(),
+            $this->makeEmpty(UserInterface::class)
+        );
+
+        $this->assertSame([], $result->getAdditionalAttributes());
+    }
+
     public function testAColumnConfigNamingAnEmptyVariantIsRefused(): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -800,6 +919,8 @@ final class ClassificationStoreResolverTest extends Unit
     }
 
     /**
+     * @param KeyGroupRelation[]|null $relations the keys of the group, when more than one is needed
+     *
      * @throws Exception
      */
     private function createResolver(
@@ -810,6 +931,7 @@ final class ClassificationStoreResolverTest extends Unit
         ?KeyGroupRelation $relation = null,
         ?GridServiceInterface $gridService = null,
         ?KeyLocalizationResolverInterface $keyLocalizationResolver = null,
+        ?array $relations = null,
     ): ClassificationStoreResolver {
         // the real two: standing them in would leave what a cell and an export show for a list
         // untested here, which is the whole of what this resolver decides about one
@@ -819,7 +941,7 @@ final class ClassificationStoreResolverTest extends Unit
         return new ClassificationStoreResolver(
             $gridService ?? $this->createGridService($normalized),
             $this->makeEmpty(KeyRelationResolverInterface::class, [
-                'getByGroup' => [$relation ?? $this->createRelation()],
+                'getByGroup' => $relations ?? [$relation ?? $this->createRelation()],
             ]),
             $classificationStoreServiceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
             $dataService,
