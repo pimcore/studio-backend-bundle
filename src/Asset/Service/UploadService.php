@@ -53,6 +53,8 @@ use function sprintf;
  */
 final readonly class UploadService implements UploadServiceInterface
 {
+    private const string MISSING_PERMISSIONS_MESSAGE = 'Missing permissions on target Asset %s';
+
     public function __construct(
         private AssetServiceInterface $assetService,
         private AssetResolverInterface $assetResolver,
@@ -189,7 +191,7 @@ final readonly class UploadService implements UploadServiceInterface
         if (!$asset->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)) {
             throw new ForbiddenException(
                 sprintf(
-                    'Missing permissions on target Asset %s',
+                    self::MISSING_PERMISSIONS_MESSAGE,
                     $asset->getId()
                 )
             );
@@ -228,7 +230,7 @@ final readonly class UploadService implements UploadServiceInterface
         if (!$parent->isAllowed(ElementPermissions::CREATE_PERMISSION, $user)) {
             throw new ForbiddenException(
                 sprintf(
-                    'Missing permissions on target Asset %s',
+                    self::MISSING_PERMISSIONS_MESSAGE,
                     $parent->getId()
                 )
             );
@@ -301,7 +303,7 @@ final readonly class UploadService implements UploadServiceInterface
         if (!$deepestExisting->isAllowed(ElementPermissions::CREATE_PERMISSION, $user)) {
             throw new ForbiddenException(
                 sprintf(
-                    'Missing permissions on target Asset %s',
+                    self::MISSING_PERMISSIONS_MESSAGE,
                     $deepestExisting->getId()
                 )
             );
