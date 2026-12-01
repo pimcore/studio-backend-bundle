@@ -13,10 +13,14 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Metadata\Data;
 
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Model\UserInterface;
 
 interface DataDenormalizerInterface
 {
+    /**
+     * @throws InvalidArgumentException if the value cannot be stored
+     */
     public function denormalize(
         array $customMetadata,
         UserInterface $user,
