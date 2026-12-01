@@ -17,16 +17,16 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\Adapter\PageAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
-use Pimcore\Cache\RuntimeCache;
-use Pimcore\Document\StaticPageGenerator;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Cache;
 use Pimcore\Cache\Core\CoreCacheHandler;
+use Pimcore\Cache\RuntimeCache;
+use Pimcore\Document\StaticPageGenerator;
 use Pimcore\Model\Document\Folder;
-use ReflectionProperty;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\UserInterface;
+use ReflectionProperty;
 
 final class PageAdapterSettingsTest extends Unit
 {
