@@ -33,6 +33,8 @@ use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Document\Snippet;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function array_key_exists;
+use function is_array;
 
 /**
  * @internal
