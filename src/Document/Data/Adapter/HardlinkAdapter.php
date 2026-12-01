@@ -68,7 +68,13 @@ final readonly class HardlinkAdapter implements SetterDataInterface, SettingsNor
             return;
         }
 
-        $this->setSource($document, $settingsData, $user);
+        if (
+            array_key_exists(self::SOURCE_PATH_KEY, $settingsData) ||
+            array_key_exists(self::SOURCE_ID_KEY, $settingsData)
+        ) {
+            $this->setSource($document, $settingsData, $user);
+        }
+
         $document->setValues(array_intersect_key($settingsData, array_flip(self::ALLOWED_SETTINGS_KEYS)));
     }
 

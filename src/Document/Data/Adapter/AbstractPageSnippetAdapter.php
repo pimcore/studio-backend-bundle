@@ -17,6 +17,7 @@ use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\Model\SettingsDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\SettingsNormalizerInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -198,8 +199,14 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
             return;
         }
 
+        $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
         $this->securityService->hasElementPermission($mainDocument, $user, ElementPermissions::VIEW_PERMISSION);
-        $document->setContentMainDocumentId($mainDocument->getId());
+
+        try {
+            $document->setContentMainDocumentId($mainDocument->getId(), true);
+        } catch (Exception $exception) {
+            throw new ElementSavingFailedException($document->getId(), $exception->getMessage(), $exception);
+        }
     }
 
     /**
