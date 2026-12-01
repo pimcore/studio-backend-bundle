@@ -305,8 +305,10 @@ final readonly class PatchService implements PatchServiceInterface
      * field (a plain save still runs) and the `save`, `autoSave` and `version` tasks.
      * Elements that cannot be published (e.g. data object folders) are saved as they are, so
      * `published` alone requires `save` for them.
-     * Only a bool `published` counts as a publish/unpublish-only patch; `published: null` (no change)
-     * or a missing key requires `save`.
+     * For an untasked patch, only a bool `published` counts as a publish/unpublish-only patch;
+     * `published: null` (no change) or a missing key requires `save`.
+     * A patch with the `publish` or `unpublish` task does not require `save`, even without a `published` key
+     * or with `published: null`; it is covered by the task's own permission check.
      */
     private function requiresSavePermission(array $data, bool $isPublishable): bool
     {
