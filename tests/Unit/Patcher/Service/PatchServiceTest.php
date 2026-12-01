@@ -327,6 +327,20 @@ final class PatchServiceTest extends Unit
                 ...$object,
             ],
             'index only without save' => [['id' => 2, 'index' => 0], 'save', ...$documentFolder],
+            'object index without save' => [['id' => 2, 'index' => 3], 'save', ...$object],
+            'object children sort without save' => [['id' => 2, 'childrenSortBy' => 'key'], 'save', ...$object],
+            'object folder index without save' => [
+                ['id' => 2, 'index' => 3],
+                'save',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+            ],
+            'object folder children sort without save' => [
+                ['id' => 2, 'childrenSortOrder' => 'desc'],
+                'save',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+            ],
             'save task without save' => [['id' => 2, 'task' => 'save'], 'save', ...$object],
             'autoSave task without save' => [['id' => 2, 'task' => 'autoSave'], 'save', ...$object],
             'version task without save' => [['id' => 2, 'task' => 'version'], 'save', ...$object],
@@ -436,6 +450,28 @@ final class PatchServiceTest extends Unit
             $this->assertFalse($saved);
             $this->assertNotContains('create', $checked);
         }
+    }
+
+    public function testObjectIndexPatchWithSavePermissionIsSaved(): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService([], $checked)
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(Concrete::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'o']),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'index' => 3],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertContains('save', $checked);
     }
 
     public function testObjectFolderPublishedFlagWithSaveStillSaves(): void
