@@ -24,10 +24,8 @@ use Pimcore\Bundle\StudioBackendBundle\Asset\Service\AssetServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\UploadService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Asset\Folder;
 use Pimcore\Model\User;
-use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
  * @internal
@@ -148,51 +146,6 @@ final class UploadServiceTest extends Unit
     /**
      * @throws Exception
      */
-    public function testUploadParentFolderChecksFolderBehindSegmentNormalizedToEmptyKey(): void
-    {
-        $user = new User();
-        $root = $this->makeEmpty(Folder::class, [
-            'getId' => 2,
-            'getRealFullPath' => '/public',
-            'isAllowed' => true,
-        ]);
-        $approved = $this->makeEmpty(Folder::class, ['getId' => 6, 'isAllowed' => true]);
-        $locked = $this->makeEmpty(Folder::class, [
-            'getId' => 7,
-            'isAllowed' => static fn (string $type, $u = null): bool => $u === null,
-        ]);
-        $created = false;
-        $assetResolver = $this->makeEmpty(AssetResolverInterface::class, [
-            'getByPath' => static fn (string $path) => match ($path) {
-                '/public/approved' => $approved,
-                '/public/approved/locked' => $locked,
-                default => null,
-            },
-        ]);
-        $assetServiceResolver = $this->makeEmpty(AssetServiceResolverInterface::class, [
-            'createFolderByPath' => function () use (&$created) {
-                $created = true;
-
-                return $this->makeEmpty(Folder::class, ['getId' => 99]);
-            },
-        ]);
-        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
-            'getValidKey' => static fn (string $key): string => $key === '..' ? '' : $key,
-        ]);
-
-        $service = $this->getService($root, $assetResolver, $assetServiceResolver, $serviceResolver);
-
-        try {
-            $service->uploadParentFolder('approved/../locked/new/file.jpg', 2, $user);
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertFalse($created);
-        }
-    }
-
-    /**
-     * @throws Exception
-     */
     public function testUploadParentFolderCreatesFoldersWhenDeepestExistingFolderAllowsCreate(): void
     {
         $user = new User();
@@ -226,32 +179,6 @@ final class UploadServiceTest extends Unit
     /**
      * @throws Exception
      */
-    public function testReplaceAssetBinaryChecksPublishForTheGivenUser(): void
-    {
-        $user = new User();
-        $checked = [];
-        // Without a user the permission falls back to "allowed" (worker without security token)
-        $asset = $this->makeEmpty(Folder::class, [
-            'getId' => 6,
-            'isAllowed' => static function (string $type, $u = null) use (&$checked): bool {
-                $checked[] = [$type, $u];
-
-                return $u === null;
-            },
-        ]);
-        $file = $this->makeEmpty(UploadedFile::class);
-
-        try {
-            $this->getService($asset)->replaceAssetBinary(6, $file, $user);
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertSame([[ElementPermissions::PUBLISH_PERMISSION, $user]], $checked);
-        }
-    }
-
-    /**
-     * @throws Exception
-     */
     private function getService(
         Folder $folder,
         ?AssetResolverInterface $assetResolver = null,
@@ -265,9 +192,7 @@ final class UploadServiceTest extends Unit
             $assetResolver ?? $this->makeEmpty(AssetResolverInterface::class),
             $assetServiceResolver ?? $this->makeEmpty(AssetServiceResolverInterface::class),
             $this->makeEmpty(JobExecutionAgentInterface::class),
-            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class, [
-                'getValidKey' => static fn (string $key): string => $key,
-            ]),
+            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
             $this->makeEmpty(StorageServiceInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
         );

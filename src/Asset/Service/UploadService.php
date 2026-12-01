@@ -279,12 +279,7 @@ final readonly class UploadService implements UploadServiceInterface
             }
 
             $validSegment = $this->serviceResolver->getValidKey($segment, ElementTypes::TYPE_ASSET);
-            if ($validSegment === '') {
-                // createFolderByPath() normalizes this segment to an empty key, so it adds no path level
-                continue;
-            }
-
-            $currentPath .= '/' . $validSegment;
+            $currentPath .= '/' . ($validSegment !== '' ? $validSegment : $segment);
             $element = $this->assetResolver->getByPath($currentPath);
             if ($element === null) {
                 break;
