@@ -29,9 +29,9 @@ final readonly class Assets
      */
     public function __construct(
         #[Property(description: 'Hide edit image button', type: 'boolean', example: false)]
-        public bool $hide_edit_image,
+        public bool $hide_edit_image, // NOSONAR: snake_case is the documented response key
         #[Property(description: 'Disable tree preview', type: 'boolean', example: true)]
-        public bool $disable_tree_preview,
+        public bool $disable_tree_preview, // NOSONAR: snake_case is the documented response key
     ) {
     }
 
