@@ -308,6 +308,34 @@ final class PatchServiceTest extends Unit
         $this->assertNotContains('save', $this->checked);
     }
 
+    public function testUnpublishDeniedIsRejectedBeforeAnyAdapterRuns(): void
+    {
+        $this->denied = ['unpublish'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(DocumentFolder::class, 'old', 1),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'locked' => 'unlockPropagate', 'published' => false],
+            $this->user
+        );
+    }
+
+    public function testPublishDeniedIsRejectedBeforeAnyAdapterRuns(): void
+    {
+        $this->denied = ['publish'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(Concrete::class, 'o', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'key' => 'x', 'published' => true],
+            $this->user
+        );
+    }
+
     private function expectNothingWritten(): void
     {
         $this->adapterLoader->expects($this->never())->method('loadAdapters');
