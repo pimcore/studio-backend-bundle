@@ -3,6 +3,12 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Assets] Changed: a list or object sent as the value of a metadata which stores a single value (e.g. `input`,
+  `textarea`, `select`, `checkbox`, or `numeric`, `country`, `language`, `wysiwyg` and `user` of
+  `pimcore/asset-metadata-class-definitions`) is refused, and nothing of that asset is saved. Before, the call answered
+  success and removed the stored value. `PUT /assets/{id}` and `PATCH /assets` with one asset return `422`; patching
+  several assets or a folder runs as a job, which reports the refused asset as failed. The message names the metadata
+  and the value. `null`, `""` and `[]` clear the value.
 - [Perspectives] Changed: creating, updating or deleting a perspective or element tree widget that cannot be written
   now fails with `NotWriteableException` (HTTP 500) and stores nothing. This covers definitions from configuration
   files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
