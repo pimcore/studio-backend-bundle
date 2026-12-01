@@ -413,6 +413,54 @@ final class UpdateServiceTest extends Unit
         ];
     }
 
+    /**
+     * @dataProvider folderWriteFieldProvider
+     */
+    public function testDataObjectFolderWriteFieldsNeedSavePermission(array $data): void
+    {
+        $folder = $this->elementMock(DataObjectFolder::class, 2, 1, 'old');
+        $this->resolve([2 => $folder]);
+        $this->denyPermissions([ElementPermissions::SAVE_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('data-object', 2, $data);
+    }
+
+    public static function folderWriteFieldProvider(): array
+    {
+        return [
+            'index' => [['index' => 3]],
+            'childrenSortBy' => [['childrenSortBy' => 'index']],
+            'childrenSortOrder' => [['childrenSortOrder' => 'DESC']],
+            'index with publish task' => [['index' => 3, 'task' => 'publish']],
+        ];
+    }
+
+    /**
+     * @dataProvider documentKeyChangeTaskProvider
+     */
+    public function testDocumentKeyChangeNeedsRenameWithEveryTask(?string $task): void
+    {
+        $document = $this->documentMock(2, 1);
+        $this->resolve([2 => $document]);
+        $this->denyPermissions([ElementPermissions::RENAME_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('document', 2, ['key' => 'new-name', 'task' => $task]);
+    }
+
+    public static function documentKeyChangeTaskProvider(): array
+    {
+        return [
+            'save' => ['save'],
+            'publish' => ['publish'],
+        ];
+    }
+
     public function testDataObjectFolderWithViewAndSaveIsPersisted(): void
     {
         $folder = $this->elementMock(DataObjectFolder::class, 2, 1, 'old');
@@ -706,6 +754,53 @@ final class UpdateServiceTest extends Unit
         return [
             'with properties' => [[self::PROPERTIES => []], ['publish', self::PROPERTIES]],
             'without properties' => [[], ['publish']],
+        ];
+    }
+
+    /**
+     * The publish tasks skip the `save` check and unlocking a subtree writes at once, so the settings permission is
+     * checked before any adapter runs.
+     *
+     * @dataProvider deniedTreeSettingProvider
+     */
+    public function testTreeSettingWithoutSettingsPermissionIsDeniedBeforeAnyWrite(
+        string $class,
+        string $type,
+        array $data
+    ): void {
+        $element = $this->elementMock($class, 2, 1, 'old');
+        $this->resolve([2 => $element]);
+        $this->denyPermissions([ElementPermissions::SETTINGS_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update($type, 2, $data);
+    }
+
+    public static function deniedTreeSettingProvider(): array
+    {
+        return [
+            'data object: lock' => [Concrete::class, ElementTypes::TYPE_OBJECT, ['locked' => 'self']],
+            'data object: unlock the subtree with a publish task' => [
+                Concrete::class,
+                ElementTypes::TYPE_OBJECT,
+                ['task' => 'publish', 'locked' => 'unlockPropagate'],
+            ],
+            'data object: children sort' => [
+                Concrete::class,
+                ElementTypes::TYPE_OBJECT,
+                ['childrenSortBy' => 'key'],
+            ],
+            'data object folder: children sort' => [
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+                ['childrenSortBy' => 'index', 'childrenSortOrder' => 'DESC'],
+            ],
+            'document: lock' => [Page::class, ElementTypes::TYPE_DOCUMENT, ['locked' => 'propagate']],
+            'document: position' => [Page::class, ElementTypes::TYPE_DOCUMENT, ['index' => 2]],
+            'asset: lock' => [Asset::class, ElementTypes::TYPE_ASSET, ['locked' => 'self']],
+            'asset: unlock the subtree' => [Asset::class, ElementTypes::TYPE_ASSET, ['locked' => 'unlockPropagate']],
         ];
     }
 

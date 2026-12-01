@@ -22,10 +22,12 @@ use Pimcore\Bundle\GenericExecutionEngineBundle\Model\Job;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DataObjectSearchServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\ExecutionEngine\CloneService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\EnvironmentVariables;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\DataObject\Folder;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use ReflectionMethod;
 use ReflectionProperty;
@@ -104,6 +106,31 @@ final class CloneServiceTest extends Unit
             [self::ORIGINAL_PARENT_ID => self::NEW_PARENT_ID],
             $startedJob->getEnvironmentData()[EnvironmentVariables::REWRITE_CONFIGURATION->value]
         );
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectChecksCreatePermissionForTheGivenUser(): void
+    {
+        $user = new User();
+        $passedUser = null;
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static function (string $type, ?User $checkedUser = null) use (&$passedUser): bool {
+                $passedUser = $checkedUser;
+
+                return $checkedUser === null;
+            },
+        ]);
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDataObject($this->makeEmpty(DataObject::class), $parent, $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertSame($user, $passedUser);
+        }
     }
 
     /**

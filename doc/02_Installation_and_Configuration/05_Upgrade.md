@@ -2,7 +2,7 @@
 
 The following steps are necessary during updating to newer versions.
 
-## Upgrade to 2026.3.8
+## Upgrade to 2026.3.9
 - [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
   object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
   image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
@@ -13,6 +13,8 @@ The following steps are necessary during updating to newer versions.
   failed. This includes a target which was deleted while an editor still holds it. Clearing a field (`null`, `[]`), the
   `remove` action and the select options lookup behave as before. Reverse relation owners of the same request may
   already have been written when a later field is refused.
+
+## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
   target fields `linkType`, `internalType`, `internal` and `direct` are only applied together with `path`; send `path`
   as `null` or an empty string to clear the target.
@@ -33,7 +35,13 @@ The following steps are necessary during updating to newer versions.
   permissions on the folder and returns `403` otherwise.
 - [Documents] Changed: `settingsData` of a document update applies only the settings of the document type, other names
   are ignored. A project's own setters on document classes are no longer reached through it. For custom document type
-  adapters, `id`, `key`, `parentId` and `values` are removed from `settingsData` before the adapter receives it.
+  adapters, `id`, `key`, `parentId`, `locked`, `index` and `values` are removed from `settingsData` before the adapter
+  receives it.
+- [Elements] Changed: updating and patching assets, data objects and documents with `locked`, and data objects and
+  documents with `index`, `childrenSortBy` or `childrenSortOrder`, needs the `settings` permission on the element and
+  returns `403` otherwise, also when the value equals the stored one. For assets, `publish` stays required as well. For
+  data objects, `childrenSortBy` still requires the `objects_sort_method` user permission too. A patch of several
+  elements or of a folder runs as a job, where the refusal is a job error.
 - [Documents] Changed: a `published` value in `settingsData` which differs from the current state needs the `publish` or
   `unpublish` permission and returns `403` otherwise. A value which is not a boolean is ignored.
 
