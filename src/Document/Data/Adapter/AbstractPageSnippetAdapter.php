@@ -181,11 +181,22 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
         }
 
         $mainDocumentId = $settings[self::CONTENT_MAIN_DOCUMENT_ID_KEY];
+        $currentId = $document->getContentMainDocumentId();
         if ($mainDocumentId === null || $mainDocumentId === '' || $mainDocumentId === 0) {
+            if ($currentId === null) {
+                return;
+            }
+            $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
             $document->setContentMainDocumentId(null);
 
             return;
         }
+
+        if (is_numeric($mainDocumentId) && (int) $mainDocumentId === $currentId) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
 
         $mainDocument = is_numeric($mainDocumentId)
             ? PageSnippet::getById((int) $mainDocumentId)
@@ -195,11 +206,10 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
             throw new NotFoundException(ElementTypes::TYPE_DOCUMENT, (string) $mainDocumentId);
         }
 
-        if ($mainDocument->getId() === $document->getContentMainDocumentId()) {
+        if ($mainDocument->getId() === $currentId) {
             return;
         }
 
-        $this->securityService->hasElementPermission($document, $user, ElementPermissions::SAVE_PERMISSION);
         $this->securityService->hasElementPermission($mainDocument, $user, ElementPermissions::VIEW_PERMISSION);
 
         try {
