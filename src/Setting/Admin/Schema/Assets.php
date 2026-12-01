@@ -24,11 +24,14 @@ use OpenApi\Attributes\Schema;
 )]
 final readonly class Assets
 {
+    /**
+     * Public so the response carries the documented keys; the getters keep the camelCase keys existing clients read.
+     */
     public function __construct(
         #[Property(description: 'Hide edit image button', type: 'boolean', example: false)]
-        private bool $hide_edit_image,
+        public bool $hide_edit_image,
         #[Property(description: 'Disable tree preview', type: 'boolean', example: true)]
-        private bool $disable_tree_preview,
+        public bool $disable_tree_preview,
     ) {
     }
 
