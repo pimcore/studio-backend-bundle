@@ -148,9 +148,14 @@ final class SettingsDataFieldsTest extends Unit
     {
         $hardlink = new Hardlink();
         $this->initDocument($hardlink);
+        $source = new Page();
+        $source->setId(8);
 
         $this->apply(
-            new HardlinkAdapter($this->makeEmpty(DocumentResolverInterface::class, ['getByPath' => null])),
+            new HardlinkAdapter(
+                $this->makeEmpty(DocumentResolverInterface::class, ['getByPath' => null, 'getById' => $source]),
+                $this->makeEmpty(SecurityServiceInterface::class)
+            ),
             $hardlink,
             [
                 ...self::NO_SETTINGS,
