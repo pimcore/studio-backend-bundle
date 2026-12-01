@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Document\Data\Adapter;
 
 use Codeception\Test\Unit;
+use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\Adapter\PageAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -123,6 +124,29 @@ final class PageAdapterSettingsTest extends Unit
             ], $this->createMock(UserInterface::class));
             $this->fail('Expected ForbiddenException');
         } catch (ForbiddenException) {
+            $this->assertNull($page->getContentMainDocumentId());
+        }
+    }
+
+    public function testMainDocumentCreatingChainCycleIsRejected(): void
+    {
+        $page = new Page();
+        $page->setId(342);
+        RuntimeCache::set('document_342', $page);
+
+        $main = new Page();
+        $main->setId(341);
+        $main->setContentMainDocumentId(342);
+        RuntimeCache::set('document_341', $main);
+
+        try {
+            $this->createAdapter()->setData($page, [
+                'settingsData' => ['contentMainDocumentId' => 341],
+            ], $this->createMock(UserInterface::class));
+            $this->fail('Expected the chain cycle to be rejected');
+        } catch (ForbiddenException) {
+            $this->fail('Unexpected permission failure');
+        } catch (Exception) {
             $this->assertNull($page->getContentMainDocumentId());
         }
     }
