@@ -45,6 +45,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatchDataKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatcherActions;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Document;
 use Pimcore\Model\Element\DuplicateFullPathException;
 use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
@@ -53,6 +54,7 @@ use function array_key_exists;
 use function array_keys;
 use function count;
 use function in_array;
+use function is_bool;
 use function sprintf;
 
 /**
@@ -65,6 +67,8 @@ final readonly class PatchService implements PatchServiceInterface
     private const string KEY_KEY = 'key';
 
     private const string PARENT_ID_KEY = 'parentId';
+
+    private const string PUBLISHED_KEY = 'published';
 
     private const array SETTINGS_KEYS = ['locked', 'childrenSortBy', 'childrenSortOrder'];
 
@@ -162,8 +166,8 @@ final readonly class PatchService implements PatchServiceInterface
         UserInterface $user,
     ): void {
         // Write permissions are checked for every field before any adapter or data write runs.
-        // Publish/unpublish is additionally gated by PublishAdapter inside the try below; its
-        // ForbiddenException is re-thrown so it is not masked as a 500.
+        // This includes publish/unpublish, so a denied request fails before any adapter mutates state.
+        // PublishAdapter still checks it as defence in depth.
         $this->checkPatchPermissions($element, $elementType, $elementPatchData, $user);
 
         try {
@@ -253,6 +257,21 @@ final readonly class PatchService implements PatchServiceInterface
                     ElementPermissions::CREATE_PERMISSION
                 );
             }
+        }
+
+        // Checked here as well, so a denied publish/unpublish cannot fail after other adapters have mutated state.
+        if (
+            array_key_exists(self::PUBLISHED_KEY, $data)
+            && ($element instanceof Concrete || $element instanceof Document)
+            && is_bool($data[self::PUBLISHED_KEY])
+        ) {
+            $this->securityService->hasElementPermission(
+                $element,
+                $user,
+                $data[self::PUBLISHED_KEY]
+                    ? ElementPermissions::PUBLISH_PERMISSION
+                    : ElementPermissions::UNPUBLISH_PERMISSION
+            );
         }
 
         foreach (self::SETTINGS_KEYS as $settingsKey) {
