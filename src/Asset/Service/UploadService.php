@@ -261,10 +261,6 @@ final readonly class UploadService implements UploadServiceInterface
     }
 
     /**
-     * @throws DatabaseException
-     * @throws EnvironmentException
-     */
-    /**
      * Missing folders are created inside the deepest existing folder of the path,
      * so the user needs the create permission on it.
      *
@@ -279,6 +275,11 @@ final readonly class UploadService implements UploadServiceInterface
         $deepestExisting = null;
         foreach (explode('/', $relativePath) as $segment) {
             if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            $segment = $this->serviceResolver->getValidKey($segment, ElementTypes::TYPE_ASSET);
+            if ($segment === '') {
                 continue;
             }
 
@@ -306,6 +307,10 @@ final readonly class UploadService implements UploadServiceInterface
         }
     }
 
+    /**
+     * @throws DatabaseException
+     * @throws EnvironmentException
+     */
     private function uploadAssetLocally(
         int $parentId,
         array $assetParams,
