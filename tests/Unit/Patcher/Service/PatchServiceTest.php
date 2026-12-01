@@ -31,6 +31,7 @@ use Pimcore\Model\DataObject\Folder as ObjectFolder;
 use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
+use function in_array;
 
 final class PatchServiceTest extends Unit
 {
