@@ -15,10 +15,10 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Setting\Admin\Repository
 
 use ArrayObject;
 use Codeception\Test\Unit;
+use Pimcore;
 use Pimcore\Bundle\StudioBackendBundle\DependencyInjection\Configuration;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingRepository;
-use Pimcore;
 use Pimcore\Config\LocationAwareConfigRepository;
 use ReflectionProperty;
 use Symfony\Component\HttpKernel\KernelInterface;
