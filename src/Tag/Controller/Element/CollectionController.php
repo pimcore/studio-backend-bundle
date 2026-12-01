@@ -49,6 +49,7 @@ final class CollectionController extends AbstractApiController
 
     #[Route('/tags/{elementType}/{id}', name: 'pimcore_studio_api_get_element_tags', methods: ['GET'])]
     #[IsGranted(UserPermissions::TAGS_CONFIGURATION->value)]
+    #[IsGranted(UserPermissions::ELEMENT_TYPE_PERMISSION->value)]
     #[Get(
         path: self::PREFIX . '/tags/{elementType}/{id}',
         operationId: 'tag_get_collection_for_element_by_type_and_id',

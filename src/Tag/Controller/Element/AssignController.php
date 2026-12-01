@@ -51,6 +51,7 @@ final class AssignController extends AbstractApiController
         methods: ['POST'])
     ]
     #[IsGranted(UserPermissions::TAGS_ASSIGNMENT->value)]
+    #[IsGranted(UserPermissions::ELEMENT_TYPE_PERMISSION->value)]
     #[Post(
         path: self::PREFIX . '/tags/assign/{elementType}/{id}/{tagId}',
         operationId: 'tag_assign_to_element',

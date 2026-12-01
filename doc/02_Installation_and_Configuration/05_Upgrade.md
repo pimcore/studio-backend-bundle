@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Tags] Changed: the element tag endpoints (list `GET /pimcore-studio/api/tags/{elementType}/{id}`, assign,
+  unassign and batch) require the permission of the element type (`assets`, `documents` or `objects`) in addition to
+  the tag permission, as the other element endpoints do. A user without it receives `403`. These endpoints also
+  answer `403` (before: `422`) for an element type they do not know.
 - [Perspectives] Changed: creating, updating or deleting a perspective or element tree widget that cannot be written
   now fails with `NotWriteableException` (HTTP 500) and stores nothing. This covers definitions from configuration
   files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
