@@ -128,6 +128,43 @@ final class PageAdapterSettingsTest extends Unit
         }
     }
 
+    public function testClearingMainDocumentRequiresSavePermission(): void
+    {
+        $main = new Page();
+        $main->setId(351);
+        RuntimeCache::set('document_351', $main);
+
+        $page = new Page();
+        $page->setId(352);
+        $page->setContentMainDocumentId(351, true);
+
+        try {
+            $this->createAdapter('save')->setData($page, [
+                'settingsData' => ['contentMainDocumentId' => null],
+            ], $this->createMock(UserInterface::class));
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertSame(351, $page->getContentMainDocumentId());
+        }
+    }
+
+    public function testClearingMainDocumentWithSavePermissionWorks(): void
+    {
+        $main = new Page();
+        $main->setId(361);
+        RuntimeCache::set('document_361', $main);
+
+        $page = new Page();
+        $page->setId(362);
+        $page->setContentMainDocumentId(361, true);
+
+        $this->createAdapter()->setData($page, [
+            'settingsData' => ['contentMainDocumentId' => null],
+        ], $this->createMock(UserInterface::class));
+
+        $this->assertNull($page->getContentMainDocumentId());
+    }
+
     public function testMainDocumentCreatingChainCycleIsRejected(): void
     {
         $page = new Page();
