@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Updater\Service;
 use Codeception\Test\Unit;
 use PHPUnit\Framework\MockObject\MockObject;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueue;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface as DataObjectDataService;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorService;
@@ -111,6 +112,7 @@ final class UpdateServiceTest extends Unit
                 $this->securityService,
                 $this->serviceResolver,
             ),
+            ownerWriteQueue: new OwnerWriteQueue(),
         );
     }
 
@@ -396,6 +398,45 @@ final class UpdateServiceTest extends Unit
         $this->assertSame($expectedApplied, $applied);
     }
 
+    /**
+     * The owners of a reverse relation are written once the updated object is saved: a refused save drops them,
+     * so saving the same instance later does not write what the refused update planned.
+     */
+    public function testRefusedUpdateDropsTheOwnerWritesItPlanned(): void
+    {
+        $ownerWriteQueue = new OwnerWriteQueue();
+        $written = 0;
+        $objectDataService = $this->makeEmpty(DataObjectDataService::class, [
+            'updateEditableData' => static function (Concrete $element) use ($ownerWriteQueue, &$written): void {
+                $ownerWriteQueue->defer($element, static function () use (&$written): void {
+                    $written++;
+                });
+            },
+        ]);
+        $object = $this->makeEmpty(Concrete::class, ['getClass' => new ClassDefinition()]);
+        $service = $this->createService(
+            static function (): void {
+                throw new ValidationException('Empty mandatory field [ code ]');
+            },
+            $objectDataService,
+            $object,
+            $ownerWriteQueue
+        );
+
+        try {
+            $service->update(
+                ElementTypes::TYPE_OBJECT,
+                self::ELEMENT_ID,
+                ['editableData' => ['owners' => [['id' => 7]]]]
+            );
+            $this->fail('A FieldValidationFailedException is expected');
+        } catch (FieldValidationFailedException) {
+        }
+        $ownerWriteQueue->flush($object);
+
+        $this->assertSame(0, $written);
+    }
+
     public static function remoteChangeTasksProvider(): array
     {
         return [
@@ -412,7 +453,8 @@ final class UpdateServiceTest extends Unit
     private function createService(
         callable $onSave,
         ?DataObjectDataService $objectDataService = null,
-        ?object $element = null
+        ?object $element = null,
+        ?OwnerWriteQueue $ownerWriteQueue = null
     ): UpdateService {
         $element ??= $this->element;
 
@@ -446,6 +488,7 @@ final class UpdateServiceTest extends Unit
                 },
             ]),
             placementPermissionService: $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
+            ownerWriteQueue: $ownerWriteQueue ?? new OwnerWriteQueue(),
         );
     }
 
