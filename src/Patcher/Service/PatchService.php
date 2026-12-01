@@ -50,6 +50,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatchDataKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatcherActions;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Document;
 use Pimcore\Model\Element\DuplicateFullPathException;
 use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
@@ -57,8 +58,11 @@ use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use function array_is_list;
 use function array_key_exists;
+use function array_keys;
 use function count;
+use function in_array;
 use function is_array;
+use function is_bool;
 use function is_int;
 use function sprintf;
 
@@ -68,6 +72,18 @@ use function sprintf;
 final readonly class PatchService implements PatchServiceInterface
 {
     use ValidateObjectDataTrait;
+
+    private const string PUBLISHED_KEY = 'published';
+
+    private const array SETTINGS_KEYS = ['locked', 'childrenSortBy', 'childrenSortOrder'];
+
+    private const array NON_WRITE_KEYS = [
+        'id',
+        'published',
+        ElementSaveServiceInterface::INDEX_TASK,
+        ElementSaveServiceInterface::INDEX_COAUTHOR_TYPE,
+        ElementSaveServiceInterface::INDEX_COAUTHOR,
+    ];
 
     public function __construct(
         private AdapterLoaderInterface $adapterLoader,
@@ -160,15 +176,11 @@ final readonly class PatchService implements PatchServiceInterface
         array $elementPatchData,
         UserInterface $user,
     ): void {
-        // Writing object field data requires the workspace `save` permission. Publish/unpublish
-        // (PublishAdapter) and the other adapters enforce their own permissions inside the try
-        // below; their ForbiddenException is re-thrown so it is not masked as a 500.
-        if ($element instanceof Concrete && isset($elementPatchData[UpdateServiceInterface::EDITABLE_DATA_KEY])) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
-        } elseif ($element instanceof Asset) {
-            // Assets have no workspace `save` permission; `publish` is their edit/write permission.
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        }
+        // Write permissions are checked for every field before any adapter or data write runs.
+        // This includes publish/unpublish, so a denied request fails before any adapter mutates state.
+        // PublishAdapter still checks it as defence in depth. `rename` and `create` on a new parent
+        // are checked by the placement permission service below.
+        $this->checkPatchPermissions($element, $elementPatchData, $user);
 
         $this->placementPermissionService->checkPlacementPermissions($element, $elementPatchData, $user);
 
@@ -223,6 +235,73 @@ final readonly class PatchService implements PatchServiceInterface
         } catch (Exception $exception) {
             throw new ElementSavingFailedException($element->getId(), $exception->getMessage(), previous: $exception);
         }
+    }
+
+    /**
+     * Writing to a document or data object requires `save` (unless the payload only publishes or
+     * unpublishes it), assets require `publish`. Changing the lock or children sorting requires `settings`.
+     *
+     * @throws ForbiddenException|NotFoundException
+     */
+    private function checkPatchPermissions(ElementInterface $element, array $data, UserInterface $user): void
+    {
+        if ($element instanceof Asset) {
+            // Assets have no workspace `save` permission; `publish` is their edit/write permission.
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
+        } elseif ($this->requiresSavePermission($data)) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
+        }
+
+        // Checked here as well, so a denied publish/unpublish cannot fail after other adapters have mutated state.
+        if (
+            array_key_exists(self::PUBLISHED_KEY, $data)
+            && ($element instanceof Concrete || $element instanceof Document)
+            && is_bool($data[self::PUBLISHED_KEY])
+        ) {
+            $this->securityService->hasElementPermission(
+                $element,
+                $user,
+                $data[self::PUBLISHED_KEY]
+                    ? ElementPermissions::PUBLISH_PERMISSION
+                    : ElementPermissions::UNPUBLISH_PERMISSION
+            );
+        }
+
+        foreach (self::SETTINGS_KEYS as $settingsKey) {
+            if (array_key_exists($settingsKey, $data)) {
+                $this->securityService->hasElementPermission(
+                    $element,
+                    $user,
+                    ElementPermissions::SETTINGS_PERMISSION
+                );
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Any write other than publishing/unpublishing requires `save`. This includes a patch without any
+     * field (a plain save still runs) and the `save`, `autoSave` and `version` tasks.
+     */
+    private function requiresSavePermission(array $data): bool
+    {
+        $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
+        if ($task !== null && !in_array(
+            $task,
+            [ElementSaveTasks::PUBLISH->value, ElementSaveTasks::UNPUBLISH->value],
+            true
+        )) {
+            return true;
+        }
+
+        foreach (array_keys($data) as $key) {
+            if (!in_array($key, self::NON_WRITE_KEYS, true)) {
+                return true;
+            }
+        }
+
+        return $task === null && !array_key_exists(self::PUBLISHED_KEY, $data);
     }
 
     public function handlePatchDataField(
