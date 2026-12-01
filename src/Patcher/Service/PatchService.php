@@ -71,12 +71,19 @@ final readonly class PatchService implements PatchServiceInterface
 {
     use ValidateObjectDataTrait;
 
+    private const string KEY_KEY = 'key';
+
+    private const string PARENT_ID_KEY = 'parentId';
+
     private const string PUBLISHED_KEY = 'published';
+
+    private const array SETTINGS_KEYS = ['locked', 'childrenSortBy', 'childrenSortOrder'];
 
     private const array NON_WRITE_KEYS = [
         'id',
-        self::PUBLISHED_KEY,
+        'published',
         ElementSaveServiceInterface::INDEX_TASK,
+        // Version metadata (CoauthorService), never written to the element.
         ElementSaveServiceInterface::INDEX_COAUTHOR_TYPE,
         ElementSaveServiceInterface::INDEX_COAUTHOR,
     ];
@@ -173,7 +180,7 @@ final readonly class PatchService implements PatchServiceInterface
         // Write permissions are checked before any adapter or data write runs. This includes
         // publish/unpublish, so a denied request fails before any adapter mutates state.
         // PublishAdapter still checks it as defence in depth.
-        $this->checkPatchPermissions($element, $elementPatchData, $user);
+        $this->checkPatchPermissions($element, $elementType, $elementPatchData, $user);
 
         $this->placementPermissionService->checkPlacementPermissions($element, $elementPatchData, $user);
 
@@ -226,30 +233,46 @@ final readonly class PatchService implements PatchServiceInterface
 
     /**
      * Writing to a document or data object requires `save` (unless the payload only publishes or
-     * unpublishes a publishable element), assets require `publish`. Publishing or unpublishing a document
-     * or data object, by the `published` flag or by the `publish`/`unpublish` task, requires `publish` or
-     * `unpublish`. Renaming, moving and the tree settings are checked by the placement permission service.
+     * unpublishes it), assets require `publish`. Renaming requires `rename`, moving requires `create`
+     * on the destination and changing the lock or children sorting requires `settings`.
      *
-     * @throws ForbiddenException
+     * @throws ForbiddenException|NotFoundException
      */
-    private function checkPatchPermissions(ElementInterface $element, array $data, UserInterface $user): void
-    {
-        $publishable = $element instanceof Concrete || $element instanceof Document;
+    private function checkPatchPermissions(
+        ElementInterface $element,
+        string $elementType,
+        array $data,
+        UserInterface $user
+    ): void {
         if ($element instanceof Asset) {
             // Assets have no workspace `save` permission; `publish` is their edit/write permission.
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        } elseif (!$publishable || $this->requiresSavePermission($data)) {
-            // Elements that cannot be published (e.g. data object folders) are still saved, so even a
-            // publish-only payload is a write for them.
+        } elseif ($this->requiresSavePermission($data)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         }
 
-        if (!$publishable) {
-            return;
+        if (array_key_exists(self::KEY_KEY, $data) && $data[self::KEY_KEY] !== $element->getKey()) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
+        }
+
+        if (array_key_exists(self::PARENT_ID_KEY, $data) && $data[self::PARENT_ID_KEY] !== null) {
+            $parentId = (int)$data[self::PARENT_ID_KEY];
+            if ($parentId !== $element->getParentId()) {
+                $destination = $this->elementService->getElementById($elementType, $parentId);
+                $this->securityService->hasElementPermission(
+                    $destination,
+                    $user,
+                    ElementPermissions::CREATE_PERMISSION
+                );
+            }
         }
 
         // Checked here as well, so a denied publish/unpublish cannot fail after other adapters have mutated state.
-        if (array_key_exists(self::PUBLISHED_KEY, $data) && is_bool($data[self::PUBLISHED_KEY])) {
+        if (
+            array_key_exists(self::PUBLISHED_KEY, $data)
+            && ($element instanceof Concrete || $element instanceof Document)
+            && is_bool($data[self::PUBLISHED_KEY])
+        ) {
             $this->securityService->hasElementPermission(
                 $element,
                 $user,
@@ -259,11 +282,16 @@ final readonly class PatchService implements PatchServiceInterface
             );
         }
 
-        $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
-        if ($task === ElementSaveTasks::PUBLISH->value) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        } elseif ($task === ElementSaveTasks::UNPUBLISH->value) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::UNPUBLISH_PERMISSION);
+        foreach (self::SETTINGS_KEYS as $settingsKey) {
+            if (array_key_exists($settingsKey, $data)) {
+                $this->securityService->hasElementPermission(
+                    $element,
+                    $user,
+                    ElementPermissions::SETTINGS_PERMISSION
+                );
+
+                return;
+            }
         }
     }
 

@@ -329,16 +329,25 @@ final class PatchServiceTest extends Unit
                 'unpublish',
                 ...$documentFolder,
             ],
-            'unpublish task denied before any adapter runs' => [
-                ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'unpublish'],
-                'unpublish',
+            'document key change without rename' => [['id' => 2, 'key' => 'x'], 'rename', ...$documentFolder],
+            'asset key change without rename' => [
+                ['id' => 2, 'key' => 'new'],
+                'rename',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
+            ],
+            'parent change without create on the destination' => [
+                ['id' => 2, 'parentId' => 3],
+                'create',
                 ...$documentFolder,
             ],
-            'publish task denied before any adapter runs' => [
-                ['id' => 2, 'key' => 'x', 'task' => 'publish'],
-                'publish',
-                ...$object,
+            'object folder lock without settings' => [
+                ['id' => 2, 'locked' => 'propagate'],
+                'settings',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
             ],
+            'children sort without settings' => [['id' => 2, 'childrenSortOrder' => 'DESC'], 'settings', ...$object],
             'publish denied before any adapter runs' => [
                 ['id' => 2, 'key' => 'x', 'published' => true],
                 'publish',
@@ -384,7 +393,7 @@ final class PatchServiceTest extends Unit
         ];
     }
 
-    public function testPublishedOnlyPatchOfDataObjectFolderRequiresSave(): void
+    public function testSameKeyDoesNotRequireRename(): void
     {
         $checked = [];
         $saved = false;
@@ -392,21 +401,43 @@ final class PatchServiceTest extends Unit
             static function () use (&$saved): void {
                 $saved = true;
             },
-            securityService: $this->permissionCheckingSecurityService(['save'], $checked)
+            securityService: $this->permissionCheckingSecurityService(['rename'], $checked)
         );
 
-        try {
-            $service->patchElement(
-                $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'f']),
-                ElementTypes::TYPE_OBJECT,
-                ['id' => 2, 'published' => true],
-                $this->user
-            );
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertFalse($saved);
-            $this->assertContains('save', $checked);
-        }
+        $service->patchElement(
+            $this->makeEmpty(DocumentFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'same']),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'key' => 'same', 'locked' => null],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertNotContains('rename', $checked);
+    }
+
+    public function testUnchangedParentDoesNotLoadDestination(): void
+    {
+        $checked = [];
+        $saved = false;
+        $elementService = $this->createMock(ElementServiceInterface::class);
+        $elementService->expects($this->never())->method('getElementById');
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService([], $checked),
+            elementService: $elementService
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(DocumentFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'parentId' => 1, 'locked' => null],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertNotContains('create', $checked);
     }
 
     public function testAuthorisedWritePatchChecksSaveAndStillSaves(): void
@@ -423,12 +454,15 @@ final class PatchServiceTest extends Unit
         $service->patchElement(
             $this->makeEmpty(DocumentFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']),
             ElementTypes::TYPE_DOCUMENT,
-            ['id' => 2, 'key' => 'new', 'locked' => 'propagate'],
+            ['id' => 2, 'key' => 'new', 'parentId' => 3, 'locked' => 'propagate'],
             $this->user
         );
 
         $this->assertTrue($saved);
         $this->assertContains('save', $checked);
+        $this->assertContains('rename', $checked);
+        $this->assertContains('create', $checked);
+        $this->assertContains('settings', $checked);
     }
 
     /**
@@ -789,14 +823,17 @@ final class PatchServiceTest extends Unit
         ?DataAdapterServiceInterface $dataAdapterService = null,
         ?ElementPlacementPermissionServiceInterface $placementPermissionService = null,
         ?AdapterLoaderInterface $adapterLoader = null,
-        ?SecurityServiceInterface $securityService = null
+        ?SecurityServiceInterface $securityService = null,
+        ?ElementServiceInterface $elementService = null
     ): PatchService {
         return new PatchService(
             adapterLoader: $adapterLoader ?? $this->makeEmpty(AdapterLoaderInterface::class, [
                 'loadAdapters' => [],
             ]),
             dataAdapterService: $dataAdapterService ?? $this->makeEmpty(DataAdapterServiceInterface::class),
-            elementService: $this->makeEmpty(ElementServiceInterface::class),
+            elementService: $elementService ?? $this->makeEmpty(ElementServiceInterface::class, [
+                'getElementById' => $this->makeEmpty(DocumentFolder::class, ['getId' => 3, 'getKey' => 'dest']),
+            ]),
             jobExecutionAgent: $this->makeEmpty(JobExecutionAgentInterface::class),
             indexService: $this->makeEmpty(ElementIndexServiceInterface::class),
             elementSaveService: $this->makeEmpty(ElementSaveServiceInterface::class, [
