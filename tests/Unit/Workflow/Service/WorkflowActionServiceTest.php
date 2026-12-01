@@ -139,7 +139,9 @@ final class WorkflowActionServiceTest extends Unit
             $submittedElement,
             $this->makeEmpty(DataServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class, [
-                'hasElementModulePermission' => Expected::once(static function (): void {
+                'hasElementModulePermission' => Expected::once(function (ElementInterface $checked) use ($element): void {
+                    $this->assertSame($element, $checked);
+
                     throw new ForbiddenException('denied');
                 }),
                 'hasElementPermission' => Expected::never(),

@@ -49,10 +49,13 @@ final class WorkflowDetailsServiceTest extends Unit
 
     public function testGetElementWorkflowsChecksModulePermissionBeforeReadingWorkflows(): void
     {
+        $element = $this->makeEmpty(ElementInterface::class);
         $manager = $this->makeEmpty(Manager::class, ['getAllWorkflowsForSubject' => Expected::never()]);
         $service = $this->getWorkflowDetailsService(
             $this->makeEmpty(SecurityServiceInterface::class, [
-                'hasElementModulePermission' => Expected::once(static function (): void {
+                'hasElementModulePermission' => Expected::once(function (ElementInterface $checked) use ($element): void {
+                    $this->assertSame($element, $checked);
+
                     throw new ForbiddenException('denied');
                 }),
                 'hasElementPermission' => Expected::never(),
@@ -61,10 +64,7 @@ final class WorkflowDetailsServiceTest extends Unit
         );
 
         $this->expectException(ForbiddenException::class);
-        $service->getElementWorkflows(
-            $this->makeEmpty(ElementInterface::class),
-            $this->makeEmpty(UserInterface::class)
-        );
+        $service->getElementWorkflows($element, $this->makeEmpty(UserInterface::class));
     }
 
     private function getWorkflowDetailsService(

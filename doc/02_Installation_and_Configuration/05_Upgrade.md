@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Workflows] Changed: `GET /workflows/details` and `POST /workflows/action` need the user permission of the element's
+  type (`objects`, `assets` or `documents`) in addition to the workspace permissions on the element and return `403`
+  otherwise. Tools that apply workflow actions through these services (for example the agent and collaboration tools)
+  report a permission error for such users.
 - [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
   wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
   asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The
