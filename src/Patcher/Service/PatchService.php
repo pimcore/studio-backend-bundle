@@ -39,6 +39,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Updater\Service\UpdateServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\DataObject\FieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatchDataKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatcherActions;
@@ -70,7 +71,6 @@ final readonly class PatchService implements PatchServiceInterface
     private const array NON_WRITE_KEYS = [
         'id',
         'published',
-        'index',
         ElementSaveServiceInterface::INDEX_TASK,
     ];
 
@@ -269,17 +269,27 @@ final readonly class PatchService implements PatchServiceInterface
     }
 
     /**
-     * Any write other than publishing/unpublishing (and the index/task meta keys) requires `save`.
+     * Any write other than publishing/unpublishing requires `save`. This includes a patch without any
+     * field (a plain save still runs) and the `save`, `autoSave` and `version` tasks.
      */
     private function requiresSavePermission(array $data): bool
     {
+        $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
+        if ($task !== null && !in_array(
+            $task,
+            [ElementSaveTasks::PUBLISH->value, ElementSaveTasks::UNPUBLISH->value],
+            true
+        )) {
+            return true;
+        }
+
         foreach (array_keys($data) as $key) {
             if (!in_array($key, self::NON_WRITE_KEYS, true)) {
                 return true;
             }
         }
 
-        return false;
+        return $task === null && !array_key_exists('published', $data);
     }
 
     /**
