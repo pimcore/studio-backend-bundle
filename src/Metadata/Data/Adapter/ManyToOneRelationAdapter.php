@@ -144,6 +144,7 @@ final readonly class ManyToOneRelationAdapter implements
 
     private function isId(mixed $id): bool
     {
-        return is_int($id) || (is_string($id) && ctype_digit($id));
+        // PHP casts a string beyond the integer range to PHP_INT_MAX, which would name another element.
+        return is_int($id) || (is_string($id) && ctype_digit($id) && (int)$id < PHP_INT_MAX);
     }
 }

@@ -76,6 +76,18 @@ final class ManyToOneRelationAdapterTest extends Unit
     }
 
     /**
+     * PHP casts such a string to PHP_INT_MAX, so it would link the element with that id.
+     *
+     * @throws Exception
+     */
+    public function testDenormalizeRefusesAnIdBeyondTheIntegerRange(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->denormalize('object', ['id' => PHP_INT_MAX . '0', 'type' => 'object'], existingId: PHP_INT_MAX);
+    }
+
+    /**
      * @dataProvider storableValues
      *
      * @throws Exception
@@ -223,16 +235,17 @@ final class ManyToOneRelationAdapterTest extends Unit
     }
 
     /**
-     * Only id 13 exists, once per element type.
+     * Only one id exists (13 unless given), once per element type.
      *
      * @throws Exception
      */
     private function denormalize(
         string $metadataType,
         mixed $value,
-        bool $hasViewAccess = true
+        bool $hasViewAccess = true,
+        int $existingId = self::ID
     ): ?ElementInterface {
-        $target = ['getId' => self::ID, 'isAllowed' => $hasViewAccess];
+        $target = ['getId' => $existingId, 'isAllowed' => $hasViewAccess];
         $elements = [
             'asset' => $this->makeEmpty(Image::class, $target + ['getType' => 'image']),
             'document' => $this->makeEmpty(Page::class, $target + ['getType' => 'page']),
@@ -241,7 +254,7 @@ final class ManyToOneRelationAdapterTest extends Unit
         $adapter = new ManyToOneRelationAdapter(
             $this->makeEmpty(ServiceResolverInterface::class, [
                 'getElementById' => static fn (string $type, int|string $id) =>
-                    (int)$id === self::ID ? $elements[$type] ?? null : null,
+                    (int)$id === $existingId ? $elements[$type] ?? null : null,
             ]),
             $this->makeEmpty(ElementDataServiceInterface::class)
         );
