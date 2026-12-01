@@ -265,7 +265,9 @@ final class UploadServiceTest extends Unit
             $assetResolver ?? $this->makeEmpty(AssetResolverInterface::class),
             $assetServiceResolver ?? $this->makeEmpty(AssetServiceResolverInterface::class),
             $this->makeEmpty(JobExecutionAgentInterface::class),
-            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
+            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class, [
+                'getValidKey' => static fn (string $key): string => $key,
+            ]),
             $this->makeEmpty(StorageServiceInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
         );
