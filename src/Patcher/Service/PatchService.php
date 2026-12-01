@@ -49,7 +49,9 @@ use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use function array_key_exists;
+use function array_keys;
 use function count;
+use function in_array;
 use function sprintf;
 
 /**
@@ -58,6 +60,19 @@ use function sprintf;
 final readonly class PatchService implements PatchServiceInterface
 {
     use ValidateObjectDataTrait;
+
+    private const string KEY_KEY = 'key';
+
+    private const string PARENT_ID_KEY = 'parentId';
+
+    private const array SETTINGS_KEYS = ['locked', 'childrenSortBy', 'childrenSortOrder'];
+
+    private const array NON_WRITE_KEYS = [
+        'id',
+        'published',
+        'index',
+        ElementSaveServiceInterface::INDEX_TASK,
+    ];
 
     public function __construct(
         private AdapterLoaderInterface $adapterLoader,
@@ -146,15 +161,10 @@ final readonly class PatchService implements PatchServiceInterface
         array $elementPatchData,
         UserInterface $user,
     ): void {
-        // Writing object field data requires the workspace `save` permission. Publish/unpublish
-        // (PublishAdapter) and the other adapters enforce their own permissions inside the try
-        // below; their ForbiddenException is re-thrown so it is not masked as a 500.
-        if ($element instanceof Concrete && isset($elementPatchData[UpdateServiceInterface::EDITABLE_DATA_KEY])) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
-        } elseif ($element instanceof Asset) {
-            // Assets have no workspace `save` permission; `publish` is their edit/write permission.
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        }
+        // Write permissions are checked for every field before any adapter or data write runs.
+        // Publish/unpublish is additionally gated by PublishAdapter inside the try below; its
+        // ForbiddenException is re-thrown so it is not masked as a 500.
+        $this->checkPatchPermissions($element, $elementType, $elementPatchData, $user);
 
         try {
             if (isset($elementPatchData[UpdateServiceInterface::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
@@ -207,6 +217,69 @@ final readonly class PatchService implements PatchServiceInterface
             PatcherActions::REMOVE->value => $this->handleRemoval($existingMap, $newData, $dataKey),
             default => $newData
         };
+    }
+
+    /**
+     * Writing to a document or data object requires `save` (unless the payload only publishes or
+     * unpublishes it), assets require `publish`. Renaming requires `rename`, moving requires `create`
+     * on the destination and changing the lock or children sorting requires `settings`.
+     *
+     * @throws ForbiddenException|NotFoundException
+     */
+    private function checkPatchPermissions(
+        ElementInterface $element,
+        string $elementType,
+        array $data,
+        UserInterface $user
+    ): void {
+        if ($element instanceof Asset) {
+            // Assets have no workspace `save` permission; `publish` is their edit/write permission.
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
+        } elseif ($this->requiresSavePermission($data)) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
+        }
+
+        if (array_key_exists(self::KEY_KEY, $data) && $data[self::KEY_KEY] !== $element->getKey()) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
+        }
+
+        if (array_key_exists(self::PARENT_ID_KEY, $data) && $data[self::PARENT_ID_KEY] !== null) {
+            $parentId = (int)$data[self::PARENT_ID_KEY];
+            if ($parentId !== $element->getParentId()) {
+                $destination = $this->elementService->getElementById($elementType, $parentId);
+                $this->securityService->hasElementPermission(
+                    $destination,
+                    $user,
+                    ElementPermissions::CREATE_PERMISSION
+                );
+            }
+        }
+
+        foreach (self::SETTINGS_KEYS as $settingsKey) {
+            if (array_key_exists($settingsKey, $data)) {
+                $this->securityService->hasElementPermission(
+                    $element,
+                    $user,
+                    ElementPermissions::SETTINGS_PERMISSION
+                );
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Any write other than publishing/unpublishing (and the index/task meta keys) requires `save`.
+     */
+    private function requiresSavePermission(array $data): bool
+    {
+        foreach (array_keys($data) as $key) {
+            if (!in_array($key, self::NON_WRITE_KEYS, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
