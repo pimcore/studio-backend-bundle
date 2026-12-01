@@ -13,10 +13,10 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Mcp\Tool;
 
-use function array_key_exists;
 use function count;
 use function in_array;
 use function is_array;
+use function trigger_deprecation;
 
 /**
  * Repairs two systematic defects in the generated tool input schemas.
@@ -38,6 +38,10 @@ use function is_array;
  * Apply this centrally, where tools are registered with the MCP server, rather than per
  * parameter: in the Pimcore Agent Bundle the defect affected 35 parameters across 15 tools, and
  * normalising at registration keeps it fixed for tools added later.
+ *
+ * @deprecated since 2026.4, will be removed in 2027.1. mcp/sdk 0.10 keeps `{}` and `[]` apart,
+ *             so an object parameter no longer has to accept `array`; the bundle's own servers
+ *             only let a null default accept null.
  */
 final class ToolInputSchemaNormalizer
 {
@@ -53,22 +57,27 @@ final class ToolInputSchemaNormalizer
      */
     public static function normalize(array $schema): array
     {
+        trigger_deprecation(
+            'pimcore/studio-backend-bundle',
+            '2026.4',
+            'The class "%s" is deprecated and will be removed in 2027.1; mcp/sdk 0.10 does not need it.',
+            self::class
+        );
+
         $properties = $schema['properties'] ?? null;
         if (!is_array($properties)) {
             return $schema;
         }
 
-        $required = is_array($schema['required'] ?? null) ? $schema['required'] : [];
-
         foreach ($properties as $name => $property) {
             if (is_array($property)) {
-                $properties[$name] = self::widenType($property, in_array($name, $required, true));
+                $properties[$name] = self::allowArrayForObject($property);
             }
         }
 
         $schema['properties'] = $properties;
 
-        return $schema;
+        return NullDefaultSchemaNormalizer::normalize($schema);
     }
 
     /**
@@ -76,7 +85,7 @@ final class ToolInputSchemaNormalizer
      *
      * @return array<string, mixed>
      */
-    private static function widenType(array $property, bool $isRequired): array
+    private static function allowArrayForObject(array $property): array
     {
         $declared = $property['type'] ?? null;
         if ($declared === null) {
@@ -89,22 +98,8 @@ final class ToolInputSchemaNormalizer
             $types[] = 'array';
         }
 
-        if (self::advertisesNullDefault($property, $isRequired) && !in_array('null', $types, true)) {
-            $types[] = 'null';
-        }
-
         $property['type'] = count($types) === 1 ? $types[0] : $types;
 
         return $property;
-    }
-
-    /**
-     * @param array<string, mixed> $property
-     */
-    private static function advertisesNullDefault(array $property, bool $isRequired): bool
-    {
-        return !$isRequired
-            && array_key_exists('default', $property)
-            && $property['default'] === null;
     }
 }

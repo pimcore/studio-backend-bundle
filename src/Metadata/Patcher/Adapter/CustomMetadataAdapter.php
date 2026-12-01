@@ -162,13 +162,16 @@ final class CustomMetadataAdapter implements PatchAdapterInterface
             }
         }
 
+        $data = $metadata['data'] ?? null;
+
         return [
             'name' => $metadata['name'],
             'language' => $metadata['language'] ?? '',
             'type' => $type,
-            'data' => $metadata['data'] ?
-                $this->dataResolverService->denormalizeData($metadata, $user, $type, [], true) :
-                null,
+            // false, 0 and "0" are values; only null and '' mean empty
+            'data' => $data === null || $data === '' ?
+                null :
+                $this->dataResolverService->denormalizeData($metadata, $user, $type, [], true),
         ];
     }
 

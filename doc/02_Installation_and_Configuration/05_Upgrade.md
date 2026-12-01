@@ -12,6 +12,50 @@ The following steps are necessary during updating to newer versions.
   (HTTP 500) before. The check runs when the value is converted, so on `PUT /assets/{id}` it comes before the
   `pre_set.asset_custom_metadata` event: a listener can no longer turn a list or object sent for such a metadata into a
   scalar. Such a listener has to convert the value in the request or in a custom data definition (`transformSetterData`).
+- [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
+  `^0.7 || ^0.8 || ^0.9`).
+  - Update with `composer update -W`, so that a locked older SDK is replaced.
+  - mcp/sdk 0.10 moved its classes without aliases. Change the imports in your own tools and servers:
+
+    | Before | After |
+    |---|---|
+    | `Mcp\Capability\Attribute\McpTool` | `Mcp\Server\Capability\Attribute\McpTool` |
+    | `Mcp\Capability\Attribute\Schema` | `Mcp\Server\Capability\Attribute\Schema` |
+    | `Mcp\Capability\*` | `Mcp\Server\Capability\*` |
+    | `Mcp\Server` (the class) | `Mcp\Server\Server` |
+    | `Mcp\Event\*` | `Mcp\Server\Event\*` |
+    | `Mcp\JsonRpc\MessageFactory` | `Mcp\Schema\MessageFactory` |
+    | `Mcp\Exception\ToolCallException` | `Mcp\Server\Exception\ToolCallException` |
+    | `Mcp\Exception\*` | `Mcp\Server\Exception\*`, `Mcp\Client\Exception\*` or `Mcp\Schema\Exception\*` |
+
+    The result and content classes under `Mcp\Schema\` (`CallToolResult`, `TextContent`, `ToolAnnotations`, ...) keep
+    their names. The [mcp/sdk changelog](https://github.com/modelcontextprotocol/php-sdk/blob/main/CHANGELOG.md)
+    has the full list.
+  - A tagged tool whose method still uses `Mcp\Capability\Attribute\McpTool` stops the container compile.
+  - Behaviour changes of mcp/sdk 0.10 your tools may meet:
+    - A parameter typed `mixed`, `object` or not at all receives `\stdClass` for a JSON object. A parameter typed
+      `array` receives arrays at every level, as before.
+    - A nullable parameter with a default receives `null` when the client sends `null`.
+    - `CallToolResult` sends an explicit `structuredContent: null`. Leave the argument out when there is none.
+    - A session saved by the earlier SDK is not accepted: the client reconnects. JSON-RPC batches are refused.
+  - On the Studio MCP servers, an object parameter no longer accepts an array: a client sends `{}`, `null` or leaves
+    the parameter out, not `[]`.
+  - On the Studio MCP servers, arguments that do not fit a tool are answered as a tool error (`isError: true`)
+    instead of the JSON-RPC error `-32602`.
+  - On the Studio MCP servers, the `arguments` of a `tools/call` request are an object or left out. `"arguments": []`
+    and `"arguments": null` are refused with `-32602`, also for tools without parameters; send `{}` or leave
+    `arguments` out.
+- [MCP] On the configured Studio MCP servers, an MCP session belongs to the user who initialized it. A request with
+  that `Mcp-Session-Id` from another user is answered with `404`, like an unknown session. A session initialized before
+  the update is answered with `404` as well; the client initializes a new one.
+- [MCP] Deprecated: `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer` and
+  `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer`. mcp/sdk 0.10 keeps `{}` and `[]` apart,
+  so declare an object parameter with `#[Schema(type: 'object')]` instead. Both keep working on 2026.x, raise a
+  deprecation and are removed in 2027.1.
+- [Tags] Changed: the element tag endpoints (list `GET /pimcore-studio/api/tags/{elementType}/{id}`, assign,
+  unassign and batch) require the permission of the element type (`assets`, `documents` or `objects`) in addition to
+  the tag permission, as the other element endpoints do. A user without it receives `403`. These endpoints also
+  answer `403` (before: `422`) for an element type they do not know.
 - [Perspectives] Changed: creating, updating or deleting a perspective or element tree widget that cannot be written
   now fails with `NotWriteableException` (HTTP 500) and stores nothing. This covers definitions from configuration
   files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls

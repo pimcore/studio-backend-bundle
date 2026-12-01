@@ -328,10 +328,10 @@ configuration here; they are issued at runtime by the consuming bundle.
 Use the `mcp/sdk` package attributes to define tools:
 
 ```php
-use Mcp\Attribute\McpTool;
-use Mcp\Attribute\Schema;
-use Mcp\Types\CallToolResult;
-use Mcp\Types\TextContent;
+use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\Result\CallToolResult;
+use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 
 final readonly class MyTool
 {
@@ -364,12 +364,16 @@ services:
 Build a server using the SDK, referencing your tool classes:
 
 ```php
-use Mcp\Server;
-use Mcp\ServerBuilder;
+use Mcp\Server\Server;
+use Mcp\Server\Session\Psr16SessionStore;
 
-$builder = new ServerBuilder('my-bundle-mcp', '1.0.0');
-$builder->addTool([MyTool::class, 'execute']);
-$server = $builder->build();
+$server = Server::builder()
+    ->setServerInfo('my-bundle-mcp', '1.0.0')
+    // Without a session store, mcp/sdk serves clients of protocol versions up to 2025-11-25 without sessions.
+    ->setSession(new Psr16SessionStore($psr16Cache))
+    ->setContainer($container)
+    ->addTool([MyTool::class, 'execute'])
+    ->build();
 ```
 
 ### Step 4: Create Controller
@@ -377,7 +381,7 @@ $server = $builder->build();
 Route the controller under `/pimcore-mcp/<bundle-name>`:
 
 ```php
-use Mcp\Server;
+use Mcp\Server\Server;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Symfony\Component\Routing\Attribute\Route;
 

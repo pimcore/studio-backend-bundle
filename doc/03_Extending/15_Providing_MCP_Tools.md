@@ -18,19 +18,26 @@ expose them and who may use them is configured at runtime.
 
 ## The contract
 
-A tool is a plain service with a public method carrying the `Mcp\Capability\Attribute\McpTool` attribute; the
+A tool is a plain service with a public method carrying the `Mcp\Server\Capability\Attribute\McpTool` attribute; the
 method returns an `Mcp\Schema\Result\CallToolResult`. There is **no bundle-specific interface** — you use the SDK
-types directly. Parameters are described with `Mcp\Capability\Attribute\Schema`, and the input JSON Schema is
+types directly. Parameters are described with `Mcp\Server\Capability\Attribute\Schema`, and the input JSON Schema is
 inferred from them.
+
+The bundle requires `mcp/sdk` `^0.10`. A tagged tool that still imports the attribute from its place before 0.10
+(`Mcp\Capability\Attribute\McpTool`) stops the container compile, see
+[Upgrade to 2026.4.0](../02_Installation_and_Configuration/05_Upgrade.md).
+
+An object parameter is declared with `#[Schema(type: 'object')]` and typed `array`: the server then accepts `{}` and
+rejects a list, and the method receives arrays at every level.
 
 ```php
 namespace App\Mcp\Tool;
 
-use Mcp\Capability\Attribute\McpTool;
-use Mcp\Capability\Attribute\Schema;
 use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\ToolAnnotations;
+use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 use Pimcore\Model\DataObject;
 
 final class GetObjectNameTool
@@ -106,9 +113,12 @@ cannot be checked. Listing tools and calling read-only tools are not limited. Th
 
 ## Results and errors
 
+Arguments that do not fit the input schema or the parameter types are answered as a tool error (`isError: true`)
+with the reason, so the calling model can correct the call. The method is not called.
+
 Return a `CallToolResult` built from `TextContent` (or other `Mcp\Schema\Content\*` types). For a tool-level
 failure the caller should see, return a result with `isError: true` and a message you are happy to expose, or
-throw `Mcp\Exception\ToolCallException` (the SDK converts it to an error result). **Uncaught exceptions are
+throw `Mcp\Server\Exception\ToolCallException` (the SDK converts it to an error result). **Uncaught exceptions are
 sanitized by a shared terminal error boundary** that forwards no internal exception message, so never rely on an
 exception message reaching the caller.
 
