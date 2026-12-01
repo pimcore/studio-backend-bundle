@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Asset\Repository\CloneDescendantsReposito
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\AssetServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\CloneJobFactoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\CloneService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Asset;
 use Pimcore\Model\Asset\Folder;
@@ -61,6 +62,29 @@ final class CloneServiceTest extends Unit
         );
 
         $this->assertSame($expectedLookupPath, $lookedUpPath);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneElementChecksCreateForTheGivenUser(): void
+    {
+        $user = $this->makeEmpty(UserInterface::class);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $u === null,
+        ]);
+        $lookedUpPath = null;
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        $thrown = null;
+        try {
+            $service->cloneElement($this->makeEmpty(Asset::class), $parent, $user);
+        } catch (\Throwable $e) {
+            $thrown = $e;
+        }
+
+        $this->assertInstanceOf(ForbiddenException::class, $thrown);
     }
 
     /**
