@@ -1,0 +1,40 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * This source file is available under the terms of the
+ * Pimcore Open Core License (POCL)
+ * Full copyright and license information is available in
+ * LICENSE.md which is distributed with this source code.
+ *
+ *  @copyright  Copyright (c) Pimcore GmbH (https://www.pimcore.com)
+ *  @license    Pimcore Open Core License (POCL)
+ */
+
+namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data;
+
+use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Element\ValidationException;
+
+/**
+ * Runs the validation core runs on an owner's save while an edit of a related object can still be refused,
+ * as the owner itself is written only after that object is saved.
+ *
+ * @internal
+ */
+interface OwnerSaveValidatorInterface
+{
+    /**
+     * @param string $action 'add' or 'remove', named in the refusal
+     * @param array{value: mixed}|null $planned the owner field's value after the edit, null when it stays
+     *
+     * @throws ValidationException
+     */
+    public function assertSaveAllowed(
+        Concrete $owner,
+        Concrete $element,
+        string $ownerFieldName,
+        string $action,
+        ?array $planned
+    ): void;
+}

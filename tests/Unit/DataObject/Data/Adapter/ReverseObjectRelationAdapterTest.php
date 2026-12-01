@@ -21,6 +21,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResol
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ReverseObjectRelationAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\EventSubscriber\OwnerWriteSubscriber;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerSaveValidator;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueue;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
@@ -1452,22 +1453,28 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $ownersById[$owner->getId()] = $owner;
         }
 
+        $concreteObjectResolver = $this->makeEmpty(ConcreteObjectResolverInterface::class, [
+            'getById' => static fn (int $id): ?Concrete => $ownersById[$id] ?? null,
+        ]);
+        $dataObjectServiceResolver ??= $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+            'useInheritedValues' => static fn (bool $inherit, callable $fn, array $args = []): mixed
+                => $fn(...$args),
+        ]);
         $adapter = new ReverseObjectRelationAdapter(
             $this->makeEmpty(ClassDefinitionResolverInterface::class, ['getByName' => $owners[0]->getClass()]),
-            $this->makeEmpty(ConcreteObjectResolverInterface::class, [
-                'getById' => static fn (int $id): ?Concrete => $ownersById[$id] ?? null,
-            ]),
-            $dataObjectServiceResolver ?? $this->makeEmpty(DataObjectServiceResolverInterface::class, [
-                'useInheritedValues' => static fn (bool $inherit, callable $fn, array $args = []): mixed
-                    => $fn(...$args),
-            ]),
+            $concreteObjectResolver,
+            $dataObjectServiceResolver,
             $logger ?? $this->makeEmpty(LoggerInterface::class),
             $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => $remainingRelations]),
             $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $this->makeEmpty(UserInterface::class, ['getId' => 1]),
             ]),
             $ownerWriteQueue = new OwnerWriteQueue(),
-            $eventDispatcher ?? new EventDispatcher()
+            new OwnerSaveValidator(
+                $concreteObjectResolver,
+                $dataObjectServiceResolver,
+                $eventDispatcher ?? new EventDispatcher()
+            )
         );
         $subscriber = new OwnerWriteSubscriber($ownerWriteQueue);
 

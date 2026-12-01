@@ -1,0 +1,221 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * This source file is available under the terms of the
+ * Pimcore Open Core License (POCL)
+ * Full copyright and license information is available in
+ * LICENSE.md which is distributed with this source code.
+ *
+ *  @copyright  Copyright (c) Pimcore GmbH (https://www.pimcore.com)
+ *  @license    Pimcore Open Core License (POCL)
+ */
+
+namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data;
+
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
+use Pimcore\Event\DataObjectEvents;
+use Pimcore\Event\Model\DataObjectEvent;
+use Pimcore\Model\DataObject\ClassDefinition\Data;
+use Pimcore\Model\DataObject\ClassDefinition\Data\CalculatedValue;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Link;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Relations\AbstractRelations;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ReverseObjectRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Helper\UnloadedRelation;
+use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\PreGetValueHookInterface;
+use Pimcore\Model\Element\ValidationException;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use function implode;
+use function method_exists;
+use function spl_object_id;
+use function sprintf;
+use function ucfirst;
+
+/**
+ * @internal
+ */
+final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
+{
+    public function __construct(
+        private ConcreteObjectResolverInterface $concreteObjectResolver,
+        private DataObjectServiceResolverInterface $dataObjectServiceResolver,
+        private EventDispatcherInterface $eventDispatcher
+    ) {
+    }
+
+    /**
+     * The owner field itself is checked only for an addition (its planned value, never empty): a removal only
+     * drops entries, and its mandatory check is the caller's. As on save, PRE_UPDATE_VALIDATION_EXCEPTION
+     * listeners judge the refusals, with the owner field holding its planned value.
+     */
+    public function assertSaveAllowed(
+        Concrete $owner,
+        Concrete $element,
+        string $ownerFieldName,
+        string $action,
+        ?array $planned
+    ): void {
+        $omitMandatoryCheck = $owner->getOmitMandatoryCheck();
+        $refusals = [];
+        $fieldOf = [];
+        foreach ($owner->getClass()->getFieldDefinitions() as $fieldDefinition) {
+            $fieldName = $fieldDefinition->getName();
+
+            try {
+                if ($fieldName === $ownerFieldName) {
+                    if ($action === 'add' && $planned !== null) {
+                        $fieldDefinition->checkValidity($planned['value'], true);
+                    }
+
+                    continue;
+                }
+
+                $this->assertFieldValid($owner, $fieldDefinition, $omitMandatoryCheck);
+            } catch (ValidationException $e) {
+                $refusals[] = $e;
+                $fieldOf[spl_object_id($e)] = $fieldName;
+            }
+        }
+
+        $event = new DataObjectEvent($owner, [
+            'validationExceptions' => $refusals,
+            'message' => 'Validation failed: ',
+            'separator' => ' / ',
+        ]);
+        $this->withPlannedOwnerValue(
+            $owner,
+            $ownerFieldName,
+            $planned,
+            fn () => $this->eventDispatcher->dispatch($event, DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION)
+        );
+
+        $messages = [];
+        $first = null;
+        foreach ($event->getArgument('validationExceptions') ?? [] as $refusal) {
+            if (!$refusal instanceof ValidationException) {
+                continue;
+            }
+            $first ??= $refusal;
+            // a refusal a listener added belongs to no field
+            $fieldName = $fieldOf[spl_object_id($refusal)] ?? null;
+            $messages[] = sprintf(
+                '%sthe owner object [ %d ] refuses its save: %s',
+                $fieldName === null ? '' : sprintf('field [ %s ] of ', $fieldName),
+                $owner->getId(),
+                $refusal->getMessage()
+            );
+        }
+
+        if ($first !== null) {
+            throw new ValidationException(
+                sprintf(
+                    'Cannot %s the relation to object [ %d ] from the reverse side: %s',
+                    $action,
+                    $element->getId(),
+                    implode(' / ', $messages)
+                ),
+                previous: $first
+            );
+        }
+    }
+
+    /**
+     * Runs $fn while the owner field holds its planned value, the value it has when core's save dispatches the
+     * event, and restores the owner's own value after: the owner is written only once the edited object is saved.
+     *
+     * @param array{value: mixed}|null $planned
+     */
+    private function withPlannedOwnerValue(
+        Concrete $owner,
+        string $ownerFieldName,
+        ?array $planned,
+        callable $fn
+    ): void {
+        if ($planned === null) {
+            $fn();
+
+            return;
+        }
+
+        $getter = 'get' . ucfirst($ownerFieldName);
+        $setter = 'set' . ucfirst($ownerFieldName);
+
+        // with inheritance the getter may return a parent's value, which is not the owner's own
+        $ownValue = $owner->getClass()->getAllowInherit()
+            ? $this->dataObjectServiceResolver->useInheritedValues(
+                false,
+                static fn (): mixed => $owner->$getter()
+            )
+            : $owner->$getter();
+        $owner->$setter($planned['value']);
+
+        try {
+            $fn();
+        } finally {
+            $owner->$setter($ownValue);
+        }
+    }
+
+    /**
+     * Mirrors the check of one field in core's Concrete::update.
+     *
+     * @throws ValidationException
+     */
+    private function assertFieldValid(Concrete $owner, Data $fieldDefinition, bool $omitMandatoryCheck): void
+    {
+        if (
+            $fieldDefinition instanceof CalculatedValue
+            || ($fieldDefinition instanceof ReverseObjectRelation
+                && (!$fieldDefinition->getMandatory() || $omitMandatoryCheck))
+            || $this->isValidUnloadedRelation($owner, $fieldDefinition, $omitMandatoryCheck)
+        ) {
+            return;
+        }
+
+        $getter = 'get' . ucfirst($fieldDefinition->getName());
+        if (!method_exists($owner, $getter)) {
+            return;
+        }
+
+        $params = $fieldDefinition instanceof Link ? ['resetInvalidFields' => true] : [];
+        $value = $owner->$getter();
+
+        try {
+            $fieldDefinition->checkValidity($value, $omitMandatoryCheck, $params);
+        } catch (ValidationException $e) {
+            if (
+                !$owner->getClass()->getAllowInherit()
+                || !$fieldDefinition->supportsInheritance()
+                || !$fieldDefinition->isEmpty($value)
+            ) {
+                throw $e;
+            }
+
+            $this->dataObjectServiceResolver->useInheritedValues(
+                true,
+                static fn () => $fieldDefinition->checkValidity($owner->$getter(), $omitMandatoryCheck, $params)
+            );
+        }
+    }
+
+    /**
+     * As core's save: a lazy loaded relation not read in this request is judged by its stored rows instead of
+     * loading every related element. A pre get value hook may replace the stored value, so it is loaded then.
+     */
+    private function isValidUnloadedRelation(Concrete $owner, Data $fieldDefinition, bool $omitMandatoryCheck): bool
+    {
+        return $fieldDefinition instanceof AbstractRelations
+            && !$owner instanceof PreGetValueHookInterface
+            && !$owner->isLazyKeyLoaded($fieldDefinition->getName())
+            && UnloadedRelation::isValid(
+                $fieldDefinition,
+                $owner,
+                [],
+                $fieldDefinition->getMandatory() && !$omitMandatoryCheck,
+                $this->concreteObjectResolver->doGetInheritedValues($owner),
+                false
+            );
+    }
+}

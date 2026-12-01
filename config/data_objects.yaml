@@ -65,6 +65,9 @@ services:
   Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueueInterface:
     class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueue
 
+  Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerSaveValidatorInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerSaveValidator
+
   #
   # Legacy Services
   #
