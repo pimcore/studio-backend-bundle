@@ -95,60 +95,74 @@ final readonly class UpdateService implements UpdateServiceInterface
         $this->checkPropertiesPermission($element, $user, $data);
 
         try {
-            if (isset($data[self::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
-                $this->objectDataService->updateEditableData(
-                    $element,
-                    $data[self::EDITABLE_DATA_KEY],
-                    $user,
-                    ElementSaveTasks::appliesRemoteChanges($task)
-                );
-                unset($data[self::EDITABLE_DATA_KEY]);
-            }
-
-            if ($element instanceof Document && !$element instanceof Folder) {
-                $this->applyPublishedSetting($element, $data, $user);
-                $this->documentDataService->updateDocumentData($element, $data, $user);
-                unset($data[DocumentFieldKeys::EDITABLE_DATA->value], $data[DocumentFieldKeys::SETTINGS_DATA->value]);
-            }
-
-            foreach ($this->adapterLoader->loadAdapters($elementType) as $adapter) {
-                $adapter->update($element, $data);
-            }
-
-            $coauthor = $this->coauthorService->extractFromPayload($data);
-
-            try {
-                $save = function () use ($element, $user, $task, $data): void {
-                    $this->elementSaveService->save($element, $user, $task);
-
-                    if (isset($data['index'])) {
-                        $this->indexService->indexRelatedElements($element, $data['index']);
-                    }
-                };
-
-                $this->coauthorService->runWithCoauthor($coauthor, $save);
-            } catch (DuplicateFullPathException) {
-                throw new ElementExistsException(
-                    message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())
-                );
-            } catch (ValidationException $e) {
-                throw new FieldValidationFailedException(
-                    $e->getMessage(),
-                    previous: $e,
-                    viewableLanguages: $this->getViewableLanguages($this->languageService, $element, $user)
-                );
-            } catch (ForbiddenException $e) {
-                // Publish/unpublish permission is checked inside elementSaveService->save();
-                // re-throw so it stays a 403 instead of being masked as a 500 below.
-                throw $e;
-            } catch (Exception $e) {
-                throw new ElementSavingFailedException($id, $e->getMessage());
-            }
+            $this->applyAndSave($element, $elementType, $id, $data, $user, $task);
         } finally {
             // a refused save leaves the edit's pending owner writes unrun
             if ($element instanceof Concrete) {
                 $this->ownerWriteQueue->discard($element);
             }
+        }
+    }
+
+    /**
+     * @throws ElementSavingFailedException|FieldValidationFailedException|ForbiddenException
+     */
+    private function applyAndSave(
+        ElementInterface $element,
+        string $elementType,
+        int $id,
+        array $data,
+        UserInterface $user,
+        ?string $task
+    ): void {
+        if (isset($data[self::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
+            $this->objectDataService->updateEditableData(
+                $element,
+                $data[self::EDITABLE_DATA_KEY],
+                $user,
+                ElementSaveTasks::appliesRemoteChanges($task)
+            );
+            unset($data[self::EDITABLE_DATA_KEY]);
+        }
+
+        if ($element instanceof Document && !$element instanceof Folder) {
+            $this->applyPublishedSetting($element, $data, $user);
+            $this->documentDataService->updateDocumentData($element, $data, $user);
+            unset($data[DocumentFieldKeys::EDITABLE_DATA->value], $data[DocumentFieldKeys::SETTINGS_DATA->value]);
+        }
+
+        foreach ($this->adapterLoader->loadAdapters($elementType) as $adapter) {
+            $adapter->update($element, $data);
+        }
+
+        $coauthor = $this->coauthorService->extractFromPayload($data);
+
+        try {
+            $save = function () use ($element, $user, $task, $data): void {
+                $this->elementSaveService->save($element, $user, $task);
+
+                if (isset($data['index'])) {
+                    $this->indexService->indexRelatedElements($element, $data['index']);
+                }
+            };
+
+            $this->coauthorService->runWithCoauthor($coauthor, $save);
+        } catch (DuplicateFullPathException) {
+            throw new ElementExistsException(
+                message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())
+            );
+        } catch (ValidationException $e) {
+            throw new FieldValidationFailedException(
+                $e->getMessage(),
+                previous: $e,
+                viewableLanguages: $this->getViewableLanguages($this->languageService, $element, $user)
+            );
+        } catch (ForbiddenException $e) {
+            // Publish/unpublish permission is checked inside elementSaveService->save();
+            // re-throw so it stays a 403 instead of being masked as a 500 below.
+            throw $e;
+        } catch (Exception $e) {
+            throw new ElementSavingFailedException($id, $e->getMessage());
         }
     }
 

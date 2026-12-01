@@ -313,6 +313,23 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * Without the owner field's definition there is no validation to run ahead; the owner is written as before.
+     *
+     * @throws Exception
+     */
+    public function testAdditionToAnOwnerWithoutTheFieldDefinitionIsWritten(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToOne(mandatory: false), null);
+        $owner->setClass((new ClassDefinition())->setId('owner'));
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
+
+        $this->assertSame($element, $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
      * @throws Exception
      */
     public function testRejectedRemovalLeavesEarlierOwnersUntouched(): void
