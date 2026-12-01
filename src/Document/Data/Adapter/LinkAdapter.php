@@ -44,7 +44,7 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
     private const string DIRECT_KEY = 'direct';
 
-    private const array SETTINGS_FIELDS = [
+    private const array ALLOWED_SETTINGS_KEYS = [
         self::LINK_TYPE_KEY,
         self::INTERNAL_TYPE_KEY,
         self::INTERNAL_KEY,
@@ -68,7 +68,7 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
         $settings = $this->setLinkData($data[DocumentFieldKeys::SETTINGS_DATA->value]);
 
-        $document->setValues(array_intersect_key($settings, array_flip(self::SETTINGS_FIELDS)));
+        $document->setValues(array_intersect_key($settings, array_flip(self::ALLOWED_SETTINGS_KEYS)));
     }
 
     public function normalizeSettings(Document $document): ?SettingsDataInterface
