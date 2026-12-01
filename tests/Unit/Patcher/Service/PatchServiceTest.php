@@ -234,6 +234,20 @@ final class PatchServiceTest extends Unit
         $this->assertContains('settings', $this->checked);
     }
 
+    public function testIdOnlyPatchWithoutSaveIsDenied(): void
+    {
+        $this->denied = ['save'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(DocumentFolder::class, 'old', 1),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2],
+            $this->user
+        );
+    }
+
     private function expectNothingWritten(): void
     {
         $this->adapterLoader->expects($this->never())->method('loadAdapters');
