@@ -153,7 +153,6 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
         }
 
         $this->setContentMainDocument($document, $settings, $user);
-        $this->setPublished($document, $settings, $user);
         $document->setValues(
             array_intersect_key($settings, array_flip($this->getAllowedSettingsKeys($document)))
         );
@@ -222,28 +221,6 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
         } catch (Exception $exception) {
             throw new ElementSavingFailedException($document->getId(), $exception->getMessage(), $exception);
         }
-    }
-
-    /**
-     * @throws ForbiddenException
-     */
-    private function setPublished(PageSnippet $document, array $settings, UserInterface $user): void
-    {
-        if (!isset($settings[self::PUBLISHED_KEY])) {
-            return;
-        }
-
-        $published = (bool) $settings[self::PUBLISHED_KEY];
-        if ($published === $document->isPublished()) {
-            return;
-        }
-
-        $this->securityService->hasElementPermission(
-            $document,
-            $user,
-            $published ? ElementPermissions::PUBLISH_PERMISSION : ElementPermissions::UNPUBLISH_PERMISSION
-        );
-        $document->setPublished($published);
     }
 
     private function setEditableData(PageSnippet $document, array $data): void
