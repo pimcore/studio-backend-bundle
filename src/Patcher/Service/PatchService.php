@@ -226,27 +226,30 @@ final readonly class PatchService implements PatchServiceInterface
 
     /**
      * Writing to a document or data object requires `save` (unless the payload only publishes or
-     * unpublishes it), assets require `publish`. Publishing or unpublishing a document or data object
-     * requires `publish` or `unpublish`. Renaming, moving and the tree settings are checked by the
-     * placement permission service.
+     * unpublishes a publishable element), assets require `publish`. Publishing or unpublishing a document
+     * or data object, by the `published` flag or by the `publish`/`unpublish` task, requires `publish` or
+     * `unpublish`. Renaming, moving and the tree settings are checked by the placement permission service.
      *
      * @throws ForbiddenException
      */
     private function checkPatchPermissions(ElementInterface $element, array $data, UserInterface $user): void
     {
+        $publishable = $element instanceof Concrete || $element instanceof Document;
         if ($element instanceof Asset) {
             // Assets have no workspace `save` permission; `publish` is their edit/write permission.
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
-        } elseif ($this->requiresSavePermission($data)) {
+        } elseif (!$publishable || $this->requiresSavePermission($data)) {
+            // Elements that cannot be published (e.g. data object folders) are still saved, so even a
+            // publish-only payload is a write for them.
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
         }
 
+        if (!$publishable) {
+            return;
+        }
+
         // Checked here as well, so a denied publish/unpublish cannot fail after other adapters have mutated state.
-        if (
-            array_key_exists(self::PUBLISHED_KEY, $data)
-            && ($element instanceof Concrete || $element instanceof Document)
-            && is_bool($data[self::PUBLISHED_KEY])
-        ) {
+        if (array_key_exists(self::PUBLISHED_KEY, $data) && is_bool($data[self::PUBLISHED_KEY])) {
             $this->securityService->hasElementPermission(
                 $element,
                 $user,
@@ -254,6 +257,13 @@ final readonly class PatchService implements PatchServiceInterface
                     ? ElementPermissions::PUBLISH_PERMISSION
                     : ElementPermissions::UNPUBLISH_PERMISSION
             );
+        }
+
+        $task = $data[ElementSaveServiceInterface::INDEX_TASK] ?? null;
+        if ($task === ElementSaveTasks::PUBLISH->value) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
+        } elseif ($task === ElementSaveTasks::UNPUBLISH->value) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::UNPUBLISH_PERMISSION);
         }
     }
 
