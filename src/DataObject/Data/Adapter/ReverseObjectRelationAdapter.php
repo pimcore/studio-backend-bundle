@@ -529,13 +529,14 @@ final readonly class ReverseObjectRelationAdapter implements
         ?array $planned,
         callable $fn
     ): void {
-        $getter = 'get' . ucfirst($ownerFieldName);
-        $setter = 'set' . ucfirst($ownerFieldName);
-        if ($planned === null || !method_exists($remoteObject, $getter) || !method_exists($remoteObject, $setter)) {
+        if ($planned === null) {
             $fn();
 
             return;
         }
+
+        $getter = 'get' . ucfirst($ownerFieldName);
+        $setter = 'set' . ucfirst($ownerFieldName);
 
         // with inheritance the getter may return a parent's value, which is not the owner's own
         $ownValue = $remoteObject->getClass()->getAllowInherit()

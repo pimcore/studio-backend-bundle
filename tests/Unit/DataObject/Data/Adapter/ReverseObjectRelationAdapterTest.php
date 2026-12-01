@@ -480,6 +480,31 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * An owner that no longer holds the edited object keeps its value, so the listeners see that value.
+     *
+     * @throws Exception
+     */
+    public function testListenersJudgeAnOwnerThatNoLongerHoldsTheElementWithItsValue(): void
+    {
+        $element = $this->makeElement();
+        $other = $this->makeEmpty(Concrete::class, ['getId' => self::ELEMENT_ID + 1]);
+        $owner = $this->makeOwner($this->makeManyToOne(mandatory: false), $other);
+        $dispatcher = new EventDispatcher();
+        $seen = [];
+        $dispatcher->addListener(
+            DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION,
+            static function (DataObjectEvent $event) use (&$seen): void {
+                $seen[] = $event->getObject()->getPublisher();
+            }
+        );
+
+        $this->callAdapter($element, $owner, remainingRelations: [], eventDispatcher: $dispatcher);
+
+        $this->assertSame([$other], $seen);
+        $this->assertSame($other, $owner->getPublisher());
+    }
+
+    /**
      * As on save, the listeners run for an owner without refusals too, and a refusal one of them adds refuses the
      * edit before anything is written.
      *
