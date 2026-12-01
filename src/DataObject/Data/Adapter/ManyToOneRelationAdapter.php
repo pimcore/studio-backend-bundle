@@ -62,12 +62,12 @@ final readonly class ManyToOneRelationAdapter implements SetterDataInterface, Da
             return null;
         }
 
-        $element = $this->findTarget($relationData);
-        if ($element === null) {
+        $target = $this->findTarget($relationData);
+        if ($target === null) {
             $this->targetRefusalService->refuse($key, $relationData);
         }
 
-        return $element;
+        return $target;
     }
 
     public function normalize(mixed $value, Data $fieldDefinition): mixed
