@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Property\Repository;
 
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Property\MappedParameter\PropertiesParameters;
@@ -40,6 +41,9 @@ interface PropertyRepositoryInterface
 
     public function listProperties(PropertiesParameters $parameters): PropertiesListing;
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public function updateElementProperties(ElementInterface $element, array $data): void;
 
     /**
