@@ -47,6 +47,7 @@ final class UnassignController extends AbstractApiController
      */
     #[Route('/tags/{elementType}/{id}/{tagId}', name: 'pimcore_studio_api_unassign_element_tag', methods: ['DELETE'])]
     #[IsGranted(UserPermissions::TAGS_ASSIGNMENT->value)]
+    #[IsGranted(UserPermissions::ELEMENT_TYPE_PERMISSION->value)]
     #[Delete(
         path: self::PREFIX . '/tags/{elementType}/{id}/{tagId}',
         operationId: 'tag_unassign_from_element',
@@ -58,6 +59,7 @@ final class UnassignController extends AbstractApiController
     #[IdParameter]
     #[IdParameter(type: 'tag', name: 'tagId')]
     #[DefaultResponses([
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::UNAUTHORIZED,
     ])]
     public function unassignTag(
