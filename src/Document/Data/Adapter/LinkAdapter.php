@@ -26,6 +26,7 @@ use Pimcore\Model\Document\Link;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function array_key_exists;
 
 /**
  * @internal
@@ -42,6 +43,13 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
     private const string INTERNAL_KEY = 'internal';
 
     private const string DIRECT_KEY = 'direct';
+
+    private const array ALLOWED_SETTINGS_KEYS = [
+        self::LINK_TYPE_KEY,
+        self::INTERNAL_TYPE_KEY,
+        self::INTERNAL_KEY,
+        self::DIRECT_KEY,
+    ];
 
     public function __construct(
         private ServiceResolverInterface $elementService,
@@ -60,8 +68,7 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
         $settings = $this->setLinkData($data[DocumentFieldKeys::SETTINGS_DATA->value]);
 
-        unset($settings[self::PATH_KEY]);
-        $document->setValues($settings);
+        $document->setValues(array_intersect_key($settings, array_flip(self::ALLOWED_SETTINGS_KEYS)));
     }
 
     public function normalizeSettings(Document $document): ?SettingsDataInterface
@@ -82,7 +89,12 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
     private function setLinkData(array $settingsData): array
     {
-        $path = $settingsData[self::PATH_KEY] ?? null;
+        // Only `path` sets the target: without it, none of the target fields is applied.
+        if (!array_key_exists(self::PATH_KEY, $settingsData)) {
+            return [];
+        }
+
+        $path = $settingsData[self::PATH_KEY];
 
         if ($path === null || $path === '') {
             return $this->clearLinkData($settingsData);

@@ -25,6 +25,9 @@ use Pimcore\Model\UserInterface;
 use RuntimeException;
 use function in_array;
 
+/**
+ * @internal
+ */
 final class ReplaceServiceTest extends Unit
 {
     private MockObject&SecurityServiceInterface $securityService;

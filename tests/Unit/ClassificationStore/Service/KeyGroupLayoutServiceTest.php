@@ -565,6 +565,52 @@ final class KeyGroupLayoutServiceTest extends Unit
     }
 
     /**
+     * A `multiValue` implements none of the enrichment interfaces on purpose - the inner type is
+     * what holds the vocabulary - so the wrapper has to be asked through, or the editor is offered
+     * an empty dropdown for a `country` or a `select` inside a multiValue key.
+     */
+    public function testTheProviderRunsForTheInnerTypeOfAMultiValueKey(): void
+    {
+        ConfigurableOptionsProvider::$options = $this->options();
+
+        $delegate = $this->providerBackedSelect();
+
+        $this->enrichedLayoutDefinition($this->multiValue($delegate));
+
+        $this->assertSame(self::SUBSET_VALUES, $this->valuesOf($delegate->getOptions()));
+    }
+
+    /**
+     * The same without an object, which is what the grid's field-filter panel asks with.
+     */
+    public function testTheProviderRunsForTheInnerTypeOfAMultiValueKeyWithoutAnObject(): void
+    {
+        ConfigurableOptionsProvider::$options = $this->options();
+
+        $delegate = $this->providerBackedSelect();
+
+        $this->enrichedLayoutDefinition($this->multiValue($delegate), withObject: false);
+
+        $this->assertSame(self::SUBSET_VALUES, $this->valuesOf($delegate->getOptions()));
+    }
+
+    /**
+     * The wrapper itself is what the endpoint answers with: the delegate is enriched in place and
+     * the key keeps its declared qualifiers.
+     */
+    public function testTheEnrichedMultiValueKeyIsStillAnsweredAsAWrapper(): void
+    {
+        ConfigurableOptionsProvider::$options = $this->options();
+
+        $wrapper = $this->multiValue($this->providerBackedSelect());
+
+        $definition = $this->enrichedLayoutDefinition($wrapper);
+
+        $this->assertSame($wrapper, $definition);
+        $this->assertInstanceOf(Select::class, $definition->getDelegate());
+    }
+
+    /**
      * An assignment that narrows nothing leaves the provider's list exactly as it was handed over.
      */
     public function testAnAssignmentWithoutASubsetLeavesTheProvidersListAlone(): void
@@ -713,6 +759,19 @@ final class KeyGroupLayoutServiceTest extends Unit
     /**
      * A select that holds no list of its own and leaves it to {@see ConfigurableOptionsProvider}.
      */
+    /**
+     * A `multiValue` key the way one is stored: the wrapper names the inner type and carries it.
+     */
+    private function multiValue(Data $delegate): MultiValue
+    {
+        $wrapper = new MultiValue();
+        $wrapper->setName(self::KEY_NAME);
+        $wrapper->setDelegateDatatype($delegate->getFieldType());
+        $wrapper->setDelegate($delegate);
+
+        return $wrapper;
+    }
+
     private function providerBackedSelect(string $providerClass = ConfigurableOptionsProvider::class): Select
     {
         $select = new Select();

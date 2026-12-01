@@ -3,6 +3,18 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Perspectives] Changed: creating, updating or deleting a perspective or element tree widget that cannot be written
+  now fails with `NotWriteableException` (HTTP 500) and stores nothing. This covers definitions from configuration
+  files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
+  answered `200`, mostly without effect. With `symfony-config` outside debug mode they wrote a file to `var/config`.
+  Deleting a built-in ID, or an unknown ID while the write target is read-only, answers `500` instead of `404`.
+  - Affects API clients and custom code that write these configurations, and users of the Studio widget editor:
+    for a read-only element tree widget it still offers Save and Delete, and Save now shows an error instead of a
+    success message. The perspective editor already disables both buttons.
+  - Check the writeability flag before updating or deleting (`isWriteable` on a perspective, `writeable` on an
+    element tree widget). To change such configurations through the API, use a writeable write target
+    (`config_location.studio_perspectives` and `config_location.element_tree_widgets`). A definition from a
+    configuration file is changed in that file.
 - [Mercure] Changed: Studio works with Mercure 0.x and 1.x hubs (with or without `protocol_version_compatibility 8`)
   and detects the hub's protocol (`mercure_settings.protocol_version`, default `auto`).
   See [Mercure Setup](./01_Mercure_Setup.md).
@@ -220,10 +232,30 @@ The following steps are necessary during updating to newer versions.
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
 
+## Upgrade to 2026.3.8
+- [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
+  target fields `linkType`, `internalType`, `internal` and `direct` are only applied together with `path`; send `path`
+  as `null` or an empty string to clear the target.
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
   `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
   `create`. If the target is published, the `publish` permission on the target is required as well. Otherwise the
   request returns `403` and nothing is changed.
+- [Properties] Fixed: updating an asset, document or data object with `properties` requires the `properties` workspace
+  permission on the element, as reading them does. Without it, `PUT /assets/{id}`, `PUT /documents/{id}` and
+  `PUT /data-objects/{id}` return `403` and nothing of the request is saved. Requests without `properties` are not
+  affected.
+- [Elements] Changed: updating and patching assets, data objects and documents checks the workspace permissions when
+  the key or the parent of an element changes. Values equal to the stored ones are not checked. A request without the
+  needed permission returns `403`:
+  - a new key needs `rename`;
+  - a new parent needs `create` on the new parent, and `settings` or `rename` on the element.
+- [Data Objects] Changed: updating a data object folder (`PUT /data-objects/{id}`) needs the `view` and `save`
+  permissions on the folder and returns `403` otherwise.
+- [Documents] Changed: `settingsData` of a document update applies only the settings of the document type, other names
+  are ignored. A project's own setters on document classes are no longer reached through it. For custom document type
+  adapters, `id`, `key`, `parentId` and `values` are removed from `settingsData` before the adapter receives it.
+- [Documents] Changed: a `published` value in `settingsData` which differs from the current state needs the `publish` or
+  `unpublish` permission and returns `403` otherwise. A value which is not a boolean is ignored.
 
 ## Upgrade to 2026.3.5
 - [Data Objects] Fixed: `POST /data-objects/select-options` resolves the keys of a classification store, so select

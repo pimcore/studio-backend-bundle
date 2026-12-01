@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\ParseException;
 use Pimcore\Bundle\StudioBackendBundle\FieldDefinition\FieldDefinitionWrapper;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\DataObject\ContainerTypes;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
+use Pimcore\Model\DataObject\Classificationstore\Service as ClassificationStoreService;
 use function count;
 use function ctype_digit;
 use function end;
@@ -124,9 +125,15 @@ final class ClassificationStoreResolver extends AbstractResolver
             $fd->__wakeup();
         }
 
+        // What a caller resolves a key to is the definition that answers for its VALUE: a
+        // `multiValue` wrapper declares the qualifiers and nothing about what a slot holds, and
+        // every consumer of the parser asks about the value - the relation a grid is configured
+        // for, the vocabulary of a select, the formatter of a path.
+        $valueDefinition = ClassificationStoreService::getValueDefinition($fd) ?? $fd;
+
         // Built directly, wrapFieldDefinition() keeps its signature for resolvers overriding it
         return new FieldDefinitionWrapper(
-            fieldDefinition: $fd,
+            fieldDefinition: $valueDefinition,
             containerType: ContainerTypes::CLASSIFICATION_STORE->value,
             fieldname: $storeFieldName,
             // Same owner context as the core layout enrichment of classification store keys

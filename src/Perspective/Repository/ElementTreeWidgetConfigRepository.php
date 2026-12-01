@@ -32,6 +32,7 @@ use Pimcore\Config\LocationAwareConfigRepository;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Serializer\Exception\ExceptionInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
+use function array_diff;
 use function in_array;
 use function sprintf;
 
@@ -119,7 +120,7 @@ final class ElementTreeWidgetConfigRepository implements WidgetConfigRepositoryI
             throw new ElementSavingFailedException(null, $exception->getMessage());
         }
 
-        $this->isRepositoryWritable(message: 'Could not save the widget configuration: %s');
+        $this->assertWriteable($widgetConfiguration->getId());
 
         try {
             $snakeCaseData = $this->configKeyMapper->mapKeysForConfig($widgetData);
@@ -147,7 +148,11 @@ final class ElementTreeWidgetConfigRepository implements WidgetConfigRepositoryI
     public function listConfigurations(): array
     {
         $configurations = [];
-        $keys = array_merge(ElementTreeWidgets::values(), $this->getConfigurationKeys());
+        // an entry stored under a built-in ID would list that widget twice
+        $keys = array_merge(
+            ElementTreeWidgets::values(),
+            array_diff($this->getConfigurationKeys(), ElementTreeWidgets::values())
+        );
         foreach ($keys as $key) {
             $configurations[] = $this->getConfiguration($key);
         }
@@ -156,16 +161,16 @@ final class ElementTreeWidgetConfigRepository implements WidgetConfigRepositoryI
     }
 
     /**
-     * @throws NotWriteableException
+     * @throws NotFoundException|NotWriteableException
      */
     public function deleteConfiguration(
         string $widgetId
     ): void {
-        $repository = $this->getRepository();
-        $this->loadConfig($widgetId);
+        $this->assertWriteable($widgetId);
+        [, $dataSource] = $this->loadConfig($widgetId);
 
         try {
-            $repository->deleteData($widgetId, $repository->getWriteTarget());
+            $this->getRepository()->deleteData($widgetId, $dataSource);
         } catch (Exception $exception) {
             throw new NotWriteableException(
                 'widget',
@@ -224,6 +229,28 @@ final class ElementTreeWidgetConfigRepository implements WidgetConfigRepositoryI
         }
 
         return $data;
+    }
+
+    /**
+     * The built-in widgets and a configuration the write target cannot change are read-only. A new
+     * ID has no data source yet, so only the write target decides.
+     *
+     * @throws NotWriteableException
+     */
+    private function assertWriteable(string $widgetId): void
+    {
+        $isWriteable = !in_array($widgetId, ElementTreeWidgets::values(), true) && $this->isRepositoryWritable(
+            $widgetId,
+            $this->getRepository()->loadConfigByKey($widgetId)[1],
+            'Could not write the widget configuration: %s'
+        );
+
+        if (!$isWriteable) {
+            throw new NotWriteableException(
+                'widget',
+                sprintf('Widget configuration (%s) is not writeable.', $widgetId)
+            );
+        }
     }
 
     /**
