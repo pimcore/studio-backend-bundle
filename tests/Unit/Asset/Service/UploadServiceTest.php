@@ -25,7 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Asset\Service\UploadService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Model\Asset\Folder;
-use Pimcore\Model\UserInterface;
+use Pimcore\Model\User;
 
 /**
  * @internal
@@ -37,7 +37,7 @@ final class UploadServiceTest extends Unit
      */
     public function testValidateParentChecksCreateForTheGivenUser(): void
     {
-        $user = $this->makeEmpty(UserInterface::class);
+        $user = new User();
         // Without a user the permission falls back to "allowed" (worker without security token)
         $folder = $this->makeEmpty(Folder::class, [
             'getId' => 6,
@@ -53,7 +53,7 @@ final class UploadServiceTest extends Unit
      */
     public function testValidateParentReturnsFolderWhenUserMayCreate(): void
     {
-        $user = $this->makeEmpty(UserInterface::class);
+        $user = new User();
         $folder = $this->makeEmpty(Folder::class, [
             'isAllowed' => static fn (string $type, $u = null): bool => $u === $user,
         ]);
