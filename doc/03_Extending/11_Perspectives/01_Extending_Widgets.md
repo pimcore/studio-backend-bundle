@@ -95,12 +95,15 @@ final class MyCustomWidget extends WidgetConfig
         return $this->createdAt;
     }
 
-    public function isWriteable(): bool
+    public function getIsWriteable(): bool
     {
         return $this->isWriteable;
     }
 }
 ```
+
+Name the getter `getIsWriteable()`: the serializer turns it into `isWriteable`, which the Studio widget editor reads
+to disable Save and Delete. A getter named `isWriteable()` serializes as `writeable`.
 
 ---
 

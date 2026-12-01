@@ -27,11 +27,13 @@ final class SettingRepository implements SettingRepositoryInterface
 {
     public const string SCOPE = 'studio_backend_admin_settings';
 
-    private ?LocationAwareConfigRepository $locationAwareConfigRepository = null;
-
+    /**
+     * @param LocationAwareConfigRepository|null $locationAwareConfigRepository built lazily when null
+     */
     public function __construct(
         private readonly array $adminConfig,
-        private readonly array $storageConfig
+        private readonly array $storageConfig,
+        private ?LocationAwareConfigRepository $locationAwareConfigRepository = null
     ) {
     }
 
@@ -45,8 +47,16 @@ final class SettingRepository implements SettingRepositoryInterface
         return $configData;
     }
 
+    /**
+     * @throws NotWriteableException
+     */
     public function saveConfiguration(array $values): void
     {
+        [, $dataSource] = $this->loadConfig();
+        if (!$this->isRepositoryWritable($dataSource, 'Could not save the admin settings configuration: %s')) {
+            throw new NotWriteableException('Admin settings', 'The admin settings are not writeable.');
+        }
+
         $repository = $this->getRepository();
 
         $repository->saveConfig(Configuration::ADMIN_SETTINGS_NODE, $values, function ($key, $data) {
