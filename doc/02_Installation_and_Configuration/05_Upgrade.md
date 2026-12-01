@@ -3,6 +3,12 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Versions, Export] Changed: the version routes (`GET`, `PUT`, `POST` and `DELETE /versions/{id}` and the version
+  download and preview routes) and the CSV and XLSX export of elements and folders require the `objects`, `assets` or
+  `documents` permission of the element's type, as the element routes do, in addition to the workspace permissions.
+  Without it, `403` is returned and no export job is created. The folder export now asks for the permission of the
+  exported type instead of always `assets`: an object folder needs `objects`, a document folder `documents`. An unknown
+  element type returns `422`. Deleting an auto-save version stays restricted to its owner.
 - [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
   wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
   asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The
