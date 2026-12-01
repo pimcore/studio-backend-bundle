@@ -320,6 +320,12 @@ final class PatchServiceTest extends Unit
             ],
             'object lock without save' => [['id' => 2, 'locked' => 'propagate'], 'save', ...$object],
             'id only without save' => [['id' => 2], 'save', ...$documentFolder],
+            'object id only without save' => [['id' => 2], 'save', ...$object],
+            'object coauthor only without save' => [
+                ['id' => 2, 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
+                'save',
+                ...$object,
+            ],
             'index only without save' => [['id' => 2, 'index' => 0], 'save', ...$documentFolder],
             'save task without save' => [['id' => 2, 'task' => 'save'], 'save', ...$object],
             'autoSave task without save' => [['id' => 2, 'task' => 'autoSave'], 'save', ...$object],
@@ -335,11 +341,6 @@ final class PatchServiceTest extends Unit
                 'rename',
                 Asset::class,
                 ElementTypes::TYPE_ASSET,
-            ],
-            'parent change without create on the destination' => [
-                ['id' => 2, 'parentId' => 3],
-                'create',
-                ...$documentFolder,
             ],
             'object folder lock without settings' => [
                 ['id' => 2, 'locked' => 'propagate'],
@@ -407,6 +408,34 @@ final class PatchServiceTest extends Unit
                 ['id' => 2, 'task' => 'publish', 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
             ],
         ];
+    }
+
+    public function testMoveWithoutMovePermissionDoesNotLoadTheDestination(): void
+    {
+        $element = $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+        $checked = [];
+        $securityService = $this->permissionCheckingSecurityService(['settings', 'rename'], $checked);
+        $serviceResolver = $this->createMock(ServiceResolverInterface::class);
+        $serviceResolver->expects($this->never())->method('getElementById');
+        $elementService = $this->createMock(ElementServiceInterface::class);
+        $elementService->expects($this->never())->method('getElementById');
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            placementPermissionService: new ElementPlacementPermissionService($securityService, $serviceResolver),
+            securityService: $securityService,
+            elementService: $elementService
+        );
+
+        try {
+            $service->patchElement($element, ElementTypes::TYPE_OBJECT, ['id' => 2, 'parentId' => 5], $this->user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($saved);
+            $this->assertNotContains('create', $checked);
+        }
     }
 
     public function testObjectFolderPublishedFlagWithSaveStillSaves(): void
@@ -482,11 +511,18 @@ final class PatchServiceTest extends Unit
     {
         $checked = [];
         $saved = false;
+        $securityService = $this->permissionCheckingSecurityService([], $checked);
         $service = $this->createService(
             static function () use (&$saved): void {
                 $saved = true;
             },
-            securityService: $this->permissionCheckingSecurityService([], $checked)
+            placementPermissionService: new ElementPlacementPermissionService(
+                $securityService,
+                $this->makeEmpty(ServiceResolverInterface::class, [
+                    'getElementById' => $this->makeEmpty(DocumentFolder::class, ['getId' => 3]),
+                ]),
+            ),
+            securityService: $securityService
         );
 
         $service->patchElement(
