@@ -134,7 +134,10 @@ final class SettingsDataFieldsTest extends Unit
         $this->initDocument($link);
 
         $this->apply(
-            new LinkAdapter($this->makeEmpty(ServiceResolverInterface::class, ['getElementByPath' => null])),
+            new LinkAdapter(
+                $this->makeEmpty(ServiceResolverInterface::class, ['getElementByPath' => null]),
+                $this->makeEmpty(SecurityServiceInterface::class)
+            ),
             $link,
             [...self::NO_SETTINGS, 'linkType' => 'direct', 'path' => 'https://example.com/']
         );
@@ -148,9 +151,14 @@ final class SettingsDataFieldsTest extends Unit
     {
         $hardlink = new Hardlink();
         $this->initDocument($hardlink);
+        $source = new Page();
+        $source->setId(8);
 
         $this->apply(
-            new HardlinkAdapter($this->makeEmpty(DocumentResolverInterface::class, ['getByPath' => null])),
+            new HardlinkAdapter(
+                $this->makeEmpty(DocumentResolverInterface::class, ['getByPath' => null, 'getById' => $source]),
+                $this->makeEmpty(SecurityServiceInterface::class)
+            ),
             $hardlink,
             [
                 ...self::NO_SETTINGS,

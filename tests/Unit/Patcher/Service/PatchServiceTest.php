@@ -44,12 +44,14 @@ use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as DataObjectFolder;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version\CoauthorContext;
 use RuntimeException;
 use function array_column;
 use function array_map;
+use function in_array;
 use function str_repeat;
 
 /**
@@ -210,9 +212,13 @@ final class PatchServiceTest extends Unit
     /**
      * @dataProvider deniedPlacementProvider
      */
-    public function testPatchWithoutThePermissionForKeyOrParentChangeSavesNothing(array $patch, string $denied): void
-    {
-        $element = $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+    public function testPatchWithoutThePermissionForKeyParentOrTreeSettingSavesNothing(
+        array $patch,
+        string $denied,
+        string $class = DataObjectFolder::class,
+        string $elementType = ElementTypes::TYPE_OBJECT
+    ): void {
+        $element = $this->makeEmpty($class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
         $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
             'hasElementPermission' => static function ($element, $user, string $permission) use ($denied): void {
                 if ($permission === $denied || $denied === '*') {
@@ -235,7 +241,7 @@ final class PatchServiceTest extends Unit
         );
 
         try {
-            $service->patchElement($element, ElementTypes::TYPE_OBJECT, $patch, $this->user);
+            $service->patchElement($element, $elementType, $patch, $this->user);
             $this->fail('Expected ForbiddenException');
         } catch (ForbiddenException) {
             $this->assertFalse($saved);
@@ -248,7 +254,309 @@ final class PatchServiceTest extends Unit
             'rename without rename' => [['key' => 'new'], 'rename'],
             'move without create on the new parent' => [['parentId' => 5], 'create'],
             'move without settings or rename on the element' => [['parentId' => 5], '*'],
+            'lock without settings' => [['locked' => 'propagate'], 'settings'],
+            'unlock the subtree without settings' => [['locked' => 'unlockPropagate'], 'settings'],
+            'position without settings' => [['index' => 3], 'settings'],
+            'children sort without settings' => [
+                ['childrenSortBy' => 'index', 'childrenSortOrder' => 'DESC'],
+                'settings',
+            ],
+            'asset lock without settings' => [
+                ['locked' => 'self'],
+                'settings',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
+            ],
+            'asset subtree unlock without settings' => [
+                ['locked' => 'unlockPropagate'],
+                'settings',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
+            ],
         ];
+    }
+
+    /**
+     * @dataProvider deniedWritePermissionProvider
+     */
+    public function testPatchWithoutTheWritePermissionWritesNothing(
+        array $patch,
+        string $denied,
+        string $class,
+        string $elementType
+    ): void {
+        $element = $this->makeEmpty($class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+        $checked = [];
+        $saved = false;
+        $adapterLoader = $this->createMock(AdapterLoaderInterface::class);
+        $adapterLoader->expects($this->never())->method('loadAdapters');
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            adapterLoader: $adapterLoader,
+            securityService: $this->permissionCheckingSecurityService([$denied], $checked)
+        );
+
+        try {
+            $service->patchElement($element, $elementType, $patch, $this->user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($saved);
+        }
+    }
+
+    public static function deniedWritePermissionProvider(): array
+    {
+        $object = [Concrete::class, ElementTypes::TYPE_OBJECT];
+        $documentFolder = [DocumentFolder::class, ElementTypes::TYPE_DOCUMENT];
+
+        return [
+            'document folder key change without save' => [['id' => 2, 'key' => 'x'], 'save', ...$documentFolder],
+            'object folder key change without save' => [
+                ['id' => 2, 'key' => 'new'],
+                'save',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+            ],
+            'object lock without save' => [['id' => 2, 'locked' => 'propagate'], 'save', ...$object],
+            'id only without save' => [['id' => 2], 'save', ...$documentFolder],
+            'object id only without save' => [['id' => 2], 'save', ...$object],
+            'object coauthor only without save' => [
+                ['id' => 2, 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
+                'save',
+                ...$object,
+            ],
+            'index only without save' => [['id' => 2, 'index' => 0], 'save', ...$documentFolder],
+            'save task without save' => [['id' => 2, 'task' => 'save'], 'save', ...$object],
+            'autoSave task without save' => [['id' => 2, 'task' => 'autoSave'], 'save', ...$object],
+            'version task without save' => [['id' => 2, 'task' => 'version'], 'save', ...$object],
+            'unpublish denied before any adapter runs' => [
+                ['id' => 2, 'locked' => 'unlockPropagate', 'published' => false],
+                'unpublish',
+                ...$documentFolder,
+            ],
+            'document key change without rename' => [['id' => 2, 'key' => 'x'], 'rename', ...$documentFolder],
+            'asset key change without rename' => [
+                ['id' => 2, 'key' => 'new'],
+                'rename',
+                Asset::class,
+                ElementTypes::TYPE_ASSET,
+            ],
+            'object folder lock without settings' => [
+                ['id' => 2, 'locked' => 'propagate'],
+                'settings',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+            ],
+            'children sort without settings' => [['id' => 2, 'childrenSortOrder' => 'DESC'], 'settings', ...$object],
+            'publish denied before any adapter runs' => [
+                ['id' => 2, 'key' => 'x', 'published' => true],
+                'publish',
+                ...$object,
+            ],
+            'object folder published flag without save' => [
+                ['id' => 2, 'published' => true],
+                'save',
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+            ],
+            'publish task denied before any adapter runs' => [
+                ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'publish'],
+                'publish',
+                ...$object,
+            ],
+            'unpublish task denied before any adapter runs' => [
+                ['id' => 2, 'locked' => 'unlockPropagate', 'task' => 'unpublish'],
+                'unpublish',
+                ...$documentFolder,
+            ],
+        ];
+    }
+
+    /**
+     * @dataProvider publishOnlyPatchProvider
+     */
+    public function testPublishOnlyPatchDoesNotRequireSave(array $patch): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService(['save'], $checked)
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(Concrete::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'o']),
+            ElementTypes::TYPE_OBJECT,
+            $patch,
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertNotContains('save', $checked);
+    }
+
+    public static function publishOnlyPatchProvider(): array
+    {
+        return [
+            'published flag' => [['id' => 2, 'published' => true]],
+            'publish task' => [['id' => 2, 'task' => 'publish']],
+            'unpublish task' => [['id' => 2, 'task' => 'unpublish']],
+            'publish task with coauthor' => [
+                ['id' => 2, 'task' => 'publish', 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
+            ],
+        ];
+    }
+
+    public function testMoveWithoutMovePermissionDoesNotLoadTheDestination(): void
+    {
+        $element = $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']);
+        $checked = [];
+        $securityService = $this->permissionCheckingSecurityService(['settings', 'rename'], $checked);
+        $serviceResolver = $this->createMock(ServiceResolverInterface::class);
+        $serviceResolver->expects($this->never())->method('getElementById');
+        $elementService = $this->createMock(ElementServiceInterface::class);
+        $elementService->expects($this->never())->method('getElementById');
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            placementPermissionService: new ElementPlacementPermissionService($securityService, $serviceResolver),
+            securityService: $securityService,
+            elementService: $elementService
+        );
+
+        try {
+            $service->patchElement($element, ElementTypes::TYPE_OBJECT, ['id' => 2, 'parentId' => 5], $this->user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($saved);
+            $this->assertNotContains('create', $checked);
+        }
+    }
+
+    public function testObjectFolderPublishedFlagWithSaveStillSaves(): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService([], $checked)
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(DataObjectFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'published' => false],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertContains('save', $checked);
+    }
+
+    public function testSameKeyDoesNotRequireRename(): void
+    {
+        $checked = [];
+        $saved = false;
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService(['rename'], $checked)
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(DocumentFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'same']),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'key' => 'same', 'locked' => null],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertNotContains('rename', $checked);
+    }
+
+    public function testUnchangedParentDoesNotLoadDestination(): void
+    {
+        $checked = [];
+        $saved = false;
+        $elementService = $this->createMock(ElementServiceInterface::class);
+        $elementService->expects($this->never())->method('getElementById');
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            securityService: $this->permissionCheckingSecurityService([], $checked),
+            elementService: $elementService
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(DocumentFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'parentId' => 1, 'locked' => null],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertNotContains('create', $checked);
+    }
+
+    public function testAuthorisedWritePatchChecksSaveAndStillSaves(): void
+    {
+        $checked = [];
+        $saved = false;
+        $securityService = $this->permissionCheckingSecurityService([], $checked);
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            placementPermissionService: new ElementPlacementPermissionService(
+                $securityService,
+                $this->makeEmpty(ServiceResolverInterface::class, [
+                    'getElementById' => $this->makeEmpty(DocumentFolder::class, ['getId' => 3]),
+                ]),
+            ),
+            securityService: $securityService
+        );
+
+        $service->patchElement(
+            $this->makeEmpty(DocumentFolder::class, ['getId' => 2, 'getParentId' => 1, 'getKey' => 'old']),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'key' => 'new', 'parentId' => 3, 'locked' => 'propagate'],
+            $this->user
+        );
+
+        $this->assertTrue($saved);
+        $this->assertContains('save', $checked);
+        $this->assertContains('rename', $checked);
+        $this->assertContains('create', $checked);
+        $this->assertContains('settings', $checked);
+    }
+
+    /**
+     * @param array<string> $denied
+     * @param array<string> $checked
+     */
+    private function permissionCheckingSecurityService(array $denied, array &$checked): SecurityServiceInterface
+    {
+        return $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => static function ($element, $user, string $permission) use (
+                $denied,
+                &$checked
+            ): void {
+                $checked[] = $permission;
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException('denied');
+                }
+            },
+        ]);
     }
 
     /**
@@ -618,20 +926,24 @@ final class PatchServiceTest extends Unit
         callable $onSave,
         ?DataAdapterServiceInterface $dataAdapterService = null,
         ?ElementPlacementPermissionServiceInterface $placementPermissionService = null,
-        ?AdapterLoaderInterface $adapterLoader = null
+        ?AdapterLoaderInterface $adapterLoader = null,
+        ?SecurityServiceInterface $securityService = null,
+        ?ElementServiceInterface $elementService = null
     ): PatchService {
         return new PatchService(
             adapterLoader: $adapterLoader ?? $this->makeEmpty(AdapterLoaderInterface::class, [
                 'loadAdapters' => [],
             ]),
             dataAdapterService: $dataAdapterService ?? $this->makeEmpty(DataAdapterServiceInterface::class),
-            elementService: $this->makeEmpty(ElementServiceInterface::class),
+            elementService: $elementService ?? $this->makeEmpty(ElementServiceInterface::class, [
+                'getElementById' => $this->makeEmpty(DocumentFolder::class, ['getId' => 3, 'getKey' => 'dest']),
+            ]),
             jobExecutionAgent: $this->makeEmpty(JobExecutionAgentInterface::class),
             indexService: $this->makeEmpty(ElementIndexServiceInterface::class),
             elementSaveService: $this->makeEmpty(ElementSaveServiceInterface::class, [
                 'save' => $onSave,
             ]),
-            securityService: $this->makeEmpty(SecurityServiceInterface::class),
+            securityService: $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
             coauthorService: new CoauthorService($this->coauthorContext),
             placementPermissionService: $placementPermissionService
                 ?? $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
