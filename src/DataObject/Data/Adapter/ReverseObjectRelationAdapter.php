@@ -16,7 +16,6 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
@@ -43,7 +42,6 @@ use Pimcore\Model\UserInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function array_filter;
-use function array_key_exists;
 use function array_unique;
 use function array_values;
 use function count;
@@ -64,7 +62,6 @@ final readonly class ReverseObjectRelationAdapter implements
     public function __construct(
         private ClassDefinitionResolverInterface $classDefinitionResolver,
         private ConcreteObjectResolverInterface $concreteObjectResolver,
-        private DataObjectServiceResolverInterface $dataObjectServiceResolver,
         private LoggerInterface $pimcoreLogger,
         private RelationDataServiceInterface $relationDataService,
         private SecurityServiceInterface $securityService,
@@ -154,10 +151,9 @@ final readonly class ReverseObjectRelationAdapter implements
 
         foreach ($removals as [$remoteObject, $removal]) {
             if ($removal !== null) {
-                $this->assertRemovalAllowed(
+                $this->ownerSaveValidator->assertRemovalAllowed(
                     $remoteObject,
                     $element,
-                    $getter,
                     $ownerFieldName,
                     $removal['value'],
                     $plannedValues
@@ -347,89 +343,6 @@ final readonly class ReverseObjectRelationAdapter implements
                 && $relation->getElementId() === $element->getId(),
             default => $relation instanceof AbstractObject && $relation->getId() === $element->getId(),
         };
-    }
-
-    /**
-     * The owner is saved with its forward relation cleared; if that field is mandatory the save
-     * would fail validation, so refuse the removal up front with a message that names the cause.
-     *
-     * @param array<int, mixed>|null $remainingData the owner's relation data after the removal,
-     *                                              null for a cleared single relation
-     * @param array<int, mixed> $plannedValues the post-removal values of every owner in this edit, by id
-     *
-     * @throws ValidationException
-     */
-    private function assertRemovalAllowed(
-        Concrete $remoteObject,
-        Concrete $element,
-        string $getter,
-        string $ownerFieldName,
-        ?array $remainingData,
-        array $plannedValues
-    ): void {
-        if ($remoteObject->getOmitMandatoryCheck()) {
-            // Core skips the mandatory check for this owner (e.g. it is unpublished), so does the removal.
-            return;
-        }
-
-        $ownerFieldDefinition = $remoteObject->getClass()->getFieldDefinition($ownerFieldName);
-        if (
-            $ownerFieldDefinition === null
-            || !$ownerFieldDefinition->getMandatory()
-            || !$ownerFieldDefinition->isEmpty($remainingData)
-            || $this->hasInheritedValue($remoteObject, $ownerFieldDefinition, $getter, $plannedValues)
-        ) {
-            return;
-        }
-
-        throw new ValidationException(
-            sprintf(
-                'Cannot remove the relation to object [ %d ] from the reverse side:'
-                . ' field [ %s ] of the owner object [ %d ] is mandatory',
-                $element->getId(),
-                $ownerFieldName,
-                $remoteObject->getId()
-            )
-        );
-    }
-
-    /**
-     * Mirrors core validation, which accepts an empty inheritable field when an ancestor provides a
-     * value. Ancestors that lose their value in the same edit count with their planned value.
-     *
-     * @param array<int, mixed> $plannedValues
-     */
-    private function hasInheritedValue(
-        Concrete $remoteObject,
-        Data $ownerFieldDefinition,
-        string $getter,
-        array $plannedValues
-    ): bool {
-        if (!$remoteObject->getClass()->getAllowInherit() || !$ownerFieldDefinition->supportsInheritance()) {
-            return false;
-        }
-
-        $parent = $remoteObject->getNextParentForInheritance();
-        while ($parent !== null) {
-            if (array_key_exists($parent->getId(), $plannedValues)) {
-                $value = $plannedValues[$parent->getId()];
-            } elseif (method_exists($parent, $getter)) {
-                $value = $this->dataObjectServiceResolver->useInheritedValues(
-                    false,
-                    static fn (): mixed => $parent->$getter()
-                );
-            } else {
-                return false;
-            }
-
-            if (!$ownerFieldDefinition->isEmpty($value)) {
-                return true;
-            }
-
-            $parent = $parent->getNextParentForInheritance();
-        }
-
-        return false;
     }
 
     private function getValueWithAddition(

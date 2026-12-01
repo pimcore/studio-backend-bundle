@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Data\Adapter;
 
 use Codeception\Test\Unit;
 use Exception;
+use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
@@ -651,13 +652,64 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
-     * A pre get value hook may replace the stored relation, so the stored rows cannot tell and the value is read.
+     * Outside the admin a pre get value hook may replace the stored relation, so the stored rows cannot tell and
+     * the value is read.
      *
      * @throws Exception
      */
-    public function testAnUnloadedRelationOfAnOwnerWithAValueHookIsRead(): void
+    public function testAnUnloadedRelationOfAnOwnerWithAValueHookIsReadOutsideTheAdmin(): void
     {
         $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwnerWithValueHook();
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
+
+        $this->assertSame(1, $owner->getRelatedReads());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * In the admin, where every Studio API request runs, core's save ignores the hook for an unloaded relation,
+     * so the check does not load it either.
+     *
+     * @throws Exception
+     */
+    public function testAnUnloadedRelationOfAnOwnerWithAValueHookIsNotReadInTheAdmin(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwnerWithValueHook();
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]], inAdmin: true);
+
+        $this->assertSame(0, $owner->getRelatedReads());
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * A custom relation type may validate differently from the stored rows, so core's save loads it, and so does
+     * the check.
+     *
+     * @throws Exception
+     */
+    public function testAnUnloadedRelationOfACustomRelationTypeIsRead(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $owner->getClass()->addFieldDefinition(
+            'related',
+            (new class() extends ManyToManyObjectRelation {
+            })->setName('related')
+        );
+
+        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]], inAdmin: true);
+
+        $this->assertSame(1, $owner->getRelatedReads());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    private function makeOwnerWithValueHook(): ReverseRelationOwnerWithHookTestObject
+    {
         $owner = new ReverseRelationOwnerWithHookTestObject();
         $owner->setId(self::OWNER_ID);
         $owner->setPublished(true);
@@ -666,10 +718,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
         $owner->setPublisher([]);
         $owner->getClass()->addFieldDefinition('related', $this->makeLazyRelated());
 
-        $this->callAdapter($element, $owner, remainingRelations: [['id' => self::OWNER_ID]]);
-
-        $this->assertSame(1, $owner->getRelatedReads());
-        $this->assertSame(1, $owner->getSaveCount());
+        return $owner;
     }
 
     /**
@@ -1445,7 +1494,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
         bool $elementSaved = true,
         ?LoggerInterface $logger = null,
         ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
-        ?EventDispatcherInterface $eventDispatcher = null
+        ?EventDispatcherInterface $eventDispatcher = null,
+        bool $inAdmin = false
     ): OwnerWriteSubscriber {
         $owners = is_array($owners) ? $owners : [$owners];
         $ownersById = [];
@@ -1463,7 +1513,6 @@ final class ReverseObjectRelationAdapterTest extends Unit
         $adapter = new ReverseObjectRelationAdapter(
             $this->makeEmpty(ClassDefinitionResolverInterface::class, ['getByName' => $owners[0]->getClass()]),
             $concreteObjectResolver,
-            $dataObjectServiceResolver,
             $logger ?? $this->makeEmpty(LoggerInterface::class),
             $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => $remainingRelations]),
             $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
@@ -1473,7 +1522,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
             new OwnerSaveValidator(
                 $concreteObjectResolver,
                 $dataObjectServiceResolver,
-                $eventDispatcher ?? new EventDispatcher()
+                $eventDispatcher ?? new EventDispatcher(),
+                $this->makeEmpty(PimcoreResolverInterface::class, ['inAdmin' => $inAdmin])
             )
         );
         $subscriber = new OwnerWriteSubscriber($ownerWriteQueue);

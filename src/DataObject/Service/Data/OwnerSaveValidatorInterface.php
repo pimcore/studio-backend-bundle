@@ -25,6 +25,21 @@ use Pimcore\Model\Element\ValidationException;
 interface OwnerSaveValidatorInterface
 {
     /**
+     * @param array<int, mixed>|null $remainingData the owner's relation data after the removal, null for a cleared
+     *                                              single relation
+     * @param array<int, mixed> $plannedValues the post-removal values of every owner in this edit, by id
+     *
+     * @throws ValidationException
+     */
+    public function assertRemovalAllowed(
+        Concrete $owner,
+        Concrete $element,
+        string $ownerFieldName,
+        ?array $remainingData,
+        array $plannedValues
+    ): void;
+
+    /**
      * @param string $action 'add' or 'remove', named in the refusal
      * @param array{value: mixed}|null $planned the owner field's value after the edit, null when it stays
      *

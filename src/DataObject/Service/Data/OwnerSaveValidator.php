@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data;
 
+use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Event\DataObjectEvents;
@@ -27,6 +28,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\PreGetValueHookInterface;
 use Pimcore\Model\Element\ValidationException;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use function array_key_exists;
 use function implode;
 use function method_exists;
 use function spl_object_id;
@@ -41,8 +43,51 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
     public function __construct(
         private ConcreteObjectResolverInterface $concreteObjectResolver,
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
-        private EventDispatcherInterface $eventDispatcher
+        private EventDispatcherInterface $eventDispatcher,
+        private PimcoreResolverInterface $pimcoreResolver
     ) {
+    }
+
+    /**
+     * The owner is saved with its forward relation cleared; if that field is mandatory the save would fail
+     * validation, so the removal is refused up front with a message that names the cause.
+     */
+    public function assertRemovalAllowed(
+        Concrete $owner,
+        Concrete $element,
+        string $ownerFieldName,
+        ?array $remainingData,
+        array $plannedValues
+    ): void {
+        if ($owner->getOmitMandatoryCheck()) {
+            // Core skips the mandatory check for this owner (e.g. it is unpublished), so does the removal.
+            return;
+        }
+
+        $ownerFieldDefinition = $owner->getClass()->getFieldDefinition($ownerFieldName);
+        if (
+            $ownerFieldDefinition === null
+            || !$ownerFieldDefinition->getMandatory()
+            || !$ownerFieldDefinition->isEmpty($remainingData)
+            || $this->hasInheritedValue(
+                $owner,
+                $ownerFieldDefinition,
+                'get' . ucfirst($ownerFieldName),
+                $plannedValues
+            )
+        ) {
+            return;
+        }
+
+        throw new ValidationException(
+            sprintf(
+                'Cannot remove the relation to object [ %d ] from the reverse side:'
+                . ' field [ %s ] of the owner object [ %d ] is mandatory',
+                $element->getId(),
+                $ownerFieldName,
+                $owner->getId()
+            )
+        );
     }
 
     /**
@@ -202,12 +247,13 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
 
     /**
      * As core's save: a lazy loaded relation not read in this request is judged by its stored rows instead of
-     * loading every related element. A pre get value hook may replace the stored value, so it is loaded then.
+     * loading every related element. A pre get value hook may replace the stored value, but as in core only
+     * outside the admin.
      */
     private function isValidUnloadedRelation(Concrete $owner, Data $fieldDefinition, bool $omitMandatoryCheck): bool
     {
         return $fieldDefinition instanceof AbstractRelations
-            && !$owner instanceof PreGetValueHookInterface
+            && (!$owner instanceof PreGetValueHookInterface || $this->pimcoreResolver->inAdmin())
             && !$owner->isLazyKeyLoaded($fieldDefinition->getName())
             && UnloadedRelation::isValid(
                 $fieldDefinition,
@@ -217,5 +263,44 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
                 $this->concreteObjectResolver->doGetInheritedValues($owner),
                 false
             );
+    }
+
+    /**
+     * Mirrors core validation, which accepts an empty inheritable field when an ancestor provides a
+     * value. Ancestors that lose their value in the same edit count with their planned value.
+     *
+     * @param array<int, mixed> $plannedValues
+     */
+    private function hasInheritedValue(
+        Concrete $owner,
+        Data $ownerFieldDefinition,
+        string $getter,
+        array $plannedValues
+    ): bool {
+        if (!$owner->getClass()->getAllowInherit() || !$ownerFieldDefinition->supportsInheritance()) {
+            return false;
+        }
+
+        $parent = $owner->getNextParentForInheritance();
+        while ($parent !== null) {
+            if (array_key_exists($parent->getId(), $plannedValues)) {
+                $value = $plannedValues[$parent->getId()];
+            } elseif (method_exists($parent, $getter)) {
+                $value = $this->dataObjectServiceResolver->useInheritedValues(
+                    false,
+                    static fn (): mixed => $parent->$getter()
+                );
+            } else {
+                return false;
+            }
+
+            if (!$ownerFieldDefinition->isEmpty($value)) {
+                return true;
+            }
+
+            $parent = $parent->getNextParentForInheritance();
+        }
+
+        return false;
     }
 }
