@@ -24,7 +24,6 @@ use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
-use function array_key_exists;
 use function sprintf;
 
 /**
@@ -46,7 +45,8 @@ final readonly class PublishAdapter implements PatchAdapterInterface
      */
     public function patch(ElementInterface $element, array $data, UserInterface $user): void
     {
-        if (!array_key_exists($this->getIndexKey(), $data)) {
+        // The field is nullable: null means "no change", like a missing key.
+        if (!isset($data[$this->getIndexKey()])) {
             return;
         }
 
@@ -100,7 +100,9 @@ final readonly class PublishAdapter implements PatchAdapterInterface
             $user,
             ElementPermissions::UNPUBLISH_PERMISSION
         );
-        $element->setOmitMandatoryCheck(true);
+        if ($element instanceof Concrete) {
+            $element->setOmitMandatoryCheck(true);
+        }
         $element->setPublished(false);
     }
 }

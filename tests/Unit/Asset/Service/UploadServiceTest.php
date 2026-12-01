@@ -28,7 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedExcept
 use Pimcore\Model\Asset\Folder;
 use Pimcore\Model\Asset\Image;
 use Pimcore\Model\Element\ValidationException;
-use Pimcore\Model\UserInterface;
+use Pimcore\Model\User;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
@@ -47,7 +47,7 @@ final class UploadServiceTest extends Unit
         file_put_contents($file, 'content');
 
         try {
-            $service->uploadAsset(1, 'image.jpg', $file, $this->makeEmpty(UserInterface::class, ['getId' => 1]));
+            $service->uploadAsset(1, 'image.jpg', $file, $this->createUser());
             $this->fail('Expected FieldValidationFailedException');
         } catch (FieldValidationFailedException $e) {
             $this->assertSame(422, $e->getStatusCode());
@@ -69,7 +69,7 @@ final class UploadServiceTest extends Unit
 
         try {
             $this->expectException(DatabaseException::class);
-            $service->uploadAsset(1, 'image.jpg', $file, $this->makeEmpty(UserInterface::class, ['getId' => 1]));
+            $service->uploadAsset(1, 'image.jpg', $file, $this->createUser());
         } finally {
             @unlink($file);
         }
@@ -131,7 +131,7 @@ final class UploadServiceTest extends Unit
             $service->replaceAssetBinary(
                 1,
                 new UploadedFile($file, 'image.jpg', null, null, true),
-                $this->makeEmpty(UserInterface::class, ['getId' => 1])
+                $this->createUser()
             );
         } finally {
             @unlink($file);
@@ -141,6 +141,14 @@ final class UploadServiceTest extends Unit
     /**
      * @throws Exception
      */
+    private function createUser(): User
+    {
+        $user = new User();
+        $user->setId(1);
+
+        return $user;
+    }
+
     private function createService(Exception $createException): UploadService
     {
         $folder = $this->makeEmpty(Folder::class, ['isAllowed' => true, 'getRealFullPath' => '/']);

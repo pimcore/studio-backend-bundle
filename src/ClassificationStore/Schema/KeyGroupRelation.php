@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema;
 
+use OpenApi\Attributes\Items;
 use OpenApi\Attributes\Property;
 use OpenApi\Attributes\Schema;
 use Pimcore\Bundle\StudioBackendBundle\Util\Schema\AdditionalAttributesInterface;
@@ -83,6 +84,29 @@ final class KeyGroupRelation implements AdditionalAttributesInterface
             nullable: true
         )]
         private readonly ?string $keyTitle = null,
+        #[Property(
+            description: 'Variants a `multiValue` key permits; null for a key of any other type',
+            type: 'array',
+            items: new Items(ref: VariantLayout::class),
+            example: [['name' => 'metric', 'label' => 'Metric']],
+            nullable: true
+        )]
+        private readonly ?array $variants = null,
+        #[Property(
+            description: 'Whether a `multiValue` key permits a value with no variant; null for any other type',
+            type: 'boolean',
+            example: true,
+            nullable: true
+        )]
+        private readonly ?bool $defaultVariant = null,
+        #[Property(
+            description: 'Default variant label of a `multiValue` key;'
+                . ' null where it declares none or for other types',
+            type: 'string',
+            example: 'Standard',
+            nullable: true
+        )]
+        private readonly ?string $defaultVariantLabel = null,
     ) {
     }
 
@@ -139,5 +163,23 @@ final class KeyGroupRelation implements AdditionalAttributesInterface
     public function getKeyTitle(): ?string
     {
         return $this->keyTitle;
+    }
+
+    /**
+     * @return VariantLayout[]|null
+     */
+    public function getVariants(): ?array
+    {
+        return $this->variants;
+    }
+
+    public function getDefaultVariant(): ?bool
+    {
+        return $this->defaultVariant;
+    }
+
+    public function getDefaultVariantLabel(): ?string
+    {
+        return $this->defaultVariantLabel;
     }
 }

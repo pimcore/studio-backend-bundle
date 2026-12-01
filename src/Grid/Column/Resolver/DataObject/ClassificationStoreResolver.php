@@ -59,6 +59,15 @@ final class ClassificationStoreResolver implements
     use ColumnDataTrait;
     use LocalizedValueTrait;
 
+    private const string GROUP_ID = 'groupId';
+
+    private const string KEY_ID = 'keyId';
+
+    private const string VARIANT = 'variant';
+
+    // the export key stays the field's, so the reference is what tells two columns of one field apart
+    private const string EXPORT_KEY = 'exportKey';
+
     public function __construct(
         private readonly GridServiceInterface $gridService,
         private readonly KeyRelationResolverInterface $keyRelationResolver,
@@ -104,8 +113,8 @@ final class ClassificationStoreResolver implements
             fieldType: $keyGroupRelation->getType(),
         );
 
-        $denied->addAdditionalAttribute('groupId', $config->getGroupId());
-        $denied->addAdditionalAttribute('keyId', $config->getKeyId());
+        $denied->addAdditionalAttribute(self::GROUP_ID, $config->getGroupId());
+        $denied->addAdditionalAttribute(self::KEY_ID, $config->getKeyId());
 
         return $denied;
     }
@@ -158,8 +167,8 @@ final class ClassificationStoreResolver implements
             inheritance: $inheritance,
         );
 
-        $returnData->addAdditionalAttribute('groupId', $config->getGroupId());
-        $returnData->addAdditionalAttribute('keyId', $config->getKeyId());
+        $returnData->addAdditionalAttribute(self::GROUP_ID, $config->getGroupId());
+        $returnData->addAdditionalAttribute(self::KEY_ID, $config->getKeyId());
 
         return $returnData;
     }
@@ -193,32 +202,53 @@ final class ClassificationStoreResolver implements
         $legacyParameters = ['context' => [
             'containerType' => 'classificationstore',
             'fieldname' => $column->getKey(),
-            'groupId' => $config->getGroupId(),
-            'keyId' => $config->getKeyId(),
+            self::GROUP_ID => $config->getGroupId(),
+            self::KEY_ID => $config->getKeyId(),
             'language' => $locale,
         ]];
 
-        if ($declaresQualifiers) {
-            $value = $this->qualifiedColumnValueResolver->getExportValue(
+        $value = $declaresQualifiers
+            ? $this->qualifiedColumnValueResolver->getExportValue(
                 $element,
                 $column->getKey(),
                 $config,
                 $locale,
                 $fieldDefinition,
                 $legacyParameters
+            )
+            : $this->dataService->getExportFieldValue(
+                $element,
+                $fieldDefinition,
+                $column->getKey(),
+                new FieldContextData(legacyParameters: $legacyParameters)
             );
 
-            return $this->getColumnData($column, $value, $fieldDefinition->getFieldType());
-        }
+        $exportData = $this->getColumnData($column, $value, $fieldDefinition->getFieldType());
+        $this->addReference($exportData, $column, $config, $relation);
 
-        $value = $this->dataService->getExportFieldValue(
-            $element,
-            $fieldDefinition,
-            $column->getKey(),
-            new FieldContextData(legacyParameters: $legacyParameters)
+        return $exportData;
+    }
+
+    /**
+     * Every column of one classification store field exports under the field's key, so the reference it
+     * addresses rides along: without it a consumer cannot tell its columns apart.
+     */
+    private function addReference(
+        ColumnData $columnData,
+        Column $column,
+        ClassificationStoreConfig $config,
+        KeyGroupRelation $relation,
+    ): void {
+        $columnData->addAdditionalAttribute(self::GROUP_ID, $config->getGroupId());
+        $columnData->addAdditionalAttribute(self::KEY_ID, $config->getKeyId());
+        $columnData->addAdditionalAttribute(
+            self::EXPORT_KEY,
+            $column->getKey() . '.' . $relation->getName() . $this->getVariantSuffix($config)
         );
 
-        return $this->getColumnData($column, $value, $fieldDefinition->getFieldType());
+        if ($config->getVariant() !== null) {
+            $columnData->addAdditionalAttribute(self::VARIANT, $config->getVariant());
+        }
     }
 
     /**
@@ -283,23 +313,23 @@ final class ClassificationStoreResolver implements
      */
     public function validateConfig(array $config): ClassificationStoreConfig
     {
-        if (!array_key_exists('groupId', $config) || !array_key_exists('keyId', $config)) {
+        if (!array_key_exists(self::GROUP_ID, $config) || !array_key_exists(self::KEY_ID, $config)) {
             throw new InvalidArgumentException(
                 'dataobject.classificationstore needs groupId and keyId, '
                 . 'or groupIdentifier and keyIdentifier, as config'
             );
         }
 
-        if (!is_int($config['groupId']) || !is_int($config['keyId'])) {
+        if (!is_int($config[self::GROUP_ID]) || !is_int($config[self::KEY_ID])) {
             throw new InvalidArgumentException('groupId and keyId must be type of integer');
         }
 
-        $variant = $config['variant'] ?? null;
+        $variant = $config[self::VARIANT] ?? null;
         if ($variant !== null && (!is_string($variant) || $variant === '')) {
             throw new InvalidArgumentException('variant must be a non-empty string');
         }
 
-        return new ClassificationStoreConfig($config['groupId'], $config['keyId'], $variant);
+        return new ClassificationStoreConfig($config[self::GROUP_ID], $config[self::KEY_ID], $variant);
     }
 
     /**
@@ -334,8 +364,8 @@ final class ClassificationStoreResolver implements
      */
     private function hasKeyConfig(array $config): bool
     {
-        return array_key_exists('groupId', $config)
-            || array_key_exists('keyId', $config)
+        return array_key_exists(self::GROUP_ID, $config)
+            || array_key_exists(self::KEY_ID, $config)
             || ($config['groupIdentifier'] ?? null) !== null
             || ($config['keyIdentifier'] ?? null) !== null;
     }

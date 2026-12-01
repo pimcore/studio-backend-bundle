@@ -46,6 +46,10 @@ final readonly class KeyGroupRelationRepository implements KeyGroupRelationRepos
 
     private const string NAME_COLUMN = 'name';
 
+    private const string TYPE_COLUMN = 'type';
+
+    private const string DEFINITION_COLUMN = 'definition';
+
     public function __construct(
         private GroupConfigRepositoryInterface $groupConfigRepository,
         private SearchHelperServiceInterface $searchHelperService,
@@ -126,7 +130,8 @@ final readonly class KeyGroupRelationRepository implements KeyGroupRelationRepos
 
     /**
      * The row as the key configuration model, carrying only what a listing page resolves against:
-     * the identity, the name and the title the label chain ends on, plus the `localized` flag.
+     * the identity, the name and the title the label chain ends on, the `localized` flag, and the type and
+     * `definition` blob a qualifier declaration is resolved from.
      *
      * A column the row does not carry is not written, so a core without it leaves the model's own
      * default standing rather than failing the page.
@@ -150,6 +155,17 @@ final readonly class KeyGroupRelationRepository implements KeyGroupRelationRepos
 
         $localized = $row[KeyLocalizationResolverInterface::LOCALIZED_COLUMN] ?? null;
         $this->keyLocalizationResolver->setLocalized($keyConfig, $localized === null ? null : (bool) $localized);
+
+        // the two a qualifier declaration is resolved from; without them the page reports no variants
+        $type = $row[self::TYPE_COLUMN] ?? null;
+        if (is_string($type)) {
+            $keyConfig->setType($type);
+        }
+
+        $definition = $row[self::DEFINITION_COLUMN] ?? null;
+        if (is_string($definition)) {
+            $keyConfig->setDefinition($definition);
+        }
 
         return $keyConfig;
     }
