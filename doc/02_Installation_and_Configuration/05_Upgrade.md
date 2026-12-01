@@ -52,13 +52,14 @@ The following steps are necessary during updating to newer versions.
   files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
   answered `200`, mostly without effect. With `symfony-config` outside debug mode they wrote a file to `var/config`.
   Deleting a built-in ID, or an unknown ID while the write target is read-only, answers `500` instead of `404`.
-  - Affects API clients and custom code that write these configurations, and users of the Studio widget editor:
-    for a read-only element tree widget it still offers Save and Delete, and Save now shows an error instead of a
-    success message. The perspective editor already disables both buttons.
-  - Check the writeability flag before updating or deleting (`isWriteable` on a perspective, `writeable` on an
-    element tree widget). To change such configurations through the API, use a writeable write target
+  - Affects API clients and custom code that write these configurations.
+  - Check `isWriteable` before updating or deleting. An element tree widget now answers `isWriteable` as its schema
+    documents and keeps `writeable` beside it, so the widget editor disables Save and Delete as the perspective editor
+    does. To change such configurations through the API, use a writeable write target
     (`config_location.studio_perspectives` and `config_location.element_tree_widgets`). A definition from a
     configuration file is changed in that file.
+  - A custom widget config that exposes its flag only as `isWriteable()` is serialized as `writeable`, which the
+    widget editor does not read: add a `getIsWriteable()` getter (see [Custom Widget Types](../03_Extending/11_Perspectives/01_Extending_Widgets.md)).
 - [Mercure] Changed: Studio works with Mercure 0.x and 1.x hubs (with or without `protocol_version_compatibility 8`)
   and detects the hub's protocol (`mercure_settings.protocol_version`, default `auto`).
   See [Mercure Setup](./01_Mercure_Setup.md).
