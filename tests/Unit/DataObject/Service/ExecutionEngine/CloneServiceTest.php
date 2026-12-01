@@ -23,6 +23,8 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\ExecutionEngine\CloneS
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\DataObject\Folder;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -60,6 +62,31 @@ final class CloneServiceTest extends Unit
         );
 
         $this->assertSame($expectedLookupPath, $lookedUpPath);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectChecksCreatePermissionForTheGivenUser(): void
+    {
+        $user = new User();
+        $passedUser = null;
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static function (string $type, ?User $checkedUser = null) use (&$passedUser): bool {
+                $passedUser = $checkedUser;
+
+                return $checkedUser === null;
+            },
+        ]);
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDataObject($this->makeEmpty(DataObject::class), $parent, $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertSame($user, $passedUser);
+        }
     }
 
     /**
