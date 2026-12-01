@@ -63,6 +63,7 @@ final class AssignController extends AbstractApiController
     #[IdParameter]
     #[IdParameter(type: 'tag', name: 'tagId')]
     #[DefaultResponses([
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::UNAUTHORIZED,
     ])]
     public function assignTag(

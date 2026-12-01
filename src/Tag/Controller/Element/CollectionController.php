@@ -64,6 +64,7 @@ final class CollectionController extends AbstractApiController
         content: new CollectionJson(new TagCollection())
     )]
     #[DefaultResponses([
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::UNAUTHORIZED,
     ])]
     public function getTags(

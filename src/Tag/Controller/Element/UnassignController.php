@@ -59,6 +59,7 @@ final class UnassignController extends AbstractApiController
     #[IdParameter]
     #[IdParameter(type: 'tag', name: 'tagId')]
     #[DefaultResponses([
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::UNAUTHORIZED,
     ])]
     public function unassignTag(
