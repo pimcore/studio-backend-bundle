@@ -415,6 +415,31 @@ final class PatchServiceTest extends Unit
     }
 
     /**
+     * @dataProvider objectOrderingPatchProvider
+     */
+    public function testObjectOrderingPatchWithoutSaveIsDenied(string $class, array $patch): void
+    {
+        $this->assertPatchDenied($class, ElementTypes::TYPE_OBJECT, $patch, 'save');
+    }
+
+    public static function objectOrderingPatchProvider(): array
+    {
+        return [
+            'object index' => [Concrete::class, ['id' => 2, 'index' => 3]],
+            'object children sort' => [Concrete::class, ['id' => 2, 'childrenSortBy' => 'key']],
+            'object folder index' => [DataObjectFolder::class, ['id' => 2, 'index' => 3]],
+            'object folder children sort' => [DataObjectFolder::class, ['id' => 2, 'childrenSortOrder' => 'desc']],
+        ];
+    }
+
+    public function testObjectIndexPatchWithSavePermissionIsSaved(): void
+    {
+        $checked = $this->patchWithDenied(Concrete::class, ElementTypes::TYPE_OBJECT, ['id' => 2, 'index' => 3], []);
+
+        $this->assertContains('save', $checked);
+    }
+
+    /**
      * @dataProvider writeTaskProvider
      */
     public function testWriteTaskWithoutSaveIsDenied(string $task): void
