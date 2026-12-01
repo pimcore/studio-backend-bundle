@@ -40,9 +40,12 @@ use Pimcore\Helper\MimeTypeHelper;
 use Pimcore\Model\Asset\Folder;
 use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use function dirname;
+use function explode;
+use function rtrim;
 use function sprintf;
 
 /**
@@ -50,6 +53,8 @@ use function sprintf;
  */
 final readonly class UploadService implements UploadServiceInterface
 {
+    private const string MISSING_PERMISSIONS_MESSAGE = 'Missing permissions on target Asset %s';
+
     public function __construct(
         private AssetServiceInterface $assetService,
         private AssetResolverInterface $assetResolver,
@@ -124,6 +129,7 @@ final readonly class UploadService implements UploadServiceInterface
     public function uploadParentFolder(string $filePath, int $rootParentId, UserInterface $user): int
     {
         $rootParent = $this->validateParent($user, $rootParentId);
+        $this->validateDeepestExistingFolder($rootParent, dirname($filePath), $user);
         $this->synchronousProcessingService->enable();
         $parent = $this->assetServiceResolver->createFolderByPath(
             $rootParent->getRealFullPath() . '/' . preg_replace('@^/@', '', dirname($filePath))
@@ -181,10 +187,11 @@ final readonly class UploadService implements UploadServiceInterface
         UserInterface $user
     ): string {
         $asset = $this->assetService->getAssetElement($user, $assetId);
-        if (!$asset->isAllowed(ElementPermissions::PUBLISH_PERMISSION)) {
+        /** @var User $user because of the core method */
+        if (!$asset->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)) {
             throw new ForbiddenException(
                 sprintf(
-                    'Missing permissions on target Asset %s',
+                    self::MISSING_PERMISSIONS_MESSAGE,
                     $asset->getId()
                 )
             );
@@ -219,10 +226,11 @@ final readonly class UploadService implements UploadServiceInterface
     public function validateParent(UserInterface $user, int $parentId): ElementInterface
     {
         $parent = $this->assetService->getAssetElement($user, $parentId);
-        if (!$parent->isAllowed(ElementPermissions::CREATE_PERMISSION)) {
+        /** @var User $user because of the core method */
+        if (!$parent->isAllowed(ElementPermissions::CREATE_PERMISSION, $user)) {
             throw new ForbiddenException(
                 sprintf(
-                    'Missing permissions on target Asset %s',
+                    self::MISSING_PERMISSIONS_MESSAGE,
                     $parent->getId()
                 )
             );
@@ -252,6 +260,54 @@ final readonly class UploadService implements UploadServiceInterface
     {
         $this->storageService->cleanUpFolder($location, true);
         $this->storageService->cleanUpLocalFolder(PIMCORE_SYSTEM_TEMP_DIRECTORY . '/' . $location);
+    }
+
+    /**
+     * Missing folders are created inside the deepest existing folder of the path,
+     * so the user needs the create permission on it.
+     *
+     * @throws ForbiddenException
+     */
+    private function validateDeepestExistingFolder(
+        ElementInterface $rootParent,
+        string $relativePath,
+        UserInterface $user
+    ): void {
+        $currentPath = rtrim($rootParent->getRealFullPath(), '/');
+        $deepestExisting = null;
+        foreach (explode('/', $relativePath) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            $validSegment = $this->serviceResolver->getValidKey($segment, ElementTypes::TYPE_ASSET);
+            if ($validSegment === '') {
+                // createFolderByPath() normalizes this segment to an empty key, so it adds no path level
+                continue;
+            }
+
+            $currentPath .= '/' . $validSegment;
+            $element = $this->assetResolver->getByPath($currentPath);
+            if ($element === null) {
+                break;
+            }
+
+            $deepestExisting = $element;
+        }
+
+        if ($deepestExisting === null) {
+            return;
+        }
+
+        /** @var User $user because of the core method */
+        if (!$deepestExisting->isAllowed(ElementPermissions::CREATE_PERMISSION, $user)) {
+            throw new ForbiddenException(
+                sprintf(
+                    self::MISSING_PERMISSIONS_MESSAGE,
+                    $deepestExisting->getId()
+                )
+            );
+        }
     }
 
     /**
