@@ -995,6 +995,25 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * @throws Exception
+     */
+    public function testAncestorWithoutTheOwnerFieldDoesNotSatisfyMandatoryRemoval(): void
+    {
+        $element = $this->makeElement();
+        $owner = $this->makeOwner($this->makeManyToOne(mandatory: true), $element);
+        $owner->getClass()->setAllowInherit(true);
+        $owner->setNextParentForInheritance($this->makeEmpty(Concrete::class, ['getId' => self::OWNER_ID + 5]));
+
+        try {
+            $this->callAdapter($element, $owner, remainingRelations: []);
+            $this->fail('The removal must be refused');
+        } catch (ValidationException) {
+            $this->assertSame(0, $owner->getSaveCount());
+            $this->assertSame($element, $owner->getPublisher());
+        }
+    }
+
+    /**
      * Relations hold mixed element types; an asset or document sharing the numeric id must stay.
      *
      * @throws Exception
