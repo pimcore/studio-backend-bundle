@@ -20,6 +20,7 @@ use Pimcore\Bundle\GenericExecutionEngineBundle\Agent\JobExecutionAgentInterface
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueue;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Repository\RelatedElementRepositoryInterface;
@@ -862,6 +863,7 @@ final class RelationDataServiceTest extends Unit
             securityService: $this->makeEmpty(SecurityServiceInterface::class),
             coauthorService: $this->makeEmpty(CoauthorServiceInterface::class),
             placementPermissionService: $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
+            ownerWriteQueue: new OwnerWriteQueue(),
         );
 
         return new RelationDataService(

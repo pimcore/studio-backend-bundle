@@ -62,6 +62,9 @@ services:
   Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataService
 
+  Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueueInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueue
+
   #
   # Legacy Services
   #
@@ -227,3 +230,4 @@ services:
   #
 
   Pimcore\Bundle\StudioBackendBundle\DataObject\EventSubscriber\CloneSubscriber: ~
+  Pimcore\Bundle\StudioBackendBundle\DataObject\EventSubscriber\OwnerWriteSubscriber: ~

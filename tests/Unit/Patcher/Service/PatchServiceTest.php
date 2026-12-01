@@ -21,6 +21,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueue;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
@@ -254,6 +255,60 @@ final class PatchServiceTest extends Unit
         $service->patchElement($object, ElementTypes::TYPE_OBJECT, $patch, $this->user);
 
         $this->assertSame($expectedApplied ? 1 : 0, $applied);
+    }
+
+    /**
+     * The owners of a reverse relation are written once the patched object is saved: a refused save drops them,
+     * so saving the same instance later does not write what the refused patch planned.
+     */
+    public function testRefusedPatchDropsTheOwnerWritesItPlanned(): void
+    {
+        $ownerWriteQueue = new OwnerWriteQueue();
+        $written = 0;
+        $adapter = new class($ownerWriteQueue, $written) implements SetterDataInterface, RemoteStorageDataInterface {
+            public function __construct(private OwnerWriteQueue $queue, private int &$written)
+            {
+            }
+
+            public function getDataForSetter(
+                Concrete $element,
+                Data $fieldDefinition,
+                string $key,
+                array $data,
+                UserInterface $user,
+                ?FieldContextData $contextData = null,
+                bool $isPatch = false
+            ): null {
+                $this->queue->defer($element, function (): void {
+                    $this->written++;
+                });
+
+                return null;
+            }
+        };
+        $class = (new ClassDefinition())->setId('test')->addFieldDefinition('owners', (new Input())->setName('owners'));
+        $object = $this->makeEmpty(Concrete::class, ['getId' => 1, 'getClass' => $class]);
+        $service = $this->createService(
+            static function (): void {
+                throw new ValidationException('Empty mandatory field [ code ]');
+            },
+            $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $adapter]),
+            ownerWriteQueue: $ownerWriteQueue
+        );
+
+        try {
+            $service->patchElement(
+                $object,
+                ElementTypes::TYPE_OBJECT,
+                ['editableData' => ['owners' => [['id' => 7]]]],
+                $this->user
+            );
+            $this->fail('Expected FieldValidationFailedException');
+        } catch (FieldValidationFailedException) {
+        }
+        $ownerWriteQueue->flush($object);
+
+        $this->assertSame(0, $written);
     }
 
     public static function remoteChangeTasksProvider(): array
@@ -1019,7 +1074,8 @@ final class PatchServiceTest extends Unit
         ?Job &$jobCapture = null,
         ?ElementPlacementPermissionServiceInterface $placementPermissionService = null,
         ?AdapterLoaderInterface $adapterLoader = null,
-        ?SecurityServiceInterface $securityService = null
+        ?SecurityServiceInterface $securityService = null,
+        ?OwnerWriteQueue $ownerWriteQueue = null
     ): PatchService {
         return new PatchService(
             adapterLoader: $adapterLoader ?? $this->makeEmpty(AdapterLoaderInterface::class, [
@@ -1042,6 +1098,7 @@ final class PatchServiceTest extends Unit
             coauthorService: new CoauthorService($this->coauthorContext, $this->mcpCallContext),
             placementPermissionService: $placementPermissionService
                 ?? $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
+            ownerWriteQueue: $ownerWriteQueue ?? new OwnerWriteQueue(),
         );
     }
 }

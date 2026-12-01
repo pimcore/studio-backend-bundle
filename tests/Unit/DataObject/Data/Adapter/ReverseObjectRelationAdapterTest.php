@@ -20,11 +20,15 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ReverseObjectRelationAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\EventSubscriber\OwnerWriteSubscriber;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueue;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Cache\RuntimeCache;
+use Pimcore\Event\DataObjectEvents;
+use Pimcore\Event\Model\DataObjectEvent;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -51,7 +55,8 @@ require_once __DIR__ . '/../../../../Support/Fixture/ReverseRelationOwnerTestObj
  * Regression tests for the owner-side saves of a reverse relation: removing an entry must not silently fail when
  * the owner field is mandatory (pimcore/platform-version#376), and adding an entry must store the wrapper
  * (ObjectMetadata/ElementMetadata) an advanced many-to-many owner field requires. Owners are only written when
- * the passed user may save them (and publish them when published), and are saved as that user.
+ * the passed user may save them (and publish them when published), and are saved as that user, and only once the
+ * edited object's own save succeeded.
  *
  * @internal
  */
@@ -86,6 +91,76 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $this->assertSame($element, $owner->getPublisher(), 'the owner must keep its relation');
             $this->assertSame(0, $owner->getSaveCount(), 'the owner must not be saved');
         }
+    }
+
+    /**
+     * Applying the field runs before the edited object is validated and saved, so a refused save must
+     * leave the owners unchanged.
+     *
+     * @throws Exception
+     */
+    public function testOwnersAreNotWrittenBeforeTheEditedObjectIsSaved(): void
+    {
+        $element = $this->makeElement();
+        $removedOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), $element);
+        $addedOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), null, id: self::OWNER_ID + 1);
+
+        $subscriber = $this->callAdapter(
+            $element,
+            [$removedOwner, $addedOwner],
+            remainingRelations: [['id' => self::OWNER_ID + 1]],
+            elementSaved: false
+        );
+
+        $this->assertSame($element, $removedOwner->getPublisher());
+        $this->assertNull($addedOwner->getPublisher());
+        $this->assertSame(0, $removedOwner->getSaveCount());
+        $this->assertSame(0, $addedOwner->getSaveCount());
+
+        $subscriber->onSaved(new DataObjectEvent($element));
+
+        $this->assertNull($removedOwner->getPublisher());
+        $this->assertSame($element, $addedOwner->getPublisher());
+        $this->assertSame(1, $removedOwner->getSaveCount());
+        $this->assertSame(1, $addedOwner->getSaveCount());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRefusedSaveOfTheEditedObjectLeavesTheOwnersUnchanged(): void
+    {
+        $element = $this->makeElement();
+        $removedOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), $element);
+        $addedOwner = $this->makeOwner($this->makeManyToOne(mandatory: false), null, id: self::OWNER_ID + 1);
+
+        $subscriber = $this->callAdapter(
+            $element,
+            [$removedOwner, $addedOwner],
+            remainingRelations: [['id' => self::OWNER_ID + 1]],
+            elementSaved: false
+        );
+        $subscriber->onSaveFailed(new DataObjectEvent($element));
+        // a later save of the same instance must not write what the refused edit planned
+        $subscriber->onSaved(new DataObjectEvent($element));
+
+        $this->assertSame($element, $removedOwner->getPublisher());
+        $this->assertNull($addedOwner->getPublisher());
+        $this->assertSame(0, $removedOwner->getSaveCount());
+        $this->assertSame(0, $addedOwner->getSaveCount());
+    }
+
+    public function testOwnerWritesFollowTheSaveEventsOfTheEditedObject(): void
+    {
+        $this->assertSame(
+            [
+                DataObjectEvents::POST_ADD => 'onSaved',
+                DataObjectEvents::POST_UPDATE => 'onSaved',
+                DataObjectEvents::POST_ADD_FAILURE => 'onSaveFailed',
+                DataObjectEvents::POST_UPDATE_FAILURE => 'onSaveFailed',
+            ],
+            OwnerWriteSubscriber::getSubscribedEvents()
+        );
     }
 
     /**
@@ -754,8 +829,9 @@ final class ReverseObjectRelationAdapterTest extends Unit
         Concrete $element,
         Concrete|array $owners,
         array $remainingRelations,
-        ?SecurityServiceInterface $securityService = null
-    ): void {
+        ?SecurityServiceInterface $securityService = null,
+        bool $elementSaved = true
+    ): OwnerWriteSubscriber {
         $owners = is_array($owners) ? $owners : [$owners];
         $ownersById = [];
         foreach ($owners as $owner) {
@@ -775,8 +851,10 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => $remainingRelations]),
             $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $this->makeEmpty(UserInterface::class, ['getId' => 1]),
-            ])
+            ]),
+            $ownerWriteQueue = new OwnerWriteQueue()
         );
+        $subscriber = new OwnerWriteSubscriber($ownerWriteQueue);
 
         $fieldDefinition = (new ReverseObjectRelation())
             ->setName('reverse')
@@ -790,5 +868,10 @@ final class ReverseObjectRelationAdapterTest extends Unit
             ['reverse' => $remainingRelations],
             $this->makeEmpty(UserInterface::class, ['getId' => self::USER_ID])
         );
+        if ($elementSaved) {
+            $subscriber->onSaved(new DataObjectEvent($element));
+        }
+
+        return $subscriber;
     }
 }

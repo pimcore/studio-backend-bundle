@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueueInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
@@ -64,7 +65,8 @@ final readonly class ReverseObjectRelationAdapter implements
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
         private LoggerInterface $pimcoreLogger,
         private RelationDataServiceInterface $relationDataService,
-        private SecurityServiceInterface $securityService
+        private SecurityServiceInterface $securityService,
+        private OwnerWriteQueueInterface $ownerWriteQueue
     ) {
     }
 
@@ -175,16 +177,22 @@ final readonly class ReverseObjectRelationAdapter implements
             $user
         );
 
-        foreach ($removals as [$remoteObject, $removal]) {
-            if ($removal !== null) {
-                $remoteObject->$setter($removal['value']);
-            }
-            $this->saveRemoteObject($remoteObject, $element, 'deleted', $ownerFieldName, $user);
-        }
+        // The edited object's own save can still be refused, so the owners are written only once it succeeded.
+        $this->ownerWriteQueue->defer(
+            $element,
+            function () use ($removals, $additions, $element, $getter, $setter, $ownerFieldName, $user): void {
+                foreach ($removals as [$remoteObject, $removal]) {
+                    if ($removal !== null) {
+                        $remoteObject->$setter($removal['value']);
+                    }
+                    $this->saveRemoteObject($remoteObject, $element, 'deleted', $ownerFieldName, $user);
+                }
 
-        foreach ($additions as $remoteObject) {
-            $this->handleAddCurrentData($remoteObject, $element, $getter, $setter, $ownerFieldName, $user);
-        }
+                foreach ($additions as $remoteObject) {
+                    $this->handleAddCurrentData($remoteObject, $element, $getter, $setter, $ownerFieldName, $user);
+                }
+            }
+        );
     }
 
     /**

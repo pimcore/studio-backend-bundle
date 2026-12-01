@@ -19,6 +19,7 @@ use Pimcore\Bundle\GenericExecutionEngineBundle\Model\Job;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Model\JobStep;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Utils\Enums\SelectionProcessingMode;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\OwnerWriteQueueInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\AutomationAction\Messenger\Messages\PatchFolderMessage;
@@ -96,6 +97,7 @@ final readonly class PatchService implements PatchServiceInterface
         private SecurityServiceInterface $securityService,
         private CoauthorServiceInterface $coauthorService,
         private ElementPlacementPermissionServiceInterface $placementPermissionService,
+        private OwnerWriteQueueInterface $ownerWriteQueue,
     ) {
     }
 
@@ -235,6 +237,11 @@ final readonly class PatchService implements PatchServiceInterface
             throw $exception;
         } catch (Exception $exception) {
             throw new ElementSavingFailedException($element->getId(), $exception->getMessage(), previous: $exception);
+        } finally {
+            // a refused save leaves the edit's pending owner writes unrun
+            if ($element instanceof Concrete) {
+                $this->ownerWriteQueue->discard($element);
+            }
         }
     }
 
