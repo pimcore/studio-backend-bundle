@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\DependencyInjection\CompilerPass;
 
 use InvalidArgumentException;
 use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\Capability\Discovery\DocBlockParser;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolRegistry;
 use ReflectionClass;
@@ -42,6 +43,10 @@ final class McpToolPass implements CompilerPassInterface
 
     // The attribute of mcp/sdk before 0.10. A tool still using it would silently disappear.
     private const string REMOVED_TOOL_ATTRIBUTE = 'Mcp\\Capability\\Attribute\\McpTool';
+
+    // The same for the schema attribute: mcp/sdk 0.10 reads only the new one and ignores the old one without an
+    // error, so a parameter would silently lose its schema.
+    private const string REMOVED_SCHEMA_ATTRIBUTE = 'Mcp\\Capability\\Attribute\\Schema';
 
     public function process(ContainerBuilder $container): void
     {
@@ -138,6 +143,8 @@ final class McpToolPass implements CompilerPassInterface
                 continue;
             }
 
+            $this->assertNoRemovedSchemaAttribute($class, $method);
+
             $attribute = $attributes[0]->newInstance();
             $tools[] = [
                 'name' => $attribute->name ?? $method->getName(),
@@ -155,6 +162,35 @@ final class McpToolPass implements CompilerPassInterface
         }
 
         return $tools;
+    }
+
+    /**
+     * A tool with the old `Schema` attribute on the method or on a parameter would compile, but mcp/sdk 0.10
+     * ignores it silently.
+     */
+    private function assertNoRemovedSchemaAttribute(string $class, ReflectionMethod $method): void
+    {
+        $targets = ['' => $method];
+        foreach ($method->getParameters() as $parameter) {
+            $targets[sprintf(' parameter $%s', $parameter->getName())] = $parameter;
+        }
+
+        foreach ($targets as $where => $target) {
+            if ($target->getAttributes(self::REMOVED_SCHEMA_ATTRIBUTE) === []) {
+                continue;
+            }
+
+            throw new InvalidArgumentException(sprintf(
+                'MCP tool method "%s::%s()"%s uses the attribute "%s", which mcp/sdk 0.10 moved and now ignores '
+                . 'silently. Use "%s" instead: see "Upgrade to 2026.4.0" in the upgrade notes of the Pimcore '
+                . 'Studio Backend Bundle.',
+                $class,
+                $method->getName(),
+                $where,
+                self::REMOVED_SCHEMA_ATTRIBUTE,
+                Schema::class
+            ));
+        }
     }
 
     /**
