@@ -98,7 +98,8 @@ final readonly class CloneService implements CloneServiceInterface
         DataObject $parent,
         UserInterface $user
     ): DataObject {
-        if (!$parent->isAllowed(ElementPermissions::CREATE_PERMISSION)) {
+        /** @var User $user because of the core method */
+        if (!$parent->isAllowed(ElementPermissions::CREATE_PERMISSION, $user)) {
             throw new ForbiddenException(
                 sprintf(
                     'Missing permissions on target element %s',
