@@ -47,7 +47,7 @@ interface PatchServiceInterface
     ): int;
 
     /**
-     * @throws ElementSavingFailedException|FieldValidationFailedException
+     * @throws ElementSavingFailedException|FieldValidationFailedException|InvalidArgumentException
      */
     public function patchElement(
         ElementInterface $element,

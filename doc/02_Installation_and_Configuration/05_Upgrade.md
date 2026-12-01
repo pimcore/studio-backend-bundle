@@ -3,6 +3,12 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
+  wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
+  asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The
+  message names the metadata and the value. `null`, `""` and `[]` clear the relation. A `type` naming the subtype of the
+  target is compared with it only if the user may view the target. Patching a single asset with a metadata without a
+  name or one which does not exist returns `422` as well instead of `500`.
 - [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
   applied on a save without `task` or with `task: save`; before, it was ignored. With any other `task`, the task
   decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data, unless
