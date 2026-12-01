@@ -2,6 +2,15 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2026.3.9
+- [Properties] Fixed: updating an asset, document or data object keeps the value of a `date` property. Its `data` is
+  accepted as date text or timestamp; an empty value or the timestamp `0` stores no date (send 1 January 1970 as date
+  text).
+
+> **Note:** `PUT /assets/{id}`, `PUT /documents/{id}` and `PUT /data-objects/{id}` now return `422` and save nothing of
+> the request if a `date` property value cannot be read as a date, or if a property `type` contains other characters
+> than the lowercase letters `a` to `z`.
+
 ## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
   target fields `linkType`, `internalType`, `internal` and `direct` are only applied together with `path`; send `path`
