@@ -393,6 +393,73 @@ final class PatchServiceTest extends Unit
         );
     }
 
+    /**
+     * @dataProvider objectWriteFieldProvider
+     */
+    public function testObjectWriteFieldsWithoutSaveAreDenied(string $class, array $patch): void
+    {
+        $this->denied = ['save'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement($this->element($class, 'o', 1), ElementTypes::TYPE_OBJECT, $patch, $this->user);
+    }
+
+    public static function objectWriteFieldProvider(): array
+    {
+        $cases = [];
+        foreach (['object' => Concrete::class, 'object folder' => ObjectFolder::class] as $name => $class) {
+            $cases[$name . ' index'] = [$class, ['id' => 2, 'index' => 3]];
+            $cases[$name . ' childrenSortBy'] = [$class, ['id' => 2, 'childrenSortBy' => 'key']];
+            $cases[$name . ' childrenSortOrder'] = [$class, ['id' => 2, 'childrenSortOrder' => 'desc']];
+        }
+
+        return $cases;
+    }
+
+    public function testObjectIndexPatchWithSavePermissionIsSaved(): void
+    {
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->patchElement(
+            $this->element(Concrete::class, 'o', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'index' => 3],
+            $this->user
+        );
+        $this->assertContains('save', $this->checked);
+    }
+
+    public function testParentChangeWithoutSettingsDoesNotLoadDestination(): void
+    {
+        $this->denied = ['settings'];
+        $this->expectNothingWritten();
+        $this->elementService->expects($this->never())->method('getElementById');
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(DocumentFolder::class, 'old', 1),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'parentId' => 3],
+            $this->user
+        );
+    }
+
+    public function testPropertiesWithoutPropertiesPermissionAreDenied(): void
+    {
+        $this->denied = ['properties'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element(ObjectFolder::class, 'old', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'properties' => []],
+            $this->user
+        );
+    }
+
     private function expectNothingWritten(): void
     {
         $this->adapterLoader->expects($this->never())->method('loadAdapters');

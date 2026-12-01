@@ -71,6 +71,8 @@ final readonly class PatchService implements PatchServiceInterface
 
     private const string PUBLISHED_KEY = 'published';
 
+    private const string PROPERTIES_KEY = 'properties';
+
     private const array SETTINGS_KEYS = ['locked', 'childrenSortBy', 'childrenSortOrder'];
 
     private const array NON_WRITE_KEYS = [
@@ -227,8 +229,9 @@ final readonly class PatchService implements PatchServiceInterface
     /**
      * Writing to a document or data object requires `save` (unless the payload only publishes or
      * unpublishes it), assets require `publish`. Publishing or unpublishing (field or task) requires
-     * `publish`/`unpublish`, renaming requires `rename`, moving requires `create` on the destination
-     * and changing the lock or children sorting requires `settings`.
+     * `publish`/`unpublish`, renaming requires `rename`, moving requires `settings` on the element and
+     * `create` on the destination, changing the lock or children sorting requires `settings` and
+     * changing properties requires `properties`.
      *
      * @throws ForbiddenException|NotFoundException
      */
@@ -250,16 +253,10 @@ final readonly class PatchService implements PatchServiceInterface
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
         }
 
-        if (array_key_exists(self::PARENT_ID_KEY, $data) && $data[self::PARENT_ID_KEY] !== null) {
-            $parentId = (int)$data[self::PARENT_ID_KEY];
-            if ($parentId !== $element->getParentId()) {
-                $destination = $this->elementService->getElementById($elementType, $parentId);
-                $this->securityService->hasElementPermission(
-                    $destination,
-                    $user,
-                    ElementPermissions::CREATE_PERMISSION
-                );
-            }
+        $this->checkMovePermissions($element, $elementType, $data, $user);
+
+        if (array_key_exists(self::PROPERTIES_KEY, $data)) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::PROPERTIES_PERMISSION);
         }
 
         // Checked here as well, so a denied publish/unpublish cannot fail after other adapters have mutated state.
@@ -280,6 +277,32 @@ final readonly class PatchService implements PatchServiceInterface
                 return;
             }
         }
+    }
+
+    /**
+     * Moving requires `settings` on the element, checked before the destination is loaded, and `create`
+     * on the destination.
+     *
+     * @throws ForbiddenException|NotFoundException
+     */
+    private function checkMovePermissions(
+        ElementInterface $element,
+        string $elementType,
+        array $data,
+        UserInterface $user
+    ): void {
+        if (!array_key_exists(self::PARENT_ID_KEY, $data) || $data[self::PARENT_ID_KEY] === null) {
+            return;
+        }
+
+        $parentId = (int)$data[self::PARENT_ID_KEY];
+        if ($parentId === $element->getParentId()) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+        $destination = $this->elementService->getElementById($elementType, $parentId);
+        $this->securityService->hasElementPermission($destination, $user, ElementPermissions::CREATE_PERMISSION);
     }
 
     /**

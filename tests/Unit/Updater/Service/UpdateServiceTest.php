@@ -86,12 +86,34 @@ final class UpdateServiceTest extends Unit
     {
         $document = $this->documentMock(2, 1);
         $this->resolve([2 => $document]);
-        $this->securityService->expects($this->atLeastOnce())->method('hasElementPermission')
-            ->with($document, $this->user, 'save');
+        $permissions = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use (&$permissions): void {
+                $permissions[] = $permission;
+            });
         $this->adapterLoader->method('loadAdapters')->willReturn([]);
         $this->saveService->expects($this->once())->method('save');
 
         $this->service->update('document', 2, ['key' => 'x', 'task' => 'save']);
+        $this->assertContains('save', $permissions);
+        $this->assertContains('rename', $permissions);
+    }
+
+    public function testDocumentKeyChangeWithSaveTaskRequiresRenamePermission(): void
+    {
+        $document = $this->documentMock(2, 1);
+        $this->resolve([2 => $document]);
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission): void {
+                if ($permission === 'rename') {
+                    throw new ForbiddenException('denied');
+                }
+            });
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('document', 2, ['key' => 'new-name', 'task' => 'save']);
     }
 
     public function testDocumentPublishDoesNotRequireSaveInUpdateService(): void
@@ -103,6 +125,30 @@ final class UpdateServiceTest extends Unit
         $this->saveService->expects($this->once())->method('save');
 
         $this->service->update('document', 2, ['task' => 'publish']);
+    }
+
+    public function testDocumentKeyChangeWithPublishTaskRequiresRenamePermission(): void
+    {
+        $document = $this->documentMock(2, 1);
+        $this->resolve([2 => $document]);
+        $permissions = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use (&$permissions): void {
+                $permissions[] = $permission;
+                if ($permission === 'rename') {
+                    throw new ForbiddenException('denied');
+                }
+            });
+
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        try {
+            $this->service->update('document', 2, ['key' => 'new-name', 'task' => 'publish']);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertContains('rename', $permissions);
+        }
     }
 
     public function testDocumentMoveRequiresCreatePermissionOnDestination(): void
