@@ -76,7 +76,14 @@ final class WorkflowActionServiceTest extends Unit
      */
     public function testSubmitActionAppliesActionToLatestDraft(): void
     {
-        $draft = $this->makeEmpty(Concrete::class);
+        $draft = null;
+        $draft = $this->makeEmpty(Concrete::class, [
+            'setUserModification' => Expected::once(function (?int $userId) use (&$draft): Concrete {
+                $this->assertSame(7, $userId, 'The draft must be attributed to the submitting user.');
+
+                return $draft;
+            }),
+        ]);
         // Version is final and its constructor needs the container, so build it without the constructor
         $version = (new ReflectionClass(Version::class))->newInstanceWithoutConstructor();
         $version->setData($draft);
@@ -101,7 +108,14 @@ final class WorkflowActionServiceTest extends Unit
 
     public function testSubmitActionUsesElementWithoutDraftAsIs(): void
     {
-        $element = $this->createElementWithLatestVersion(null);
+        $element = null;
+        $element = $this->createElementWithLatestVersion(null, [
+            'setUserModification' => Expected::once(function (?int $userId) use (&$element): Concrete {
+                $this->assertSame(7, $userId, 'The element must be attributed to the submitting user.');
+
+                return $element;
+            }),
+        ]);
 
         $submittedElement = null;
         $service = $this->createServiceForSubmit(
@@ -143,9 +157,9 @@ final class WorkflowActionServiceTest extends Unit
      * getLatestVersion() is a magic method of data objects (forwarded to the DAO via __call),
      * so the stub has to answer it through __call.
      */
-    private function createElementWithLatestVersion(?Version $version): Concrete
+    private function createElementWithLatestVersion(?Version $version, array $overrides = []): Concrete
     {
-        return $this->makeEmpty(Concrete::class, [
+        return $this->makeEmpty(Concrete::class, $overrides + [
             '__call' => static fn (string $method, array $arguments): ?Version => $method === 'getLatestVersion' ? $version : null,
         ]);
     }

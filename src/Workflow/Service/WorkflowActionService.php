@@ -93,8 +93,13 @@ final class WorkflowActionService implements WorkflowActionServiceInterface
             throw new InvalidActionTypeException($actionType);
         }
 
+        $subject = $this->getLatestDraftElement($element, $user);
+        // The action saves the subject (a new version for a draft): attribute that save to the submitting
+        // user, like the classic admin UI and WorkflowDetailsService do. Covers the draft and the no-draft case.
+        $subject->setUserModification($user->getId());
+
         return $this->actionSubmitterLocator->get($actionType)->submit(
-            $this->getLatestDraftElement($element, $user),
+            $subject,
             $workflow,
             $parameters
         );
