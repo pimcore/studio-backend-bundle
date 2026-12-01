@@ -64,16 +64,60 @@ final class UploadServiceTest extends Unit
     /**
      * @throws Exception
      */
-    private function getService(Folder $folder): UploadService
+    public function testUploadParentFolderChecksCreateOnFolderWithNormalizedKey(): void
     {
+        $user = new User();
+        $root = $this->makeEmpty(Folder::class, [
+            'getId' => 2,
+            'getRealFullPath' => '/public',
+            'isAllowed' => true,
+        ]);
+        $locked = $this->makeEmpty(Folder::class, [
+            'getId' => 6,
+            'isAllowed' => false,
+        ]);
+        $created = false;
+        $assetResolver = $this->makeEmpty(AssetResolverInterface::class, [
+            'getByPath' => static fn (string $path) => $path === '/public/restricted-folder' ? $locked : null,
+        ]);
+        $assetServiceResolver = $this->makeEmpty(AssetServiceResolverInterface::class, [
+            'createFolderByPath' => function () use (&$created) {
+                $created = true;
+
+                return $this->makeEmpty(Folder::class, ['getId' => 99]);
+            },
+        ]);
+        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
+            'getValidKey' => static fn (string $key): string => str_replace('?', '-', $key),
+        ]);
+
+        $service = $this->getService($root, $assetResolver, $assetServiceResolver, $serviceResolver);
+
+        try {
+            $service->uploadParentFolder('restricted?folder/file.jpg', 2, $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($created);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function getService(
+        Folder $folder,
+        ?AssetResolverInterface $assetResolver = null,
+        ?AssetServiceResolverInterface $assetServiceResolver = null,
+        ?ServiceResolverInterface $serviceResolver = null,
+    ): UploadService {
         return new UploadService(
             $this->makeEmpty(AssetServiceInterface::class, [
                 'getAssetElement' => $folder,
             ]),
-            $this->makeEmpty(AssetResolverInterface::class),
-            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $assetResolver ?? $this->makeEmpty(AssetResolverInterface::class),
+            $assetServiceResolver ?? $this->makeEmpty(AssetServiceResolverInterface::class),
             $this->makeEmpty(JobExecutionAgentInterface::class),
-            $this->makeEmpty(ServiceResolverInterface::class),
+            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
             $this->makeEmpty(StorageServiceInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
         );
