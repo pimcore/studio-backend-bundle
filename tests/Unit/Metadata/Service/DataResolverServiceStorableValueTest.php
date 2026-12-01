@@ -106,6 +106,39 @@ final class DataResolverServiceStorableValueTest extends Unit
         $this->assertSame(['a', 'b'], $this->denormalize($definition, ['a', 'b']));
     }
 
+    /**
+     * @throws Exception
+     */
+    public function testKeepsAnObjectTheDataDefinitionTurnsIntoAScalarOnSet(): void
+    {
+        $definition = new class() extends Data {
+            public function transformSetterData(mixed $data, array $params = []): mixed
+            {
+                return is_array($data) ? $data['id'] : $data;
+            }
+        };
+
+        $this->assertSame(['id' => 5], $this->denormalize($definition, ['id' => 5]));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRefusesAnObjectTheDataDefinitionTurnsIntoNothingOnSet(): void
+    {
+        $definition = new class() extends Data {
+            public function transformSetterData(mixed $data, array $params = []): mixed
+            {
+                return null;
+            }
+        };
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('of metadata "title" cannot be stored');
+
+        $this->denormalize($definition, ['id' => 5]);
+    }
+
     private static function integerDefinition(): Data
     {
         return new class() extends Data {

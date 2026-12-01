@@ -8,7 +8,10 @@ The following steps are necessary during updating to newer versions.
   `pimcore/asset-metadata-class-definitions`) is refused, and nothing of that asset is saved. Before, the call answered
   success and removed the stored value. `PUT /assets/{id}` and `PATCH /assets` with one asset return `422`; patching
   several assets or a folder runs as a job, which reports the refused asset as failed. The message names the metadata
-  and the value. `null`, `""` and `[]` clear the value.
+  and the value. `null`, `""` and `[]` clear the value; `""` also clears a `user` metadata, which raised a `TypeError`
+  (HTTP 500) before. The check runs when the value is converted, so on `PUT /assets/{id}` it comes before the
+  `pre_set.asset_custom_metadata` event: a listener can no longer turn a list or object sent for such a metadata into a
+  scalar. Such a listener has to convert the value in the request or in a custom data definition (`transformSetterData`).
 - [Perspectives] Changed: creating, updating or deleting a perspective or element tree widget that cannot be written
   now fails with `NotWriteableException` (HTTP 500) and stores nothing. This covers definitions from configuration
   files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
