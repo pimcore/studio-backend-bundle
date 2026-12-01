@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Patcher\Adapter\PatchAdapterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\AdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -321,6 +322,16 @@ final class PatchServiceTest extends Unit
             'object lock without save' => [['id' => 2, 'locked' => 'propagate'], 'save', ...$object],
             'id only without save' => [['id' => 2], 'save', ...$documentFolder],
             'object id only without save' => [['id' => 2], 'save', ...$object],
+            'object published null without save' => [['id' => 2, 'published' => null], 'save', ...$object],
+            'document published null without save' => [['id' => 2, 'published' => null], 'save', ...$documentFolder],
+            'object published zero without save' => [['id' => 2, 'published' => 0], 'save', ...$object],
+            'object published string without save' => [['id' => 2, 'published' => 'false'], 'save', ...$object],
+            'document published zero without save' => [['id' => 2, 'published' => 0], 'save', ...$documentFolder],
+            'document published string without save' => [
+                ['id' => 2, 'published' => 'false'],
+                'save',
+                ...$documentFolder,
+            ],
             'object coauthor only without save' => [
                 ['id' => 2, 'coauthorType' => 'agent', 'coauthor' => 'product-data-agent'],
                 'save',
@@ -416,6 +427,8 @@ final class PatchServiceTest extends Unit
     {
         return [
             'published flag' => [['id' => 2, 'published' => true]],
+            'unpublish flag' => [['id' => 2, 'published' => false]],
+            'publish task with null flag' => [['id' => 2, 'task' => 'publish', 'published' => null]],
             'publish task' => [['id' => 2, 'task' => 'publish']],
             'unpublish task' => [['id' => 2, 'task' => 'unpublish']],
             'publish task with coauthor' => [
@@ -608,6 +621,35 @@ final class PatchServiceTest extends Unit
         $this->expectExceptionMessage('field is mandatory');
 
         $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [], $this->user);
+    }
+
+    /**
+     * A refused value is a client error (422), not a failed save (500).
+     */
+    public function testPatchKeepsTheInvalidArgumentOfAnAdapterAndSavesNothing(): void
+    {
+        $saved = false;
+        $refusal = new InvalidArgumentException('Value cannot be stored');
+        $adapter = $this->makeEmpty(PatchAdapterInterface::class, [
+            'patch' => static function () use ($refusal): void {
+                throw $refusal;
+            },
+        ]);
+        $service = $this->createService(
+            static function () use (&$saved): void {
+                $saved = true;
+            },
+            adapterLoader: $this->makeEmpty(AdapterLoaderInterface::class, ['loadAdapters' => [$adapter]])
+        );
+
+        try {
+            $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [], $this->user);
+            $this->fail('The refusal has to reach the caller');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame($refusal, $exception);
+        }
+
+        $this->assertFalse($saved);
     }
 
     public function testPatchRestoresOuterContextWhenSaveThrows(): void

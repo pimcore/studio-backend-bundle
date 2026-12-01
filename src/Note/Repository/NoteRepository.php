@@ -55,7 +55,7 @@ final readonly class NoteRepository implements NoteRepositoryInterface
         try {
             $note->save();
         } catch (Exception $e) {
-            throw new ElementSavingFailedException(0, $e->getTraceAsString());
+            throw new ElementSavingFailedException(null, $e->getMessage(), $e);
         }
 
         return $note;
