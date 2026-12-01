@@ -18,14 +18,18 @@ use Pimcore\Bundle\StudioBackendBundle\Document\Data\Model\SettingsDataInterface
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Data\SettingsNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Settings\LinkSettingsData;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\AdapterLoader;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Link;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function is_array;
 
 /**
  * @internal
@@ -52,9 +56,13 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
 
     public function __construct(
         private ServiceResolverInterface $elementService,
+        private SecurityServiceInterface $securityService,
     ) {
     }
 
+    /**
+     * @throws ForbiddenException
+     */
     public function setData(Document $document, array $data, UserInterface $user): void
     {
         if (!$document instanceof Link) {
@@ -65,7 +73,13 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
             return;
         }
 
-        $settings = $this->setLinkData($data[DocumentFieldKeys::SETTINGS_DATA->value]);
+        $this->securityService->hasElementPermission($document, $user, ElementPermissions::SETTINGS_PERMISSION);
+        $settingsData = $data[DocumentFieldKeys::SETTINGS_DATA->value];
+        if (!is_array($settingsData)) {
+            return;
+        }
+
+        $settings = $this->setLinkData($document, $settingsData, $user);
 
         $document->setValues(array_intersect_key($settings, array_flip(self::ALLOWED_SETTINGS_KEYS)));
     }
@@ -86,18 +100,26 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
         );
     }
 
-    private function setLinkData(array $settingsData): array
+    /**
+     * @throws ForbiddenException
+     */
+    private function setLinkData(Link $document, array $settingsData, UserInterface $user): array
     {
+        // The internal target id is only ever taken from a resolved element, never from the client.
+        unset($settingsData[self::INTERNAL_KEY]);
+
         $path = $settingsData[self::PATH_KEY] ?? null;
 
         if ($path === null || $path === '') {
             return $this->clearLinkData($settingsData);
         }
 
-        $internalTypeSet =$this->isInternalTypeKeySet($settingsData);
-        if ($settingsData[self::LINK_TYPE_KEY] === self::INTERNAL_KEY && $internalTypeSet) {
-            $target = $this->elementService->getElementByPath($settingsData[self::INTERNAL_TYPE_KEY], $path);
+        $internalTypeSet = $this->isInternalTypeKeySet($settingsData);
+        if (($settingsData[self::LINK_TYPE_KEY] ?? null) === self::INTERNAL_KEY && $internalTypeSet) {
+            $internalType = $settingsData[self::INTERNAL_TYPE_KEY];
+            $target = $this->elementService->getElementByPath($internalType, $path);
             if ($target instanceof ElementInterface) {
+                $this->checkTargetPermission($document, $target, $internalType, $user);
                 $settingsData[self::INTERNAL_KEY] = $target->getId();
                 $settingsData[self::DIRECT_KEY] = '';
 
@@ -110,14 +132,18 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
             return $this->setDirectLinkData($settingsData, $path);
         }
 
-        return $this->setLinkByPath($settingsData, $path);
+        return $this->setLinkByPath($document, $settingsData, $path, $user);
     }
 
-    private function setLinkByPath(array $settingsData, string $path): array
+    /**
+     * @throws ForbiddenException
+     */
+    private function setLinkByPath(Link $document, array $settingsData, string $path, UserInterface $user): array
     {
         foreach ([ElementTypes::TYPE_OBJECT, ElementTypes::TYPE_DOCUMENT, ElementTypes::TYPE_ASSET] as $type) {
             $target = $this->elementService->getElementByPath($type, $path);
             if ($target instanceof ElementInterface) {
+                $this->checkTargetPermission($document, $target, $type, $user);
                 $settingsData[self::LINK_TYPE_KEY] = self::INTERNAL_KEY;
                 $settingsData[self::INTERNAL_TYPE_KEY] = $type;
                 $settingsData[self::INTERNAL_KEY] = $target->getId();
@@ -130,10 +156,33 @@ final readonly class LinkAdapter implements SetterDataInterface, SettingsNormali
         return $this->setDirectLinkData($settingsData, $path);
     }
 
+    /**
+     * Requires the view permission on the target unless it is the link's current internal target.
+     *
+     * @throws ForbiddenException
+     */
+    private function checkTargetPermission(
+        Link $document,
+        ElementInterface $target,
+        string $type,
+        UserInterface $user
+    ): void {
+        if (
+            $document->getLinktype() === self::INTERNAL_KEY &&
+            $document->getInternalType() === $type &&
+            (int) $document->getInternal() === $target->getId()
+        ) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission($target, $user, ElementPermissions::VIEW_PERMISSION);
+    }
+
     private function setDirectLinkData(array $settingsData, string $path): array
     {
         $settingsData[self::LINK_TYPE_KEY] = self::DIRECT_KEY;
         $settingsData[self::INTERNAL_TYPE_KEY] = null;
+        $settingsData[self::INTERNAL_KEY] = null;
         $settingsData[self::DIRECT_KEY] = $path;
 
         return $settingsData;
