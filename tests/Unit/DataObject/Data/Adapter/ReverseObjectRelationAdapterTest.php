@@ -419,6 +419,105 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * Core's save dispatches PRE_UPDATE_VALIDATION_EXCEPTION with the owner field already holding the edit, so the
+     * up-front check does too; the owner keeps its own value until it is written.
+     *
+     * @throws Exception
+     */
+    public function testListenersJudgeAnAddedOwnerWithItsPlannedValue(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $other = $this->makeEmpty(Concrete::class, ['getId' => self::ELEMENT_ID + 1]);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), [$other]);
+        $owner->getClass()->addFieldDefinition('title', $this->makeMandatoryTitle());
+        $dispatcher = new EventDispatcher();
+        $seen = [];
+        $dispatcher->addListener(
+            DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION,
+            static function (DataObjectEvent $event) use (&$seen): void {
+                $seen[] = $event->getObject()->getPublisher();
+            }
+        );
+
+        try {
+            $this->callAdapter(
+                $element,
+                $owner,
+                remainingRelations: [['id' => self::OWNER_ID]],
+                elementSaved: false,
+                eventDispatcher: $dispatcher
+            );
+            $this->fail('Expected the owner\'s empty mandatory field to refuse the addition');
+        } catch (ValidationException) {
+        }
+
+        $this->assertSame([[$other, $element]], $seen);
+        $this->assertSame([$other], $owner->getPublisher());
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testListenersJudgeARemovedOwnerWithItsPlannedValue(): void
+    {
+        $element = $this->makeElement();
+        $owner = $this->makeOwner($this->makeManyToOne(mandatory: false), $element);
+        $dispatcher = new EventDispatcher();
+        $seen = [];
+        $dispatcher->addListener(
+            DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION,
+            static function (DataObjectEvent $event) use (&$seen): void {
+                $seen[] = $event->getObject()->getPublisher();
+            }
+        );
+
+        $this->callAdapter($element, $owner, remainingRelations: [], elementSaved: false, eventDispatcher: $dispatcher);
+
+        $this->assertSame([null], $seen);
+        $this->assertSame($element, $owner->getPublisher());
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
+     * As on save, the listeners run for an owner without refusals too, and a refusal one of them adds refuses the
+     * edit before anything is written.
+     *
+     * @throws Exception
+     */
+    public function testARefusalAListenerAddsRefusesTheEdit(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(
+            DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION,
+            static function (DataObjectEvent $event): void {
+                $event->setArgument('validationExceptions', [new ValidationException('refused by a listener')]);
+            }
+        );
+
+        try {
+            $this->callAdapter(
+                $element,
+                $owner,
+                remainingRelations: [['id' => self::OWNER_ID]],
+                eventDispatcher: $dispatcher
+            );
+            $this->fail('Expected the listener\'s refusal to refuse the addition');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString(
+                'the owner object [ ' . self::OWNER_ID . ' ] refuses its save: refused by a listener',
+                $e->getMessage()
+            );
+            $this->assertStringNotContainsString('field [', $e->getMessage());
+        }
+
+        $this->assertSame([], $owner->getPublisher());
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
      * The refusals a listener keeps still refuse the edit, and only those are named.
      *
      * @throws Exception
@@ -606,8 +705,9 @@ final class ReverseObjectRelationAdapterTest extends Unit
             'useInheritedValues' => static function (bool $inherit, callable $fn) use (&$inheritedLookups): mixed {
                 $inheritedLookups[] = $inherit;
 
-                // the parent provides the title, so the check with inherited values passes
-                return null;
+                // the parent provides the title, so the check with inherited values passes; without inheritance
+                // the owner's own value is read
+                return $inherit ? null : $fn();
             },
         ]);
 
@@ -618,7 +718,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
             dataObjectServiceResolver: $resolver
         );
 
-        $this->assertSame([true], $inheritedLookups);
+        // the title's check with inherited values, then the owner's own value read for the listeners
+        $this->assertSame([true, false], $inheritedLookups);
         $this->assertSame([$element], $owner->getPublisher());
         $this->assertSame(1, $owner->getSaveCount());
     }
@@ -637,8 +738,12 @@ final class ReverseObjectRelationAdapterTest extends Unit
         $owner->getClass()->addFieldDefinition('title', $title)->setAllowInherit(true);
         $owner->setTitle('not a number');
         $resolver = $this->makeEmpty(DataObjectServiceResolverInterface::class, [
-            'useInheritedValues' => static function (): never {
-                throw new Exception('no inheritance lookup expected');
+            'useInheritedValues' => static function (bool $inherit, callable $fn): mixed {
+                if ($inherit) {
+                    throw new Exception('no inheritance lookup expected');
+                }
+
+                return $fn();
             },
         ]);
 

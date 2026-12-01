@@ -180,8 +180,8 @@ final readonly class ReverseObjectRelationAdapter implements
             $ownerClassName,
             $user
         );
-        foreach ($removals as [$remoteObject]) {
-            $this->assertOwnerSaveAllowed($remoteObject, $element, $ownerFieldName, 'remove');
+        foreach ($removals as [$remoteObject, $removal]) {
+            $this->assertOwnerSaveAllowed($remoteObject, $element, $ownerFieldName, 'remove', $removal);
         }
         foreach ($additions as $remoteObject) {
             $this->assertOwnerSaveAllowed(
@@ -189,7 +189,7 @@ final readonly class ReverseObjectRelationAdapter implements
                 $element,
                 $ownerFieldName,
                 'add',
-                $this->getValueWithAddition($remoteObject, $element, $getter, $ownerFieldName)
+                ['value' => $this->getValueWithAddition($remoteObject, $element, $getter, $ownerFieldName)]
             );
         }
 
@@ -439,7 +439,10 @@ final readonly class ReverseObjectRelationAdapter implements
      * The owners are saved only after the edited object, so the validation core runs on an owner's save runs
      * here, while the edit can still be refused. The owner field itself is checked only for an addition (its
      * planned value, never empty): a removal only drops entries, and its mandatory check is assertRemovalAllowed's.
-     * As on save, a listener of PRE_UPDATE_VALIDATION_EXCEPTION may drop a field's refusal.
+     * As on save, PRE_UPDATE_VALIDATION_EXCEPTION listeners judge the refusals, with the owner field holding its
+     * planned value.
+     *
+     * @param array{value: mixed}|null $planned the owner field's value after the edit, null when it stays
      *
      * @throws ValidationException
      */
@@ -448,7 +451,7 @@ final readonly class ReverseObjectRelationAdapter implements
         Concrete $element,
         string $ownerFieldName,
         string $action,
-        mixed $plannedValue = null
+        ?array $planned
     ): void {
         $omitMandatoryCheck = $remoteObject->getOmitMandatoryCheck();
         $refusals = [];
@@ -458,8 +461,8 @@ final readonly class ReverseObjectRelationAdapter implements
 
             try {
                 if ($fieldName === $ownerFieldName) {
-                    if ($action === 'add') {
-                        $fieldDefinition->checkValidity($plannedValue, true);
+                    if ($action === 'add' && $planned !== null) {
+                        $fieldDefinition->checkValidity($planned['value'], true);
                     }
 
                     continue;
@@ -472,16 +475,17 @@ final readonly class ReverseObjectRelationAdapter implements
             }
         }
 
-        if ($refusals === []) {
-            return;
-        }
-
         $event = new DataObjectEvent($remoteObject, [
             'validationExceptions' => $refusals,
             'message' => 'Validation failed: ',
             'separator' => ' / ',
         ]);
-        $this->eventDispatcher->dispatch($event, DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION);
+        $this->withPlannedOwnerValue(
+            $remoteObject,
+            $ownerFieldName,
+            $planned,
+            fn () => $this->eventDispatcher->dispatch($event, DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION)
+        );
 
         $messages = [];
         $first = null;
@@ -490,9 +494,11 @@ final readonly class ReverseObjectRelationAdapter implements
                 continue;
             }
             $first ??= $refusal;
+            // a refusal a listener added belongs to no field
+            $fieldName = $fieldOf[spl_object_id($refusal)] ?? null;
             $messages[] = sprintf(
-                'field [ %s ] of the owner object [ %d ] refuses its save: %s',
-                $fieldOf[spl_object_id($refusal)] ?? '',
+                '%sthe owner object [ %d ] refuses its save: %s',
+                $fieldName === null ? '' : sprintf('field [ %s ] of ', $fieldName),
                 $remoteObject->getId(),
                 $refusal->getMessage()
             );
@@ -508,6 +514,42 @@ final readonly class ReverseObjectRelationAdapter implements
                 ),
                 previous: $first
             );
+        }
+    }
+
+    /**
+     * Runs $fn while the owner field holds its planned value, the value it has when core's save dispatches the
+     * event, and restores the owner's own value after: the owner is written only once the edited object is saved.
+     *
+     * @param array{value: mixed}|null $planned
+     */
+    private function withPlannedOwnerValue(
+        Concrete $remoteObject,
+        string $ownerFieldName,
+        ?array $planned,
+        callable $fn
+    ): void {
+        $getter = 'get' . ucfirst($ownerFieldName);
+        $setter = 'set' . ucfirst($ownerFieldName);
+        if ($planned === null || !method_exists($remoteObject, $getter) || !method_exists($remoteObject, $setter)) {
+            $fn();
+
+            return;
+        }
+
+        // with inheritance the getter may return a parent's value, which is not the owner's own
+        $ownValue = $remoteObject->getClass()->getAllowInherit()
+            ? $this->dataObjectServiceResolver->useInheritedValues(
+                false,
+                static fn (): mixed => $remoteObject->$getter()
+            )
+            : $remoteObject->$getter();
+        $remoteObject->$setter($planned['value']);
+
+        try {
+            $fn();
+        } finally {
+            $remoteObject->$setter($ownValue);
         }
     }
 
