@@ -54,7 +54,13 @@ trait ElementFieldPermissionTrait
         if (array_key_exists('parentId', $data) && $data['parentId'] !== null) {
             $parentId = (int)$data['parentId'];
             if ($parentId !== $element->getParentId()) {
-                $securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+                // Studio moves by drag and drop with `settings` and by cut and paste with `rename`.
+                try {
+                    $securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+                } catch (ForbiddenException) {
+                    $securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
+                }
+
                 $securityService->hasElementPermission(
                     $destinationLoader($parentId),
                     $user,

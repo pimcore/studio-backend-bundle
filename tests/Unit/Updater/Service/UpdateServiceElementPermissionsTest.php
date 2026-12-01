@@ -29,6 +29,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
+use function in_array;
 
 final class UpdateServiceElementPermissionsTest extends Unit
 {
@@ -91,15 +92,31 @@ final class UpdateServiceElementPermissionsTest extends Unit
         $this->service->update('data-object', 3, ['parentId' => 2]);
     }
 
-    public function testFolderMoveRequiresSettingsOnElement(): void
+    public function testFolderMoveRequiresSettingsOrRenameOnElement(): void
     {
         $folder = $this->folder(3, 1);
         $this->resolve([3 => $folder, 2 => $this->folder(2, 1)]);
-        $this->denyOn($folder, 'settings');
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function (ElementInterface $element, $user, string $permission) use ($folder): void {
+                if ($element === $folder && in_array($permission, ['settings', 'rename'], true)) {
+                    throw new ForbiddenException('denied');
+                }
+            });
         $this->adapterLoader->expects($this->never())->method('loadAdapters');
         $this->saveService->expects($this->never())->method('save');
 
         $this->expectException(ForbiddenException::class);
+        $this->service->update('data-object', 3, ['parentId' => 2]);
+    }
+
+    public function testFolderMoveWithRenameInsteadOfSettingsIsSaved(): void
+    {
+        $folder = $this->folder(3, 1);
+        $this->resolve([3 => $folder, 2 => $this->folder(2, 1)]);
+        $this->denyOn($folder, 'settings');
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
         $this->service->update('data-object', 3, ['parentId' => 2]);
     }
 

@@ -431,9 +431,26 @@ final class PatchServiceTest extends Unit
         $this->assertContains('save', $this->checked);
     }
 
-    public function testParentChangeWithoutSettingsDoesNotLoadDestination(): void
+    public function testParentChangeWithRenameInsteadOfSettingsIsSaved(): void
     {
         $this->denied = ['settings'];
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->elementService->method('getElementById')->willReturn($this->element(DocumentFolder::class, 'dest', 0));
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->patchElement(
+            $this->element(DocumentFolder::class, 'old', 1),
+            ElementTypes::TYPE_DOCUMENT,
+            ['id' => 2, 'parentId' => 3],
+            $this->user
+        );
+        $this->assertContains('rename', $this->checked);
+        $this->assertContains('create', $this->checked);
+    }
+
+    public function testParentChangeWithoutSettingsOrRenameDoesNotLoadDestination(): void
+    {
+        $this->denied = ['settings', 'rename'];
         $this->expectNothingWritten();
         $this->elementService->expects($this->never())->method('getElementById');
         $this->expectException(ForbiddenException::class);

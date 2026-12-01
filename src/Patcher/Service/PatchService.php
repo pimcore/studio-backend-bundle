@@ -229,8 +229,8 @@ final readonly class PatchService implements PatchServiceInterface
     /**
      * Writing to a document or data object requires `save` (unless the payload only publishes or
      * unpublishes it), assets require `publish`. Publishing or unpublishing (field or task) requires
-     * `publish`/`unpublish`, renaming requires `rename`, moving requires `settings` on the element and
-     * `create` on the destination, changing the lock or children sorting requires `settings` and
+     * `publish`/`unpublish`, renaming requires `rename`, moving requires `settings` or `rename` on the element
+     * and `create` on the destination, changing the lock or children sorting requires `settings` and
      * changing properties requires `properties`.
      *
      * @throws ForbiddenException|NotFoundException
@@ -280,8 +280,8 @@ final readonly class PatchService implements PatchServiceInterface
     }
 
     /**
-     * Moving requires `settings` on the element, checked before the destination is loaded, and `create`
-     * on the destination.
+     * Moving requires `settings` or `rename` on the element (Studio moves by drag and drop with `settings` and by
+     * cut and paste with `rename`), checked before the destination is loaded, and `create` on the destination.
      *
      * @throws ForbiddenException|NotFoundException
      */
@@ -300,7 +300,12 @@ final readonly class PatchService implements PatchServiceInterface
             return;
         }
 
-        $this->securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+        try {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+        } catch (ForbiddenException) {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
+        }
+
         $destination = $this->elementService->getElementById($elementType, $parentId);
         $this->securityService->hasElementPermission($destination, $user, ElementPermissions::CREATE_PERMISSION);
     }
