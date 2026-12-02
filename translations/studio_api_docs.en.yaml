@@ -2299,6 +2299,14 @@ classification_store_label_update_description: |
   simply not reached until it is.
 classification_store_label_update_summary: Write the labels of a classification store entity
 classification_store_label_update_success_response: Labels of the entity after the write
+classification_store_label_store_languages_description: |
+  Lists every language the given store already holds a label in, across its collections, groups,
+  sub groups and keys, each language once. <br>
+  The store entry itself carries no labels and is not read. <br>
+  This is what a language picker offers to read from; a language the installation has not enabled
+  is listed too, because the store holds it.
+classification_store_label_store_languages_summary: Get the label languages of a classification store
+classification_store_label_store_languages_success_response: Languages the store holds labels in, ordered by language
 data_object_get_grid_preview_description: Gives you a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_summary: Get a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_success_response: Preview of an Advanced Column Grid for a given Data Object.

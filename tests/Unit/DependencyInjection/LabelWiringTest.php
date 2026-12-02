@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\CollectionController;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\DeleteController;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\StoreLanguagesController;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\UpdateController;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
@@ -25,6 +26,10 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelSe
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelStorage;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelStorageInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageService;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageStorage;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageStorageInterface;
 use ReflectionClass;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -37,7 +42,7 @@ use function sprintf;
 use function trim;
 
 /**
- * The three label endpoints are only reachable if the services behind them are registered as their
+ * The label endpoints are only reachable if the services behind them are registered as their
  * interfaces and the controllers carry their routes, and only documented if every operation has
  * its three translation keys. None of that fails in a way the service tests would notice.
  *
@@ -49,7 +54,9 @@ final class LabelWiringTest extends Unit
 
     private const string ENTITY_ROUTE = '/classification-store/labels/{entityType}/{entityId}';
 
-    public function testTheFourInterfacesAreRegistered(): void
+    private const string STORE_LANGUAGES_ROUTE = '/classification-store/labels/stores/{storeId}/languages';
+
+    public function testTheLabelInterfacesAreRegistered(): void
     {
         $container = new ContainerBuilder();
         $loader = new YamlFileLoader($container, new FileLocator(dirname(__DIR__, 3) . '/config'));
@@ -60,6 +67,8 @@ final class LabelWiringTest extends Unit
             LabelStorageInterface::class => LabelStorage::class,
             LabelEntityResolverInterface::class => LabelEntityResolver::class,
             KeyTitleResolverInterface::class => KeyTitleResolver::class,
+            StoreLanguageServiceInterface::class => StoreLanguageService::class,
+            StoreLanguageStorageInterface::class => StoreLanguageStorage::class,
         ];
 
         foreach ($bindings as $interface => $implementation) {
@@ -71,7 +80,7 @@ final class LabelWiringTest extends Unit
         }
     }
 
-    public function testTheThreeRoutesAreDeclared(): void
+    public function testTheLabelRoutesAreDeclared(): void
     {
         $expected = [
             CollectionController::class => [
@@ -89,6 +98,11 @@ final class LabelWiringTest extends Unit
                 self::ENTITY_ROUTE . '/{language}',
                 'DELETE',
             ],
+            StoreLanguagesController::class => [
+                'pimcore_studio_api_cs_label_store_languages',
+                self::STORE_LANGUAGES_ROUTE,
+                'GET',
+            ],
         ];
 
         foreach ($expected as $controller => [$name, $path, $method]) {
@@ -104,7 +118,7 @@ final class LabelWiringTest extends Unit
     {
         $catalogue = Yaml::parseFile(dirname(__DIR__, 3) . '/translations/studio_api_docs.en.yaml');
 
-        foreach (['collection', 'update', 'delete'] as $operation) {
+        foreach (['collection', 'update', 'delete', 'store_languages'] as $operation) {
             foreach (['_description', '_summary', '_success_response'] as $suffix) {
                 $key = self::OPERATION_PREFIX . $operation . $suffix;
 
