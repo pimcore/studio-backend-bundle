@@ -16,6 +16,8 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data;
 use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Event\DataObjectEvents;
 use Pimcore\Event\Model\DataObjectEvent;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -27,6 +29,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Helper\UnloadedRelation;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\PreGetValueHookInterface;
 use Pimcore\Model\Element\ValidationException;
+use Pimcore\Model\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use function array_key_exists;
 use function implode;
@@ -44,8 +47,27 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
         private ConcreteObjectResolverInterface $concreteObjectResolver,
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
         private EventDispatcherInterface $eventDispatcher,
-        private PimcoreResolverInterface $pimcoreResolver
+        private PimcoreResolverInterface $pimcoreResolver,
+        private SecurityServiceInterface $securityService
     ) {
+    }
+
+    public function assertOwnerWritable(Concrete $owner, string $ownerClassName, UserInterface $user): void
+    {
+        if ($owner->getClassName() !== $ownerClassName) {
+            throw new ValidationException(
+                sprintf(
+                    'Object [ %d ] is not an object of the owner class [ %s ]',
+                    $owner->getId(),
+                    $ownerClassName
+                )
+            );
+        }
+
+        $this->securityService->hasElementPermission($owner, $user, ElementPermissions::SAVE_PERMISSION);
+        if ($owner->isPublished()) {
+            $this->securityService->hasElementPermission($owner, $user, ElementPermissions::PUBLISH_PERMISSION);
+        }
     }
 
     /**

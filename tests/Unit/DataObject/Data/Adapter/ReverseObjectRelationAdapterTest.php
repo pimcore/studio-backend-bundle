@@ -1580,15 +1580,15 @@ final class ReverseObjectRelationAdapterTest extends Unit
             $concreteObjectResolver,
             $logger ?? $this->makeEmpty(LoggerInterface::class),
             $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => $remainingRelations]),
-            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
-                'getCurrentUser' => $this->makeEmpty(UserInterface::class, ['getId' => 1]),
-            ]),
             $ownerWriteQueue = new OwnerWriteQueue(),
             new OwnerSaveValidator(
                 $concreteObjectResolver,
                 $dataObjectServiceResolver,
                 $eventDispatcher ?? new EventDispatcher(),
-                $this->makeEmpty(PimcoreResolverInterface::class, ['inAdmin' => $inAdmin])
+                $this->makeEmpty(PimcoreResolverInterface::class, ['inAdmin' => $inAdmin]),
+                $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
+                    'getCurrentUser' => $this->makeEmpty(UserInterface::class, ['getId' => 1]),
+                ])
             ),
             new TargetRefusalService()
         );

@@ -28,8 +28,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInter
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -68,7 +66,6 @@ final readonly class ReverseObjectRelationAdapter implements
         private ConcreteObjectResolverInterface $concreteObjectResolver,
         private LoggerInterface $pimcoreLogger,
         private RelationDataServiceInterface $relationDataService,
-        private SecurityServiceInterface $securityService,
         private OwnerWriteQueueInterface $ownerWriteQueue,
         private OwnerSaveValidatorInterface $ownerSaveValidator,
         private TargetRefusalServiceInterface $targetRefusalService
@@ -235,7 +232,7 @@ final readonly class ReverseObjectRelationAdapter implements
                 continue;
             }
 
-            $this->assertOwnerAccessible($remoteObject, $ownerClassName, $user);
+            $this->ownerSaveValidator->assertOwnerWritable($remoteObject, $ownerClassName, $user);
             $removal = $this->resolveRemoval($remoteObject, $element, $getter);
             $removals[] = [$remoteObject, $removal];
             if ($removal !== null) {
@@ -269,39 +266,11 @@ final readonly class ReverseObjectRelationAdapter implements
                 continue;
             }
 
-            $this->assertOwnerAccessible($remoteObject, $ownerClassName, $user);
+            $this->ownerSaveValidator->assertOwnerWritable($remoteObject, $ownerClassName, $user);
             $additions[] = $remoteObject;
         }
 
         return $additions;
-    }
-
-    /**
-     * The owner is written on behalf of the given user, so it has to be an object of the owner class and the
-     * user needs the save permission on it, plus the publish permission when the owner is published.
-     *
-     * @throws ForbiddenException|ValidationException
-     */
-    private function assertOwnerAccessible(Concrete $remoteObject, string $ownerClassName, UserInterface $user): void
-    {
-        if ($remoteObject->getClassName() !== $ownerClassName) {
-            throw new ValidationException(
-                sprintf(
-                    'Object [ %d ] is not an object of the owner class [ %s ]',
-                    $remoteObject->getId(),
-                    $ownerClassName
-                )
-            );
-        }
-
-        $this->securityService->hasElementPermission($remoteObject, $user, ElementPermissions::SAVE_PERMISSION);
-        if ($remoteObject->isPublished()) {
-            $this->securityService->hasElementPermission(
-                $remoteObject,
-                $user,
-                ElementPermissions::PUBLISH_PERMISSION
-            );
-        }
     }
 
     private function getRemoteOwnerRelations(array $relations, array $newRelations): array

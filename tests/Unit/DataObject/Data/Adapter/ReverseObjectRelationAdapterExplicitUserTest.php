@@ -75,7 +75,6 @@ final class ReverseObjectRelationAdapterExplicitUserTest extends Unit
             $concreteObjectResolver,
             $this->makeEmpty(LoggerInterface::class),
             $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => []]),
-            $this->makeEmpty(SecurityServiceInterface::class),
             $ownerWriteQueue,
             new OwnerSaveValidator(
                 $concreteObjectResolver,
@@ -84,7 +83,8 @@ final class ReverseObjectRelationAdapterExplicitUserTest extends Unit
                         => $fn(...$args),
                 ]),
                 new EventDispatcher(),
-                $this->makeEmpty(PimcoreResolverInterface::class)
+                $this->makeEmpty(PimcoreResolverInterface::class),
+                $this->makeEmpty(SecurityServiceInterface::class)
             ),
             new TargetRefusalService()
         );

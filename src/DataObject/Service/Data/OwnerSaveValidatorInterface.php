@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data;
 
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ValidationException;
+use Pimcore\Model\UserInterface;
 
 /**
  * Runs the validation core runs on an owner's save while an edit of a related object can still be refused,
@@ -24,6 +26,14 @@ use Pimcore\Model\Element\ValidationException;
  */
 interface OwnerSaveValidatorInterface
 {
+    /**
+     * The owner is written on behalf of the given user, so it has to be an object of the owner class and the
+     * user needs the save permission on it, plus the publish permission when the owner is published.
+     *
+     * @throws ForbiddenException|ValidationException
+     */
+    public function assertOwnerWritable(Concrete $owner, string $ownerClassName, UserInterface $user): void;
+
     /**
      * @param array<int, mixed>|null $remainingData the owner's relation data after the removal, null for a cleared
      *                                              single relation
