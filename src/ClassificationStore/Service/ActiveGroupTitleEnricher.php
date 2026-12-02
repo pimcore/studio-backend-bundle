@@ -23,7 +23,8 @@ use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use function array_column;
 
 /**
@@ -34,8 +35,11 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
     // core's own fallback for a field definition whose store was never stored
     private const int DEFAULT_STORE_ID = 1;
 
+    // what core joins a key's description onto its name with, when it fills an empty tooltip
+    private const string TOOLTIP_SEPARATOR = ' - ';
+
     public function __construct(
-        private LabelResolverInterface $labelResolver,
+        private ResolvedLabelProviderInterface $labelResolver,
         private DefinitionCacheResolverInterface $definitionCacheResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
         private KeyRelationResolverInterface $keyRelationResolver,
@@ -89,7 +93,9 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
             $groupRelations = $relations[$group['id'] ?? 0] ?? [];
             $keys = $group['keys'];
 
-            $group['title'] = $this->resolveGroupTitle($group, $language);
+            $groupTitle = $this->resolveGroupTitle($group, $language);
+            $group['title'] = $groupTitle->getValue() ?? $group['name'];
+            $group['titleTranslated'] = $groupTitle->isFromLabelRow();
             // the resolver the layout endpoint answers from, over the relations of the same group
             $group['subGroups'] = $this->subGroupLayoutResolver->resolve($groupRelations, $storeId);
 
@@ -115,19 +121,18 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
      *
      * @param array{name: string, id?: int} $group
      */
-    private function resolveGroupTitle(array $group, string $language): string
+    private function resolveGroupTitle(array $group, string $language): ResolvedLabel
     {
         if (!isset($group['id'])) {
-            return $group['name'];
+            return ResolvedLabel::none();
         }
 
         $groupConfig = $this->groupConfigResolver->getById($group['id']);
         if (!$groupConfig instanceof GroupConfig) {
-            return $group['name'];
+            return ResolvedLabel::none();
         }
 
-        // falls back to the name only on an unset title, so a resolved '0' survives
-        return $this->labelResolver->getTitle($groupConfig, $language) ?? $group['name'];
+        return $this->labelResolver->resolveTitle($groupConfig, $language);
     }
 
     /**
@@ -143,7 +148,18 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
             ? $this->keyGroupLayoutService->getKeyQualifiers($keyConfig)
             : null;
 
-        $key['title'] = $this->resolveKeyTitle($key, $keyConfig, $language);
+        // composed the way the layout endpoint composes them, so the two paths agree on the
+        // provenance as well as on the strings
+        $labels = $this->composeKeyLabels($key, $relation);
+
+        $key['title'] = $labels?->getTitle()->getValue() ?? $this->resolveKeyTitle($key, $keyConfig, $language);
+        $key['titleTranslated'] = $labels?->getTitle()->isFromLabelRow() ?? false;
+        if ($labels instanceof KeyLabels) {
+            // the chain ends on the very column core put here, so this only adds the label rows above it
+            $key['description'] = $labels->getDescription()->getValue() ?? '';
+        }
+        $key['descriptionTranslated'] = $labels?->getDescription()->isFromLabelRow() ?? false;
+        $key['tooltipTranslated'] = $labels?->isTooltipTranslated() ?? false;
         // the sub group belongs to the assignment rather than to the key, so it is read off the relation
         $key['subGroup'] = $relation?->getSubGroup();
         $key['variants'] = $qualifiers?->getVariants();
@@ -151,6 +167,47 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
         $key['defaultVariantLabel'] = $qualifiers?->getDefaultVariantLabel();
 
         return $key;
+    }
+
+    /**
+     * The key's labels over the very definition core left in the payload.
+     *
+     * Core fills an empty tooltip with the technical name and the key's description before this
+     * runs, so the composed tooltip has to replace that one for a key carrying a label row. A
+     * tooltip the definition itself declares is not core's fallback and is left alone, which is
+     * the same rule {@see KeyGroupLayoutServiceInterface::getLayoutDefinition()} applies.
+     *
+     * @param array{name: string, id?: int, definition?: mixed} $key
+     */
+    private function composeKeyLabels(array $key, ?KeyGroupRelation $relation): ?KeyLabels
+    {
+        $definition = $key['definition'] ?? null;
+        if (!$relation instanceof KeyGroupRelation || !$definition instanceof Data) {
+            return null;
+        }
+
+        // an empty one is core's own `?:` rung: a payload that never went through the fallback
+        $tooltip = $definition->getTooltip();
+        if ($tooltip === null || $tooltip === '' || $tooltip === $this->coreFallbackTooltip($definition, $relation)) {
+            $definition->setTooltip(
+                $this->keyGroupLayoutService->resolveKeyLabels($relation, $definition)->getTooltip()
+                    ?? $definition->getTooltip()
+            );
+        }
+
+        // read back over the definition as it now stands, so the tooltip flag answers for what ships
+        return $this->keyGroupLayoutService->resolveKeyLabels($relation, $definition);
+    }
+
+    /**
+     * What core fills an empty tooltip with, which is the only tooltip a label row may replace.
+     */
+    private function coreFallbackTooltip(Data $definition, KeyGroupRelation $relation): string
+    {
+        $description = $relation->getDescription();
+
+        return $definition->getName()
+            . ($description === '' ? '' : self::TOOLTIP_SEPARATOR . $description);
     }
 
     /**

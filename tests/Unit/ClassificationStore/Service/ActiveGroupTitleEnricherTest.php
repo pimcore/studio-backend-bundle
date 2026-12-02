@@ -21,11 +21,13 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\SubGroupLayout
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\VariantLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifiers;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
+use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
+use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
@@ -33,7 +35,8 @@ use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use function array_column;
 use function array_flip;
@@ -639,7 +642,7 @@ final class ActiveGroupTitleEnricherTest extends Unit
     }
 
     private function newEnricher(
-        LabelResolverInterface $labelResolver,
+        ResolvedLabelProviderInterface $labelResolver,
         DefinitionCacheResolverInterface $definitionCacheResolver,
         LabelLanguageResolverInterface $labelLanguageResolver,
         ?KeyRelationResolverInterface $keyRelationResolver = null,
@@ -669,6 +672,24 @@ final class ActiveGroupTitleEnricherTest extends Unit
         $keyGroupLayoutService
             ->method('getKeyQualifiers')
             ->willReturn($qualifiers ?? new KeyQualifiers(null, null, null));
+
+        // KeyLabels is final too; these fixtures carry no label row, so every half reports its own column
+        $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturnCallback(
+                static function (KeyGroupRelation $relation, EncryptedField|Data $definition): KeyLabels {
+                    $description = $relation->getDescription();
+
+                    return new KeyLabels(
+                        ResolvedLabel::none(),
+                        $description === null || $description === ''
+                            ? ResolvedLabel::none()
+                            : ResolvedLabel::fromOwnColumn($description),
+                        $definition->getTooltip(),
+                        false
+                    );
+                }
+            );
 
         return $keyGroupLayoutService;
     }

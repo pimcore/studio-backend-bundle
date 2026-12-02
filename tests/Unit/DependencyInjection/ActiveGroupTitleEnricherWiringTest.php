@@ -74,10 +74,10 @@ final class ActiveGroupTitleEnricherWiringTest extends Unit
 
         $expected = [
             // titles only, so the shipped contract is enough
-            ActiveGroupTitleEnricherInterface::class => LabelResolverInterface::class,
             KeyGroupRelationServiceInterface::class => LabelResolverInterface::class,
             KeyGroupRelationHydratorInterface::class => LabelResolverInterface::class,
             // these read ResolvedLabel, so they need the provenance it carries
+            ActiveGroupTitleEnricherInterface::class => ResolvedLabelProviderInterface::class,
             KeyGroupLayoutServiceInterface::class => ResolvedLabelProviderInterface::class,
             SubGroupLayoutResolverInterface::class => ResolvedLabelProviderInterface::class,
             GroupLayoutHydratorInterface::class => ResolvedLabelProviderInterface::class,

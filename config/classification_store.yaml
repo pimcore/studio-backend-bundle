@@ -24,7 +24,7 @@ services:
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricher
     arguments:
-      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\CollectionServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\CollectionService

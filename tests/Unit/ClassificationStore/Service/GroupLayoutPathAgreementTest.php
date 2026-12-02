@@ -46,6 +46,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function array_flip;
 use function array_intersect_key;
 use function array_map;
+use function array_values;
 use function json_encode;
 use function sprintf;
 
@@ -87,12 +88,19 @@ final class GroupLayoutPathAgreementTest extends Unit
 
     private const string SUB_GROUP_TITLE_DE = 'Abmessungen';
 
+    private const int TAGGED_KEY_ID = 11;
+
+    private const string KEY_TITLE_DE = 'Gewicht';
+
     /** What the enriched payload has to say about a key, beside the title and the definition. */
     private const array KEY_MEMBERS = [
         'subGroup',
         'variants',
         'defaultVariant',
         'defaultVariantLabel',
+        'titleTranslated',
+        'descriptionTranslated',
+        'tooltipTranslated',
     ];
 
     private const array MULTI_VALUE_DEFINITION = [
@@ -269,6 +277,47 @@ final class GroupLayoutPathAgreementTest extends Unit
     }
 
     /**
+     * Found live on 2026-12-02: the object path resolved a key's label and then published it with no
+     * provenance at all, so the editor translated the text it had just been handed and i18next
+     * auto-created a shared translation key named after the translated label. A key with no label
+     * row still reports false, because its name is the same string in every language.
+     *
+     * @throws Exception
+     */
+    public function testOnlyALabelRowMarksAKeyAsAlreadyTranslated(): void
+    {
+        $keys = $this->enrichedKeys($this->createTaggedRelations());
+
+        $this->assertFalse($keys[0]['titleTranslated'], 'the key fell back to its name');
+        $this->assertFalse($keys[0]['tooltipTranslated']);
+
+        $keys = $this->enrichedKeys($this->createTaggedRelations(), [
+            LabelEntityType::Key->value => [self::TAGGED_KEY_ID => [self::LANGUAGE => self::KEY_TITLE_DE]],
+        ]);
+
+        $this->assertSame(self::KEY_TITLE_DE, $keys[0]['title']);
+        $this->assertTrue($keys[0]['titleTranslated']);
+        $this->assertTrue($keys[0]['tooltipTranslated'], 'the tooltip is composed from the label row too');
+    }
+
+    /**
+     * The keys of the enriched payload, in relation order.
+     *
+     * @param KeyGroupRelation[] $relations keyed by key id, in relation order
+     * @param array<string, array<int, array<string, string>>> $labelsByEntityType
+     *
+     * @return array<int, array<string, mixed>>
+     *
+     * @throws Exception
+     */
+    private function enrichedKeys(array $relations, array $labelsByEntityType = []): array
+    {
+        [, $fieldDefinition] = $this->layoutFromBothPaths($relations, $labelsByEntityType);
+
+        return array_values($this->enrichedGroup($fieldDefinition)['keys']);
+    }
+
+    /**
      * The one group, laid out by the endpoint and by the enricher, off the same relations, the same
      * key configurations and the same vocabulary.
      *
@@ -288,7 +337,11 @@ final class GroupLayoutPathAgreementTest extends Unit
             $this->createSubGroupRepository(),
             $labelsByEntityType
         );
-        $keyGroupLayoutService = $this->createKeyGroupLayoutService($keyConfigs, $keyRelationResolver);
+        $keyGroupLayoutService = $this->createKeyGroupLayoutService(
+            $keyConfigs,
+            $keyRelationResolver,
+            $labelsByEntityType
+        );
 
         $groupLayout = $this
             ->createGroupService(
@@ -393,7 +446,8 @@ final class GroupLayoutPathAgreementTest extends Unit
      */
     private function createKeyGroupLayoutService(
         array $keyConfigs,
-        KeyRelationResolverInterface $keyRelationResolver
+        KeyRelationResolverInterface $keyRelationResolver,
+        array $labelsByEntityType = []
     ): KeyGroupLayoutService {
         $keyConfigResolver = $this->createMock(KeyConfigResolverInterface::class);
         $keyConfigResolver
@@ -407,7 +461,7 @@ final class GroupLayoutPathAgreementTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
-            $this->createLabelResolver(),
+            $this->createLabelResolver([], $labelsByEntityType),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
@@ -496,6 +550,8 @@ final class GroupLayoutPathAgreementTest extends Unit
         foreach ($relations as $keyId => $relation) {
             $definition = new Input();
             $definition->setName($relation->getName());
+            // core fills an empty tooltip before the enricher sees the payload; mirror that here
+            $definition->setTooltip($relation->getName());
 
             $keys[] = [
                 'name' => $relation->getName(),
@@ -577,6 +633,9 @@ final class GroupLayoutPathAgreementTest extends Unit
                 'variants' => $key->getVariants(),
                 'defaultVariant' => $key->getDefaultVariant(),
                 'defaultVariantLabel' => $key->getDefaultVariantLabel(),
+                'titleTranslated' => $key->isTitleTranslated(),
+                'descriptionTranslated' => $key->isDescriptionTranslated(),
+                'tooltipTranslated' => $key->isTooltipTranslated(),
             ],
             $groupLayout->getKeys()
         );
