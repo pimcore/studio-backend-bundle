@@ -20,10 +20,19 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Note\Repository\NoteRepository;
 use Pimcore\Bundle\StudioBackendBundle\Note\Service\FilterServiceInterface;
 use Pimcore\Model\Element\Note;
-use Throwable;
+use Pimcore\Model\Element\Note\Dao;
+use PHPUnit\Framework\MockObject\Rule\InvocationOrder;
 
 final class NoteRepositoryTest extends Unit
 {
+    private function daoExpecting(InvocationOrder $expectation): Dao
+    {
+        $dao = $this->createMock(Dao::class);
+        $dao->expects($expectation)->method('delete');
+
+        return $dao;
+    }
+
     private function buildRepository(?Note $note): NoteRepository
     {
         $resolver = $this->createMock(NoteResolverInterface::class);
@@ -45,16 +54,19 @@ final class NoteRepositoryTest extends Unit
     {
         $note = new Note();
         $note->setLocked(false);
+        $note->setDao($this->daoExpecting($this->once()));
 
-        try {
-            $this->buildRepository($note)->deleteNote(1);
-        } catch (ForbiddenException) {
-            $this->fail('Unlocked note must not be refused');
-        } catch (Throwable) {
-            // persistence is not available in a unit test
-        }
+        $this->buildRepository($note)->deleteNote(1);
+    }
 
-        $this->addToAssertionCount(1);
+    public function testDeleteLockedNoteNeverPersists(): void
+    {
+        $note = new Note();
+        $note->setLocked(true);
+        $note->setDao($this->daoExpecting($this->never()));
+
+        $this->expectException(ForbiddenException::class);
+        $this->buildRepository($note)->deleteNote(1);
     }
 
     public function testDeleteMissingNoteThrowsNotFound(): void
