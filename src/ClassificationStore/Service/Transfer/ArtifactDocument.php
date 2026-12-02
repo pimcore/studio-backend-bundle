@@ -25,13 +25,37 @@ final readonly class ArtifactDocument
 {
     /**
      * @param array<string, array<string, array<string, mixed>>> $sections
+     * @param list<string> $labelColumns
+     * @param array<string, mixed> $storeEntry
      */
     public function __construct(
         private string $storeIdentifier,
         private string $storeName,
         private ?string $storeDescription,
         private array $sections,
+        private array $labelColumns = [],
+        private array $storeEntry = [],
     ) {
+    }
+
+    /**
+     * The store entry as the file writes it; the one level with no section, so its labels live here.
+     *
+     * @return array<string, mixed>
+     */
+    public function getStoreEntry(): array
+    {
+        return $this->storeEntry;
+    }
+
+    /**
+     * Every label column the file uses, in the order it first uses one.
+     *
+     * @return list<string>
+     */
+    public function getLabelColumns(): array
+    {
+        return $this->labelColumns;
     }
 
     public function getStoreIdentifier(): string

@@ -30,6 +30,7 @@ use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelationCache;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
 use Pimcore\Model\DataObject\Concrete;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -51,6 +52,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
         private KeyQualifierResolverInterface $keyQualifierResolver,
         private ProvidedOptionNarrowerInterface $providedOptionNarrower,
+        private OptionLabelLocalizerInterface $optionLabelLocalizer,
         private LoggerInterface $logger,
     ) {
     }
@@ -104,6 +106,9 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
 
             // the provider has just replaced the list wholesale, so the subset is applied to what it handed over
             $this->providedOptionNarrower->narrow($definition, $keyGroupRelation);
+
+            // and the options that survived it are the ones worth a stored label
+            $this->optionLabelLocalizer->localize($definition, $keyGroupRelation);
         } elseif ($answering instanceof LayoutDefinitionEnrichmentInterface) {
             // the grid's field-filter panel asks without an object, and the stored blob carries no list
             $this->enrichWithoutObject($definition, $fieldName, $keyGroupRelation);
@@ -114,8 +119,8 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
 
     /**
      * Core's object-less entry point, {@see FieldDefinitionEnrichmentInterface::enrichFieldDefinition()},
-     * followed by the same subset the object branch applies - so an endpoint called without an object
-     * offers the editor the list it offers with one.
+     * followed by the same subset and the same option labels the object branch applies - so an endpoint
+     * called without an object offers the editor the list it offers with one.
      *
      * It is the type that answers for the value which implements it: a wrapper forwards the layout
      * enrichment to its delegate and has no object-less counterpart of its own.
@@ -152,6 +157,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         }
 
         $this->providedOptionNarrower->narrow($definition, $keyGroupRelation);
+        $this->optionLabelLocalizer->localize($definition, $keyGroupRelation);
     }
 
     /**
@@ -177,17 +183,21 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         $key = $this->keyRelationResolver->getByGroupAndKey($groupId, $keyId);
         $definition = $this->getLayoutDefinition($key, $layoutParameter->getFieldName(), $object);
 
+        // one walk, so the title and whether a label row supplied it cannot drift apart
+        $title = $this->resolveKeyTitle($key->getKeyId(), $this->labelLanguageResolver->getLabelLanguage());
+
         return new KeyLayout(
             id: $key->getKeyId(),
             name: $key->getName(),
             description: $key->getDescription(),
             definition: $definition,
-            title: $this->getKeyTitle($key->getKeyId(), $this->labelLanguageResolver->getLabelLanguage()),
+            title: $title->getValue(),
             subGroup: $key->getSubGroup(),
             localized: $this->getKeyLocalized($key->getKeyId()),
             variants: $this->getKeyVariants($key->getKeyId()),
             defaultVariant: $this->getKeyDefaultVariant($key->getKeyId()),
             defaultVariantLabel: $this->getKeyDefaultVariantLabel($key->getKeyId()),
+            titleTranslated: $title->isFromLabelRow(),
         );
     }
 
@@ -204,13 +214,18 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
      */
     public function getKeyTitle(int $keyId, string $language): ?string
     {
+        return $this->resolveKeyTitle($keyId, $language)->getValue();
+    }
+
+    private function resolveKeyTitle(int $keyId, string $language): ResolvedLabel
+    {
         $keyConfig = $this->keyConfigResolver->getById($keyId);
 
         if (!$keyConfig instanceof KeyConfig) {
-            return null;
+            return ResolvedLabel::none();
         }
 
-        return $this->labelResolver->getStoredTitle($keyConfig, $language);
+        return $this->labelResolver->resolveTitle($keyConfig, $language);
     }
 
     /**

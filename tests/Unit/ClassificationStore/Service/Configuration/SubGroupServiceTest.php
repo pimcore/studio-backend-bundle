@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\Configuration\SubGroupHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
@@ -30,6 +31,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Configuration
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
@@ -42,6 +44,7 @@ use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig\Listing;
@@ -221,6 +224,9 @@ final class SubGroupServiceTest extends Unit
                     StoreConfig|CollectionConfig|GroupConfig|SubGroupConfig|KeyConfig $entity
                 ): ?string => $entity->getName()
             );
+        $labelResolver
+            ->method('resolveTitle')
+            ->willReturn(ResolvedLabel::none());
         $labelLanguageResolver = $this->createMock(LabelLanguageResolverInterface::class);
 
         return new GroupService(
@@ -234,6 +240,7 @@ final class SubGroupServiceTest extends Unit
             $this->createMock(ClassDefinitionResolverInterface::class),
             new SubGroupLayoutResolver($subGroupRepository, $labelResolver, $labelLanguageResolver),
             $labelLanguageResolver,
+            new KeyTitleResolver($this->createMock(KeyConfigResolverInterface::class), $labelResolver),
         );
     }
 

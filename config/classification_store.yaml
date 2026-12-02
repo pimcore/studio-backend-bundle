@@ -313,3 +313,51 @@ services:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\StoreEngineResolver
     arguments:
       $engineResolver: '@?Pimcore\Model\DataObject\Classificationstore\Engine\EngineResolver'
+
+  #
+  # Label localization: the per store locale map
+  #
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\LabelLocaleMapRepositoryInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\LabelLocaleMapRepository
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInferenceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference
+
+  # the deciding side of the map: it canonicalises through the same inference the binder reads it with
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelLocaleMapServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelLocaleMapService
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinderInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinder
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersister
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter
+
+  # the option-label half of the label vocabulary, applied where the option subset is applied
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizerInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizer
+    arguments:
+      $optionLabelResolver: '@Pimcore\Model\DataObject\Classificationstore\OptionLabelResolverInterface'
+
+
+  #
+  # Label authoring
+  #
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelEntityResolverInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelEntityResolver
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelStorageInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelStorage
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelService
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver
+    arguments:
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'

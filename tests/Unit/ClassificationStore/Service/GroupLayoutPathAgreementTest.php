@@ -244,6 +244,31 @@ final class GroupLayoutPathAgreementTest extends Unit
     }
 
     /**
+     * What the frontend decides on is whether the heading is already written in the requested
+     * language, not whether anything answered: a heading that fell back to the technical name is
+     * the same string in every language and still wants translating.
+     *
+     * @throws Exception
+     */
+    public function testOnlyALabelRowMarksAHeadingAsAlreadyTranslated(): void
+    {
+        [$groupLayout] = $this->layoutFromBothPaths($this->createTaggedRelations());
+
+        $this->assertFalse($groupLayout->isTitleTranslated(), 'the group fell back to its name');
+        $this->assertFalse($groupLayout->getSubGroups()[0]->isTitleTranslated());
+
+        [$groupLayout] = $this->layoutFromBothPaths($this->createTaggedRelations(), [
+            LabelEntityType::Group->value => [self::GROUP_ID => [self::LANGUAGE => self::GROUP_TITLE_DE]],
+            LabelEntityType::SubGroup->value => [
+                self::SUB_GROUP_ID => [self::LANGUAGE => self::SUB_GROUP_TITLE_DE],
+            ],
+        ]);
+
+        $this->assertTrue($groupLayout->isTitleTranslated());
+        $this->assertTrue($groupLayout->getSubGroups()[0]->isTitleTranslated());
+    }
+
+    /**
      * The one group, laid out by the endpoint and by the enricher, off the same relations, the same
      * key configurations and the same vocabulary.
      *
@@ -270,7 +295,8 @@ final class GroupLayoutPathAgreementTest extends Unit
                 $keyRelationResolver,
                 $keyGroupLayoutService,
                 $subGroupLayoutResolver,
-                $labelsByEntityType
+                $labelsByEntityType,
+                $keyConfigs
             )
             ->getLayoutDefinition(self::GROUP_ID, new LayoutParameter(self::FIELD_NAME));
 
@@ -386,6 +412,7 @@ final class GroupLayoutPathAgreementTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
     }
@@ -395,6 +422,7 @@ final class GroupLayoutPathAgreementTest extends Unit
      */
     /**
      * @param array<string, array<int, array<string, string>>> $labelsByEntityType
+     * @param array<int, KeyConfig> $keyConfigs
      *
      * @throws Exception
      */
@@ -402,7 +430,8 @@ final class GroupLayoutPathAgreementTest extends Unit
         KeyRelationResolverInterface $keyRelationResolver,
         KeyGroupLayoutService $keyGroupLayoutService,
         SubGroupLayoutResolver $subGroupLayoutResolver,
-        array $labelsByEntityType = []
+        array $labelsByEntityType = [],
+        array $keyConfigs = []
     ): GroupService {
         $groupConfigRepository = $this->createMock(GroupConfigRepositoryInterface::class);
         $groupConfigRepository
@@ -423,7 +452,8 @@ final class GroupLayoutPathAgreementTest extends Unit
             ),
             $this->createMock(ClassDefinitionResolverInterface::class),
             $subGroupLayoutResolver,
-            $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE)
+            $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
+            $this->createKeyTitleResolver($keyConfigs, [], $labelsByEntityType)
         );
     }
 

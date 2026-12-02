@@ -34,6 +34,7 @@ enum ArtifactField: string
     case ENABLED = 'enabled';
     case LOCALIZED = 'localized';
     case CUSTOM_METADATA = 'customMetadata';
+    case LABELS = 'labels';
     case SORTER = 'sorter';
     case MANDATORY = 'mandatory';
     case METADATA = 'metadata';

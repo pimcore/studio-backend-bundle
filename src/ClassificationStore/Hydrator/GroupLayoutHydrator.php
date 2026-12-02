@@ -31,14 +31,18 @@ final readonly class GroupLayoutHydrator implements GroupLayoutHydratorInterface
 
     public function hydrate(array $keys, GroupConfig $group, array $subGroups = []): GroupLayout
     {
+        $resolved = $this->labelResolver->resolveTitle($group, $this->labelLanguageResolver->getLabelLanguage());
+
         return new GroupLayout(
             id: $group->getId(),
             name: $group->getName(),
             description: $group->getDescription(),
             keys: $keys,
             // the group's own label row, falling back to its name, which is what it rendered before
-            title: $this->labelResolver->getTitle($group, $this->labelLanguageResolver->getLabelLanguage()),
+            title: $resolved->getValue() ?? $group->getName(),
             subGroups: $subGroups,
+            // only a label row is a translation; a name is the same string in every language
+            titleTranslated: $resolved->isFromLabelRow(),
         );
     }
 }

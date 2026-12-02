@@ -66,6 +66,8 @@ final readonly class Reconciler implements ReconcilerInterface
         private ArtifactTargetMatcherInterface $matcher,
         private ArtifactEntryWriterInterface $writer,
         private ApplyDiagnosticsInterface $diagnostics,
+        private ArtifactLabelWriterInterface $labelWriter,
+        private LabelColumnBinderInterface $labelColumnBinder,
         private CollectionRepositoryInterface $collectionRepository,
         private Connection $connection,
         private GroupRepositoryInterface $groupRepository,
@@ -108,6 +110,7 @@ final readonly class Reconciler implements ReconcilerInterface
                 return $this->finish($context, $ownTransaction, $mark);
             }
 
+            $this->bindLabelColumns($context, $document);
             $this->holdTheGroupsOfTheStore($context);
 
             // after the hold, so the removals take the group rows in the order every writer here does.
@@ -154,6 +157,30 @@ final readonly class Reconciler implements ReconcilerInterface
         }
 
         return $report;
+    }
+
+    /**
+     * Decides and reports every label column, then writes the store's own labels; nothing is guessed.
+     */
+    private function bindLabelColumns(ApplyContext $context, ArtifactDocument $document): void
+    {
+        $bindings = $this->labelColumnBinder->bind($context->getStoreId(), $document->getLabelColumns());
+        $context->setLabelBindings($bindings);
+
+        foreach ($bindings->all() as $binding) {
+            $context->record($binding->getOutcome(), $binding->describe());
+        }
+
+        $storeId = $context->getStoreId();
+
+        if ($storeId !== null) {
+            $this->labelWriter->writeLabels(
+                $context,
+                ArtifactSection::STORE,
+                $storeId,
+                $document->getStoreEntry()
+            );
+        }
     }
 
     /**

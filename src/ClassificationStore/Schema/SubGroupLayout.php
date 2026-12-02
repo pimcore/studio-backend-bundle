@@ -43,6 +43,14 @@ final readonly class SubGroupLayout
         private ?string $description = null,
         #[Property(description: 'Title of the sub group', type: 'string', example: 'value', nullable: true)]
         private ?string $title = null,
+        #[Property(
+            description: 'Whether `title` came from a stored label row, which is the only case in'
+                . ' which it is already written in the requested language. A title that fell back'
+                . ' to the sub group name reports false',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $titleTranslated = false,
     ) {
     }
 
@@ -64,5 +72,10 @@ final readonly class SubGroupLayout
     public function getTitle(): ?string
     {
         return $this->title;
+    }
+
+    public function isTitleTranslated(): bool
+    {
+        return $this->titleTranslated;
     }
 }

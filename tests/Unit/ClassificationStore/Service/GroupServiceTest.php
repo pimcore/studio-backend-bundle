@@ -35,6 +35,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayou
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -93,7 +94,11 @@ final class GroupServiceTest extends Unit
      */
     public function testGetLayoutDefinitionExposesTheTitleOfEveryKey(): void
     {
-        $titles = [11 => 'Weight', 12 => null, 13 => ''];
+        $keyConfigs = [
+            11 => $this->createKeyConfig(11, 'weight'),
+            12 => $this->createKeyConfig(12, 'height'),
+            13 => $this->createKeyConfig(13, 'depth', 'depth'),
+        ];
 
         $keyRelationResolver = $this->createMock(KeyRelationResolverInterface::class);
         $keyRelationResolver
@@ -109,19 +114,33 @@ final class GroupServiceTest extends Unit
         $keyGroupLayoutService
             ->method('getLayoutDefinition')
             ->willReturn(new Input());
-        $keyGroupLayoutService
-            ->method('getKeyTitle')
-            ->willReturnCallback(static fn (int $keyId, string $language): ?string => $titles[$keyId]);
 
         $keys = $this
-            ->createService($keyRelationResolver, $keyGroupLayoutService)
+            ->createService(
+                $keyRelationResolver,
+                $keyGroupLayoutService,
+                keyTitleResolver: $this->createKeyTitleResolver(
+                    $keyConfigs,
+                    [11 => [self::LANGUAGE => 'Gewicht']]
+                )
+            )
             ->getLayoutDefinition(self::GROUP_ID, new LayoutParameter(self::FIELD_NAME, self::OBJECT_ID))
             ->getKeys();
 
         $this->assertCount(3, $keys);
-        $this->assertSame('Weight', $keys[0]->getTitle());
+
+        $this->assertSame('Gewicht', $keys[0]->getTitle());
+        $this->assertTrue($keys[0]->isTitleTranslated(), 'a label row is the one translated rung');
+
         $this->assertNull($keys[1]->getTitle());
-        $this->assertSame('', $keys[2]->getTitle());
+        $this->assertFalse($keys[1]->isTitleTranslated());
+
+        // the key's own title column, which the create path fills with the technical name
+        $this->assertSame('depth', $keys[2]->getTitle());
+        $this->assertFalse(
+            $keys[2]->isTitleTranslated(),
+            'a stored title is not a translation unless a label row supplied it'
+        );
     }
 
     /**
@@ -275,6 +294,7 @@ final class GroupServiceTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
 
@@ -424,10 +444,15 @@ final class GroupServiceTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
 
-        return $this->createService($keyRelationResolver, $keyGroupLayoutService);
+        return $this->createService(
+            $keyRelationResolver,
+            $keyGroupLayoutService,
+            keyTitleResolver: $this->createKeyTitleResolver($keyConfigs, $labels)
+        );
     }
 
     /**
@@ -620,6 +645,7 @@ final class GroupServiceTest extends Unit
         KeyGroupLayoutServiceInterface $keyGroupLayoutService,
         ?ConcreteObjectResolverInterface $concreteObjectResolver = null,
         ?SubGroupRepositoryInterface $subGroupRepository = null,
+        ?KeyTitleResolverInterface $keyTitleResolver = null,
     ): GroupService {
         if (!$concreteObjectResolver) {
             $concreteObjectResolver = $this->createMock(ConcreteObjectResolverInterface::class);
@@ -653,6 +679,7 @@ final class GroupServiceTest extends Unit
                 $subGroupRepository ?? $this->createMock(SubGroupRepositoryInterface::class)
             ),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
+            $keyTitleResolver ?? $this->createKeyTitleResolver(),
         );
     }
 

@@ -42,6 +42,7 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         private ApplyDiagnosticsInterface $diagnostics,
         private ApplyRefusalsInterface $refusals,
         private ArtifactRelationWriterInterface $relationWriter,
+        private ArtifactLabelWriterInterface $labelWriter,
         private KeyRepositoryInterface $keyRepository,
         private SearchIndexRemapTriggerInterface $searchIndexRemapTrigger,
     ) {
@@ -228,6 +229,7 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
 
         if ($id !== null) {
             $context->register(ArtifactSection::KEYS, $keyEntry->getIdentifier(), $id);
+            $this->labelWriter->writeLabels($context, ArtifactSection::KEYS, $id, $entry);
         }
     }
 
@@ -333,6 +335,7 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
 
         if ($id !== null) {
             $context->register($section, $identifier, $id);
+            $this->labelWriter->writeLabels($context, $section, $id, $entry);
         }
     }
 }

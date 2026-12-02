@@ -16,14 +16,17 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use const JSON_THROW_ON_ERROR;
 use Codeception\Test\Unit;
 use Doctrine\DBAL\Connection;
+use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\CollectionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\CollRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\GroupRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyGroupRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyWriteResult;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\LabelLocaleMapRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\StoreRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReport;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyTypeEngineFitResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
@@ -36,10 +39,17 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryMapper;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGeneratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinder;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinderInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBindings;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Reconciler;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedCollectionRelation;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedKeyAssignment;
@@ -55,6 +65,7 @@ use Pimcore\Model\DataObject\Classificationstore\CollectionGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use ReflectionMethod;
@@ -123,6 +134,12 @@ final class ReconcilerTest extends Unit
 
     private const string KEY_DEFINITION = '{"fieldtype":"input","title":"Weight"}';
 
+    private const string BOUND_LABEL_COLUMN = 'DESCRIPTION_DE';
+
+    private const string FOREIGN_LABEL_COLUMN = 'Spalte 4';
+
+    private const string GERMAN_GROUP_TITLE = 'Abmessungen';
+
     /**
      * The mark the trigger answers the apply with, non-zero so that a test can tell the apply took
      * its notes back to the mark it read rather than to the beginning of the request.
@@ -133,6 +150,13 @@ final class ReconcilerTest extends Unit
      * @var list<string>
      */
     private array $writes = [];
+
+    /**
+     * The label rows the apply wrote, as entity type, row id, language and title.
+     *
+     * @var list<string>
+     */
+    private array $labelWrites = [];
 
     /**
      * @var list<KeyGroupRelation>
@@ -1674,6 +1698,123 @@ final class ReconcilerTest extends Unit
     }
 
     /**
+     * The dry run names every label column of the file before anything is written: the confirmed
+     * one by the language it writes, the ambiguous one by the readings a person is choosing
+     * between, and the unreadable one as unmapped. It writes no label.
+     */
+    public function testADryRunReportsEveryLabelColumnAndWritesNone(): void
+    {
+        $report = $this->importWithLabels(dryRun: true);
+
+        $this->assertSame(1, $report->getLabelBound());
+        $this->assertSame(
+            ['label column "DESCRIPTION_DE" -> language "de"'],
+            $report->getLabelColumnsBound()
+        );
+        $this->assertSame(1, $report->getLabelAmbiguous());
+        $this->assertSame(
+            [
+                'label column "BE": proposes language "be" (language subtag), language "nl_BE" (region code);'
+                . ' none is confirmed, so the column is skipped',
+            ],
+            $report->getLabelColumnsAmbiguous()
+        );
+        $this->assertSame(1, $report->getLabelUnmapped());
+        $this->assertSame(
+            ['label column "Spalte 4": no system language is confirmed for it, and none is proposed'],
+            $report->getLabelColumnsUnmapped()
+        );
+        $this->assertSame([], $this->labelWrites);
+    }
+
+    /**
+     * The apply writes the column the map binds, at the levels the file carries it, and leaves the
+     * two it does not bind alone.
+     */
+    public function testAnApplyWritesTheBoundColumnAndNoOther(): void
+    {
+        $this->importWithLabels(dryRun: false);
+
+        $this->assertSame(
+            [
+                'store:' . self::STORE_ID . ':de:ETIM DE',
+                'group:' . self::GROUP_ID . ':de:' . self::GERMAN_GROUP_TITLE,
+            ],
+            $this->labelWrites
+        );
+    }
+
+    private function importWithLabels(bool $dryRun): ImportReport
+    {
+        $this->labelWrites = [];
+        $json = (string) json_encode($this->createArtifactWithLabels(), JSON_THROW_ON_ERROR);
+
+        $service = $this->createTransferService(
+            $this->createReconciler(
+                groups: [$this->createGroup(self::GROUP_IDENTIFIER, self::GROUP_NAME, id: self::GROUP_ID)],
+                labelColumnBinder: $this->createLabelColumnBinder(),
+                labelWriter: new ArtifactLabelWriter(new ArtifactParser(), $this->createLabelPersister())
+            )
+        );
+
+        return $service->importStore(self::STORE_ID, $json, $dryRun);
+    }
+
+    /**
+     * One store of three label columns: one the map binds, one two letter column that is a language
+     * and a region at once, and one nothing reads.
+     *
+     * @return array<string, mixed>
+     */
+    private function createArtifactWithLabels(): array
+    {
+        $artifact = $this->createArtifact();
+        $artifact['store']['labels'] = [
+            self::BOUND_LABEL_COLUMN => ['title' => 'ETIM DE'],
+            self::FOREIGN_LABEL_COLUMN => ['title' => 'ETIM ??'],
+        ];
+        $artifact['groups'][0]['labels'] = [
+            self::BOUND_LABEL_COLUMN => ['title' => self::GERMAN_GROUP_TITLE],
+            'BE' => ['title' => 'Belarusian or Belgian'],
+        ];
+
+        return $artifact;
+    }
+
+    private function createLabelColumnBinder(): LabelColumnBinderInterface
+    {
+        return new LabelColumnBinder(
+            new LabelColumnInference(),
+            $this->makeEmpty(LabelLocaleMapRepositoryInterface::class, [
+                'getMap' => ['description_de' => 'de'],
+            ]),
+            $this->makeEmpty(ToolResolverInterface::class, [
+                'getValidLanguages' => ['en', 'de', 'be', 'nl_BE'],
+            ])
+        );
+    }
+
+    private function createLabelPersister(): LabelPersisterInterface
+    {
+        return $this->makeEmpty(LabelPersisterInterface::class, [
+            'persist' => function (
+                LabelEntityType $entityType,
+                int $entityId,
+                string $language,
+                ?string $title,
+            ): void {
+                $this->labelWrites[] = sprintf(
+                    '%s:%d:%s:%s',
+                    $entityType->value,
+                    $entityId,
+                    $language,
+                    (string) $title
+                );
+            },
+        ]);
+    }
+
+    /**
      * @param array<string, mixed> $overrides
      */
     private function createDocument(array $overrides = []): ArtifactDocument
@@ -1778,6 +1919,8 @@ final class ReconcilerTest extends Unit
         bool $subGroupNameIsTaken = false,
         bool $failingSubGroupWrite = false,
         ?KeyTypeEngineFitResolverInterface $keyTypeEngineFit = null,
+        ?LabelColumnBinderInterface $labelColumnBinder = null,
+        ?ArtifactLabelWriterInterface $labelWriter = null,
     ): Reconciler {
         $storeRepository = $this->createMock(StoreRepositoryInterface::class);
         $storeRepository->method('isNameTaken')->willReturn($storeNameIsTaken);
@@ -1979,10 +2122,13 @@ final class ReconcilerTest extends Unit
                     $collectionRelationRepository,
                     $keyGroupRelationRepository
                 ),
+                $labelWriter ??= $this->makeEmpty(ArtifactLabelWriterInterface::class),
                 $keyRepository,
                 $remapTrigger
             ),
             $diagnostics,
+            $labelWriter,
+            $labelColumnBinder ?? $this->stubLabelColumnBinder(),
             $collectionRepository,
             $connection ?? $this->makeEmpty(Connection::class),
             $groupRepository,
@@ -2001,6 +2147,17 @@ final class ReconcilerTest extends Unit
             $storeRepository,
             $subGroupRepository
         );
+    }
+
+    /**
+     * A binder that answers every file with no bindings at all, which is what a store with no
+     * confirmed locale map has and what the apply tests here are about.
+     */
+    private function stubLabelColumnBinder(): LabelColumnBinderInterface
+    {
+        return $this->makeEmpty(LabelColumnBinderInterface::class, [
+            'bind' => new LabelColumnBindings(new LabelColumnInference()),
+        ]);
     }
 
     /**

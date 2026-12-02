@@ -51,6 +51,9 @@ final class ImportReport implements AdditionalAttributesInterface
      * @param string[] $conflicts
      * @param string[]|null $skippedEntries
      * @param string[]|null $removedEntries
+     * @param string[]|null $labelColumnsBound
+     * @param string[]|null $labelColumnsAmbiguous
+     * @param string[]|null $labelColumnsUnmapped
      */
     public function __construct(
         #[Property(description: 'Number of entries the import created', type: 'integer', example: 3)]
@@ -155,6 +158,58 @@ final class ImportReport implements AdditionalAttributesInterface
             nullable: true
         )]
         private readonly ?bool $storedValuesRemoved = null,
+        #[Property(
+            description: 'Number of label columns the store\'s locale map binds to a system language',
+            type: 'integer',
+            example: 2,
+            nullable: true
+        )]
+        private readonly ?int $labelBound = null,
+        #[Property(
+            description: 'The bound label columns and the language each one writes, the last element naming how '
+                . 'many more there are',
+            type: 'array',
+            items: new Items(type: 'string'),
+            example: ['label column "DESCRIPTION_DE" -> language "de"'],
+            nullable: true
+        )]
+        private readonly ?array $labelColumnsBound = null,
+        #[Property(
+            description: 'Number of label columns nothing confirms and inference can only propose readings for; '
+                . 'they are skipped',
+            type: 'integer',
+            example: 1,
+            nullable: true
+        )]
+        private readonly ?int $labelAmbiguous = null,
+        #[Property(
+            description: 'The ambiguous label columns with the readings proposed for each, the last element naming '
+                . 'how many more there are',
+            type: 'array',
+            items: new Items(type: 'string'),
+            example: [
+                'label column "BE": proposes language "be" (language subtag), language "nl_BE" (region code); '
+                    . 'none is confirmed, so the column is skipped',
+            ],
+            nullable: true
+        )]
+        private readonly ?array $labelColumnsAmbiguous = null,
+        #[Property(
+            description: 'Number of label columns nothing confirms and nothing proposes a reading for; they are '
+                . 'skipped',
+            type: 'integer',
+            example: 1,
+            nullable: true
+        )]
+        private readonly ?int $labelUnmapped = null,
+        #[Property(
+            description: 'The unmapped label columns, the last element naming how many more there are',
+            type: 'array',
+            items: new Items(type: 'string'),
+            example: ['label column "Spalte 4": no system language is confirmed for it, and none is proposed'],
+            nullable: true
+        )]
+        private readonly ?array $labelColumnsUnmapped = null,
     ) {
     }
 
@@ -257,5 +312,44 @@ final class ImportReport implements AdditionalAttributesInterface
     public function isStoredValuesRemoved(): ?bool
     {
         return $this->storedValuesRemoved;
+    }
+
+    public function getLabelBound(): ?int
+    {
+        return $this->labelBound;
+    }
+
+    /**
+     * @return string[]|null
+     */
+    public function getLabelColumnsBound(): ?array
+    {
+        return $this->labelColumnsBound;
+    }
+
+    public function getLabelAmbiguous(): ?int
+    {
+        return $this->labelAmbiguous;
+    }
+
+    /**
+     * @return string[]|null
+     */
+    public function getLabelColumnsAmbiguous(): ?array
+    {
+        return $this->labelColumnsAmbiguous;
+    }
+
+    public function getLabelUnmapped(): ?int
+    {
+        return $this->labelUnmapped;
+    }
+
+    /**
+     * @return string[]|null
+     */
+    public function getLabelColumnsUnmapped(): ?array
+    {
+        return $this->labelColumnsUnmapped;
     }
 }

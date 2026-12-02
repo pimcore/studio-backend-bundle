@@ -14,10 +14,14 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service;
 
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizer;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -138,6 +142,42 @@ trait LabelResolverMockTrait
             $subGroupRepository,
             $this->createLabelResolver([], $labelsByEntityType),
             $this->createLabelLanguageResolver(self::MOCK_LANGUAGE, self::MOCK_DEFAULT_LANGUAGE)
+        );
+    }
+
+    /**
+     * The option-label localizer the layout service takes, backed by a stand-in holding the labels
+     * named - none by default, which is the installation that has localized no option.
+     *
+     * @param array<int, array<string, array<string, string>>> $optionLabels key id => language =>
+     *        option value => stored label
+     */
+    private function createOptionLabelLocalizer(array $optionLabels = []): OptionLabelLocalizer
+    {
+        return new OptionLabelLocalizer(
+            new InMemoryOptionLabelResolver($optionLabels),
+            $this->createLabelLanguageResolver(self::MOCK_LANGUAGE, self::MOCK_DEFAULT_LANGUAGE)
+        );
+    }
+
+    /**
+     * @param array<int, KeyConfig> $keyConfigs key id => configuration; any other id resolves to null
+     * @param array<int, array<string, string>> $labels key id => language => stored label
+     * @param array<string, array<int, array<string, string>>> $labelsByEntityType
+     */
+    private function createKeyTitleResolver(
+        array $keyConfigs = [],
+        array $labels = [],
+        array $labelsByEntityType = []
+    ): KeyTitleResolverInterface {
+        $keyConfigResolver = $this->createMock(KeyConfigResolverInterface::class);
+        $keyConfigResolver
+            ->method('getById')
+            ->willReturnCallback(static fn (int $keyId): ?KeyConfig => $keyConfigs[$keyId] ?? null);
+
+        return new KeyTitleResolver(
+            $keyConfigResolver,
+            $this->createLabelResolver($labels, $labelsByEntityType)
         );
     }
 

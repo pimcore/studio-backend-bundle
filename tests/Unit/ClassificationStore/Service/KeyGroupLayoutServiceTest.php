@@ -868,6 +868,7 @@ final class KeyGroupLayoutServiceTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
     }
@@ -935,6 +936,7 @@ final class KeyGroupLayoutServiceTest extends Unit
             $keyLocalizationResolver,
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
     }

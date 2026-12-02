@@ -37,7 +37,19 @@ final class ApplyReportTest extends Unit
         $report->record(ApplyOutcome::TARGET_ONLY, 'group "c"');
 
         $this->assertSame(
-            ['created', 'updated', 'adopted', 'matchedUnchanged', 'targetOnly', 'removed', 'skipped', 'conflicts'],
+            [
+                'created',
+                'updated',
+                'adopted',
+                'matchedUnchanged',
+                'targetOnly',
+                'removed',
+                'skipped',
+                'conflicts',
+                'labelBound',
+                'labelAmbiguous',
+                'labelUnmapped',
+            ],
             array_keys($report->getCounts())
         );
         $this->assertSame(2, $report->getCount(ApplyOutcome::CREATED));

@@ -74,12 +74,16 @@ final readonly class SubGroupLayoutResolver implements SubGroupLayoutResolverInt
                 continue;
             }
 
+            $resolved = $this->labelResolver->resolveTitle($config, $language);
+
             $subGroups[] = new SubGroupLayout(
                 identifier: $identifier,
                 name: $config->getName(),
                 description: $config->getDescription(),
                 // the entry's own label row, falling back to its name, which is what it rendered before
-                title: $this->labelResolver->getTitle($config, $language),
+                title: $resolved->getValue() ?? $config->getName(),
+                // only a label row is a translation; a name is the same string in every language
+                titleTranslated: $resolved->isFromLabelRow(),
             );
         }
 

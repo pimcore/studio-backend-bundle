@@ -2166,6 +2166,27 @@ classification_store_configuration_store_import_success_response: Report of what
 classification_store_configuration_store_tree_description: Get all classification store configurations as a flat tree list
 classification_store_configuration_store_tree_summary: Get store tree
 classification_store_configuration_store_tree_success_response: List of store tree nodes
+classification_store_configuration_label_locale_map_collection_description: |
+    Get what the store has confirmed about the label columns of its imports: the canonical form of
+    each confirmed column and the language that column is read as.
+    An import binds a label column only where this map confirms it; inference never binds one on its own.
+classification_store_configuration_label_locale_map_collection_summary: Get the label locale map of a store
+classification_store_configuration_label_locale_map_collection_success_response: The confirmed label columns of the store, ordered by canonical column
+classification_store_configuration_label_locale_map_confirm_description: |
+    Confirm that one label column of the file carries one language, so that the next import writes it.
+    Send the column as the file spells it; the canonical form it is held under is derived here with
+    the same rule the import looks it up by, so a client never computes it.
+    Confirming a column again is not an error: the second decision replaces the first.
+    The language is stored verbatim and is not checked against the configured languages, so a column
+    for a locale the installation has not enabled yet is kept and simply not reached until it is.
+classification_store_configuration_label_locale_map_confirm_summary: Confirm a label column to a language
+classification_store_configuration_label_locale_map_confirm_success_response: The label locale map of the store after the confirmation
+classification_store_configuration_label_locale_map_forget_description: |
+    Withdraw the confirmation of one label column, so that the next import reports it unbound again.
+    Send the column as the file spells it, as for a confirmation.
+    A column nothing confirmed is already not bound, so forgetting it changes nothing and is not an error.
+classification_store_configuration_label_locale_map_forget_summary: Forget the confirmation of a label column
+classification_store_configuration_label_locale_map_forget_success_response: Successfully forgot the confirmation of that column
 classification_store_configuration_group_collection_description: |
     Get a paginated list of classification store group configurations.
     You can specify filters, sorting and pagination in the request body.
@@ -2278,6 +2299,27 @@ classification_store_configuration_get_page_description: |
 classification_store_configuration_get_page_disabled_only: Locate a key in the list of disabled keys instead of the enabled ones (keys only)
 classification_store_configuration_get_page_summary: Get page number for a specific item
 classification_store_configuration_get_page_success_response: Page number where the item is located
+classification_store_label_collection_description: |
+  Lists every language the given classification store entity carries a stored label in. <br>
+  <strong>{entityType}</strong> is one of store, collection, group, subgroup, key. <br>
+  A language with nothing stored is left out rather than returned empty.
+classification_store_label_collection_summary: Get the labels of a classification store entity
+classification_store_label_collection_success_response: Labels of the entity, ordered by language
+classification_store_label_delete_description: |
+  Removes the stored label of the given classification store entity in one language, so that the
+  entity falls back again in that language.
+classification_store_label_delete_summary: Delete the label of one language
+classification_store_label_delete_success_response: Successfully deleted the label of that language
+classification_store_label_update_description: |
+  Stores the title and the description of the given classification store entity for every language
+  in the body, in one request. <br>
+  A language the body does not name is left untouched. <br>
+  An entry whose title and description are both empty removes that language, which makes the entity
+  fall back again rather than storing an empty text. <br>
+  The locale is stored as given: a label for one the installation has not enabled yet is kept and
+  simply not reached until it is.
+classification_store_label_update_summary: Write the labels of a classification store entity
+classification_store_label_update_success_response: Labels of the entity after the write
 data_object_get_grid_preview_description: Gives you a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_summary: Get a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_success_response: Preview of an Advanced Column Grid for a given Data Object.

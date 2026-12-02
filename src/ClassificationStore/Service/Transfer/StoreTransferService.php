@@ -200,6 +200,12 @@ final readonly class StoreTransferService implements StoreTransferServiceInterfa
             removed: $report->getCount(ApplyOutcome::REMOVED),
             removedEntries: $report->getNamed(ApplyOutcome::REMOVED),
             storedValuesRemoved: $report->hasRemovedGroup(),
+            labelBound: $report->getCount(ApplyOutcome::LABEL_BOUND),
+            labelColumnsBound: $report->getNamed(ApplyOutcome::LABEL_BOUND),
+            labelAmbiguous: $report->getCount(ApplyOutcome::LABEL_AMBIGUOUS),
+            labelColumnsAmbiguous: $report->getNamed(ApplyOutcome::LABEL_AMBIGUOUS),
+            labelUnmapped: $report->getCount(ApplyOutcome::LABEL_UNMAPPED),
+            labelColumnsUnmapped: $report->getNamed(ApplyOutcome::LABEL_UNMAPPED),
         );
     }
 }

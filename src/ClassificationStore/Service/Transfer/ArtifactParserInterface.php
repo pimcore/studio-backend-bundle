@@ -50,6 +50,18 @@ interface ArtifactParserInterface
     public function readAssignmentEntry(array $entry): ArtifactAssignmentEntry;
 
     /**
+     * The label columns one entry carries, each with the title and description it holds for that
+     * entry, in the order the file writes them. An entry that carries none reads as none.
+     *
+     * @param array<string, mixed> $entry
+     *
+     * @return list<ArtifactLabelText>
+     *
+     * @throws InvalidArgumentException
+     */
+    public function readLabels(array $entry): array;
+
+    /**
      * The sorter of a relation entry, zero when the entry leaves it out.
      *
      * @param array<string, mixed> $entry

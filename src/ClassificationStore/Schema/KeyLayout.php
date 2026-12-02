@@ -83,6 +83,14 @@ final readonly class KeyLayout
             nullable: true
         )]
         private ?string $defaultVariantLabel = null,
+        #[Property(
+            description: 'Whether `title` came from a stored label row, which is the only case in'
+                . ' which it is already written in the requested language. A title taken from the'
+                . ' key\'s own column reports false: the create path fills it with the technical name',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $titleTranslated = false,
     ) {
     }
 
@@ -134,5 +142,10 @@ final readonly class KeyLayout
     public function getDefaultVariantLabel(): ?string
     {
         return $this->defaultVariantLabel;
+    }
+
+    public function isTitleTranslated(): bool
+    {
+        return $this->titleTranslated;
     }
 }
