@@ -20,6 +20,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ReverseObjectRelationAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToOneRelation;
@@ -67,7 +68,8 @@ final class ReverseObjectRelationAdapterExplicitUserTest extends Unit
             $this->makeEmpty(DataObjectServiceResolverInterface::class),
             $this->makeEmpty(LoggerInterface::class),
             $this->makeEmpty(RelationDataServiceInterface::class, ['getSetterData' => []]),
-            $this->makeEmpty(SecurityServiceInterface::class)
+            $this->makeEmpty(SecurityServiceInterface::class),
+            new TargetRefusalService()
         );
 
         $adapter->getDataForSetter(
