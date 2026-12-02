@@ -267,6 +267,19 @@ final class UserPerspectiveServiceTest extends Unit
         $this->assertSame([], $service->getConfigPerspectives($role));
     }
 
+    public function testNonAdminWithoutAnyAssignmentIsUnrestricted(): void
+    {
+        $user = $this->createNonAdmin();
+        $service = $this->createService();
+
+        $this->assertSame(
+            [Perspectives::DEFAULT_ID->value, self::OTHER_ID, self::OWN_ID],
+            $this->getIds($service->getAllowedPerspectives($user))
+        );
+        $this->assertSame(Perspectives::DEFAULT_ID->value, $service->getActivePerspective($user));
+        $this->assertSame([], $service->getConfigPerspectives($user));
+    }
+
     private function createNonAdmin(array $roles = []): UserInterface
     {
         return $this->makeEmpty(UserInterface::class, [
