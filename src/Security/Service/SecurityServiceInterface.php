@@ -42,7 +42,7 @@ interface SecurityServiceInterface
 
     /**
      * Checks the module permission (objects / assets / documents) for the type of the element.
-     * Complements hasElementPermission(), which evaluates the workspaces only.
+     * Complements hasElementPermission(), which evaluates the workspaces (and the workflow gating).
      *
      * @throws ForbiddenException
      */

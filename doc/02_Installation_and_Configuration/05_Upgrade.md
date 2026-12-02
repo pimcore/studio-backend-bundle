@@ -7,6 +7,12 @@ The following steps are necessary during updating to newer versions.
   type (`objects`, `assets` or `documents`) in addition to the workspace permissions on the element and return `403`
   otherwise. Tools that apply workflow actions through these services (for example the agent and collaboration tools)
   report a permission error for such users.
+- [Versions, Export] Changed: the version routes (`GET`, `PUT`, `POST` and `DELETE /versions/{id}` and the version
+  download and preview routes) and the CSV and XLSX export of elements and folders require the `objects`, `assets` or
+  `documents` permission of the element's type, as the element routes do, in addition to the workspace permissions.
+  Without it, `403` is returned and no export job is created. The folder export now asks for the permission of the
+  exported type instead of always `assets`: an object folder needs `objects`, a document folder `documents`. An unknown
+  element type returns `422`. Deleting an auto-save version stays restricted to its owner.
 - [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
   object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
   image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
