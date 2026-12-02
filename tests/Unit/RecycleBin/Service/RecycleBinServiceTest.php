@@ -45,6 +45,7 @@ final class RecycleBinServiceTest extends Unit
     {
         $itemResolver = $this->makeEmpty(ItemResolverInterface::class, [
             'getById' => $this->make(Item::class, [
+                'getElement' => $this->makeEmpty(ElementInterface::class),
                 'restore' => null,
             ]),
         ]);
