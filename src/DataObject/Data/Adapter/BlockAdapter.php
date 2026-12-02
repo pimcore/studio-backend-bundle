@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter;
 
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DetailDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\BlockData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SearchPreviewDataInterface;
@@ -22,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\NestedNormalizeTrait;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidDataTypeException;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -40,8 +42,10 @@ use function is_array;
 final readonly class BlockAdapter implements
     SetterDataInterface,
     DataNormalizerInterface,
+    DetailDataInterface,
     SearchPreviewDataInterface
 {
+    use NestedNormalizeTrait;
     use ValidateObjectDataTrait;
 
     public function __construct(
@@ -76,7 +80,8 @@ final readonly class BlockAdapter implements
 
     public function normalize(
         mixed $value,
-        Data $fieldDefinition
+        Data $fieldDefinition,
+        ?UserInterface $user = null
     ): ?array {
         if (!is_array($value)) {
             return null;
@@ -93,9 +98,12 @@ final readonly class BlockAdapter implements
             /** @var BlockElement $fieldValue */
             foreach ($block as $key => $fieldValue) {
                 $blockDefinition = $fieldDefinitions[$key];
-                $resultItem[$key] = $this->dataService->getNormalizedValue(
+                $resultItem[$key] = $this->normalizeNestedValue(
+                    $this->dataAdapterService,
+                    $this->dataService,
                     $fieldValue->getData(),
                     $blockDefinition,
+                    $user
                 );
             }
 
@@ -103,6 +111,15 @@ final readonly class BlockAdapter implements
         }
 
         return $resultItems;
+    }
+
+    public function getDetailData(
+        Concrete $object,
+        mixed $value,
+        Data $fieldDefinition,
+        ?FieldContextData $contextData = null,
+    ): ?array {
+        return $this->normalize($value, $fieldDefinition, $contextData?->getUser());
     }
 
     /**
