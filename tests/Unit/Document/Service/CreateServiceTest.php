@@ -321,7 +321,7 @@ final class CreateServiceTest extends Unit
      *
      * @throws Exception
      */
-    public function testFailedFirstSaveKeepsOnlyAValidationCause(Exception $cause, bool $kept): void
+    public function testFailedFirstSaveKeepsOnlyAValidationOrDatabaseCause(Exception $cause, ?Exception $kept): void
     {
         $service = $this->buildService(
             $this->makeEmpty(DocumentResolverInterface::class, [
@@ -342,7 +342,7 @@ final class CreateServiceTest extends Unit
             );
             $this->fail('Expected ElementSavingFailedException');
         } catch (ElementSavingFailedException $exception) {
-            $this->assertSame($kept ? $cause : null, $exception->getPrevious());
+            $this->assertSame($kept, $exception->getPrevious());
         }
     }
 

@@ -31,6 +31,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Asset\MimeTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Asset\ResizeModes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Thumbnails;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ConsoleExecutableTrait;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Asset\Document;
 use Pimcore\Model\Asset\Document\ImageThumbnailInterface as DocumentThumbnail;
 use Pimcore\Model\Asset\Image;
@@ -48,6 +49,7 @@ use Symfony\Component\Process\Process;
  */
 final readonly class ThumbnailService implements ThumbnailServiceInterface
 {
+    use DatabaseErrorTrait;
     use ConsoleExecutableTrait;
 
     public function __construct(
@@ -438,7 +440,7 @@ final readonly class ThumbnailService implements ThumbnailServiceInterface
             ]);
             $process->run();
         } catch (Exception $e) {
-            throw new ThumbnailResizingFailedException($e->getMessage());
+            throw new ThumbnailResizingFailedException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 }

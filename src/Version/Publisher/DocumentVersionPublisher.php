@@ -17,6 +17,7 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementPublishingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Document;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
@@ -26,6 +27,8 @@ use Pimcore\Model\Version;
  */
 final readonly class DocumentVersionPublisher implements DocumentVersionPublisherInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private DocumentResolverInterface $documentResolver
     ) {
@@ -54,7 +57,8 @@ final readonly class DocumentVersionPublisher implements DocumentVersionPublishe
         } catch (Exception $e) {
             throw new ElementPublishingFailedException(
                 $versionDocument->getId(),
-                $e->getMessage()
+                $e->getMessage(),
+                previous: $this->databaseCause($e)
             );
         }
     }

@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\Asset\Folder;
 use Pimcore\Model\Asset\Service as AssetService;
@@ -39,6 +40,8 @@ use function strlen;
  */
 final readonly class CloneService implements CloneServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private AssetServiceInterface $assetService,
         private CloneDescendantsRepositoryInterface $cloneDescendantsRepository,
@@ -120,7 +123,8 @@ final readonly class CloneService implements CloneServiceInterface
         } catch (Exception $e) {
             throw new ElementSavingFailedException(
                 null,
-                $e->getMessage()
+                $e->getMessage(),
+                previous: $this->databaseCause($e)
             );
         }
     }

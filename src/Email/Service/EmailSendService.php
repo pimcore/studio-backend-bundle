@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Mail;
 use Pimcore\Model\UserInterface;
 use function sprintf;
@@ -32,6 +33,8 @@ use function sprintf;
  */
 final readonly class EmailSendService implements EmailSendServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private DocumentResolverInterface $documentResolver,
         private EmailLogServiceInterface $emailLogService,
@@ -62,7 +65,8 @@ final readonly class EmailSendService implements EmailSendServiceInterface
                 sprintf(
                     'Failed to send test email: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }
@@ -89,7 +93,8 @@ final readonly class EmailSendService implements EmailSendServiceInterface
                 sprintf(
                     'Failed to resend email: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }
@@ -113,7 +118,8 @@ final readonly class EmailSendService implements EmailSendServiceInterface
                 sprintf(
                     'Failed to forward email: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }

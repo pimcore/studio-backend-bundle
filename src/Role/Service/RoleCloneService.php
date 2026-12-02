@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Role\Event\RoleTreeNodeEvent;
 use Pimcore\Bundle\StudioBackendBundle\Role\Hydrator\RoleTreeNodeHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Role\Repository\RoleRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\WorkspaceCloneServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\User\Role;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -29,6 +30,8 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
  */
 final class RoleCloneService implements RoleCloneServiceInterface
 {
+    use DatabaseErrorTrait;
+
     /** @phpstan-ignore property.unusedType */
     private ?Role $roleToClone;
 
@@ -58,7 +61,7 @@ final class RoleCloneService implements RoleCloneServiceInterface
             $this->cloneAndAssignWorkspaces();
             $this->role->save(); // save role with workspaces
         } catch (Exception $e) {
-            throw new DatabaseException('Could not save Role: ' . $e->getMessage());
+            throw new DatabaseException('Could not save Role: ' . $e->getMessage(), previous: $this->databaseCause($e));
         }
 
         $treeNode = $this->roleTreeNodeHydrator->hydrate($this->role);

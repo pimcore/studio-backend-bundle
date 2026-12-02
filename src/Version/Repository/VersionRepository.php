@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContextInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\VersionCoauthor;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Version\MappedParameter\UpdateVersionParameter;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
@@ -37,6 +38,8 @@ use function trigger_deprecation;
  */
 final readonly class VersionRepository implements VersionRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private SecurityServiceInterface $securityService,
         private VersionResolverInterface $versionResolver,
@@ -147,7 +150,8 @@ final readonly class VersionRepository implements VersionRepositoryInterface
         } catch (Exception $exception) {
             throw new ElementSavingFailedException(
                 $version->getId(),
-                $exception->getMessage()
+                $exception->getMessage(),
+                previous: $this->databaseCause($exception)
             );
         }
     }

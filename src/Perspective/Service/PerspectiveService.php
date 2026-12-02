@@ -27,6 +27,7 @@ use Pimcore\Bundle\StudioBackendBundle\Perspective\Schema\AddPerspectiveConfig;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Schema\PerspectiveConfig;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Schema\PerspectiveConfigDetail;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Schema\SavePerspectiveConfig;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ValidateConfigurationTrait;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Serializer\Exception\ExceptionInterface;
@@ -38,6 +39,7 @@ use Symfony\Component\Uid\Factory\UuidFactory;
  */
 final readonly class PerspectiveService implements PerspectiveServiceInterface
 {
+    use DatabaseErrorTrait;
     use ValidateConfigurationTrait;
 
     public function __construct(
@@ -134,7 +136,10 @@ final readonly class PerspectiveService implements PerspectiveServiceInterface
         try {
             $perspective = $this->normalizer->normalize($perspectiveConfig);
         } catch (Exception|ExceptionInterface $exception) {
-            throw new ElementSavingFailedException(null, $exception->getMessage());
+            throw new ElementSavingFailedException(
+                null, $exception->getMessage(),
+                previous: $this->databaseCause($exception)
+            );
         }
         $perspective['name'] = $this->getValidConfigDisplayName($perspective);
 

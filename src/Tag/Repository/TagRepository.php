@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\CreateTagParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\TagsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\UpdateTagParameters;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Element\Tag;
 use Pimcore\Model\Element\Tag\Listing as TagListing;
@@ -31,6 +32,7 @@ use Pimcore\Model\Element\Tag\Listing as TagListing;
  */
 final readonly class TagRepository implements TagRepositoryInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
 
     public function __construct(
@@ -174,7 +176,7 @@ final readonly class TagRepository implements TagRepositoryInterface
         try {
             $tag->delete();
         } catch (Exception $e) {
-            throw new ElementDeletingFailedException($id, $e->getMessage());
+            throw new ElementDeletingFailedException($id, $e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 }

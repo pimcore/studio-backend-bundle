@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryIn
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ClassDefinitionIdentifierData;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\CustomLayout\CustomLayoutIdentifierData;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Uid\UuidV4;
 
@@ -32,6 +33,8 @@ use Symfony\Component\Uid\UuidV4;
  */
 final readonly class IdentifierService implements IdentifierServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private DbResolverInterface $dbResolver,
         private ClassDefinitionIdHydratorInterface $classDefinitionIdHydrator,
@@ -87,7 +90,7 @@ final readonly class IdentifierService implements IdentifierServiceInterface
 
             return (string)$suggestedId;
         } catch (Exception $e) {
-            throw new DatabaseException($e->getMessage());
+            throw new DatabaseException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 
@@ -99,7 +102,7 @@ final readonly class IdentifierService implements IdentifierServiceInterface
         try {
             return $this->dbResolver->get()->fetchFirstColumn('select LOWER(id) from classes');
         } catch (Exception $e) {
-            throw new DatabaseException($e->getMessage());
+            throw new DatabaseException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

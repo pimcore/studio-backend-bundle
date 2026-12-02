@@ -189,7 +189,7 @@ final class DataObjectServiceTest extends Unit
     /**
      * @dataProvider failureCauses
      */
-    public function testFailedFirstSaveKeepsOnlyAValidationCause(Exception $cause, bool $kept): void
+    public function testFailedFirstSaveKeepsOnlyAValidationOrDatabaseCause(Exception $cause, ?Exception $kept): void
     {
         $parent = $this->createMock(Folder::class);
         $parent->method('getId')->willReturn(1);
@@ -221,7 +221,7 @@ final class DataObjectServiceTest extends Unit
             $service->addDataObject(1, new DataObjectAddParameters('car', 'CAR', 'object'));
             $this->fail('Expected ElementSavingFailedException');
         } catch (ElementSavingFailedException $exception) {
-            $this->assertSame($kept ? $cause : null, $exception->getPrevious());
+            $this->assertSame($kept, $exception->getPrevious());
         }
     }
 

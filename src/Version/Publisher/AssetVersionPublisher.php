@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Version\Publisher;
 
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementPublishingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
@@ -24,6 +25,8 @@ use Pimcore\Model\Version;
  */
 final class AssetVersionPublisher implements AssetVersionPublisherInterface
 {
+    use DatabaseErrorTrait;
+
     public function publish(
         Asset $versionAsset,
         UserInterface $user,
@@ -36,7 +39,8 @@ final class AssetVersionPublisher implements AssetVersionPublisherInterface
         } catch (Exception $e) {
             throw new ElementPublishingFailedException(
                 $versionAsset->getId(),
-                $e->getMessage()
+                $e->getMessage(),
+                previous: $this->databaseCause($e)
             );
         }
     }

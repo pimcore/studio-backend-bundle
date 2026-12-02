@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Exception\Api;
 
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
+use Throwable;
 use function sprintf;
 
 /**
@@ -21,7 +22,7 @@ use function sprintf;
  */
 final class ElementDeletionFailedException extends AbstractApiException
 {
-    public function __construct(int $id, string $type, ?string $error = null)
+    public function __construct(int $id, string $type, ?string $error = null, ?Throwable $previous = null)
     {
         parent::__construct(
             HttpResponseCodes::INTERNAL_SERVER_ERROR->value,
@@ -30,7 +31,8 @@ final class ElementDeletionFailedException extends AbstractApiException
                 $type,
                 $id,
                 $error ?? 'Unknown error'
-            )
+            ),
+            previous: $previous
         );
     }
 }

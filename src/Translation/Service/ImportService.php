@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Hydrator\DeltaItemHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\MappedParameter\CsvSettingsParameter;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Translation;
 use stdClass;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -29,6 +30,8 @@ use function sprintf;
  */
 final readonly class ImportService implements ImportServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private DeltaItemHydratorInterface $hydrator,
         private LanguageServiceInterface $languageService,
@@ -56,7 +59,8 @@ final readonly class ImportService implements ImportServiceInterface
             );
         } catch (Exception $e) {
             throw new EnvironmentException(
-                sprintf('Failed to import translations from CSV file: %s', $e->getMessage())
+                sprintf('Failed to import translations from CSV file: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
             );
         }
 

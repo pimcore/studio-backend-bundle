@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Document\Editable\EditableHandler;
 use Pimcore\Event\DocumentEvents;
 use Pimcore\Localization\LocaleServiceInterface;
@@ -39,6 +40,8 @@ use function str_starts_with;
  */
 final readonly class RenderletService implements RenderletServiceInterface
 {
+    use DatabaseErrorTrait;
+
     /**
      * Request parameters which are not passed to the renderlet controller as attributes.
      * The attributes are also used as fragment rendering options, so the options of the inline renderer are excluded.
@@ -98,7 +101,8 @@ final readonly class RenderletService implements RenderletServiceInterface
                 sprintf(
                     'An error occurred while rendering the renderlet: %s',
                     $e->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($e)
             );
         }
 

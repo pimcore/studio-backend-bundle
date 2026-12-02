@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\Role\Schema\DetailedRole;
 use Pimcore\Bundle\StudioBackendBundle\Role\Schema\SimpleRole;
 use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\CreateParameter;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\User\Role;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function count;
@@ -42,6 +43,8 @@ use function sprintf;
  */
 final readonly class RoleService implements RoleServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private RoleRepositoryInterface $roleRepository,
         private EventDispatcherInterface $eventDispatcher,
@@ -117,6 +120,7 @@ final readonly class RoleService implements RoleServiceInterface
         } catch (Exception $exception) {
             throw new DatabaseException(
                 sprintf('Failed to delete role with id %d: %s', $roleId, $exception->getMessage()),
+                previous: $this->databaseCause($exception)
             );
         }
     }
@@ -148,7 +152,8 @@ final readonly class RoleService implements RoleServiceInterface
                 sprintf(
                     'Error creating role: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }

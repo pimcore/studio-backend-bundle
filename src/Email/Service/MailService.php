@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Mail;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Email;
@@ -32,6 +33,8 @@ use function sprintf;
  */
 final readonly class MailService implements MailServiceInterface
 {
+    use DatabaseErrorTrait;
+
     private const ADD_PREFIX = 'add';
 
     private const GET_PREFIX = 'get';
@@ -113,7 +116,8 @@ final readonly class MailService implements MailServiceInterface
                 sprintf(
                     'Failed to set email document: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }

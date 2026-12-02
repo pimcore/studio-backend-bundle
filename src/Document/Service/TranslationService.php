@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Service as DocumentService;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -34,6 +35,8 @@ use function sprintf;
  */
 final class TranslationService implements TranslationServiceInterface
 {
+    use DatabaseErrorTrait;
+
     private DocumentService $coreDocumentService;
 
     public function __construct(
@@ -60,7 +63,7 @@ final class TranslationService implements TranslationServiceInterface
         try {
             $translations = $this->coreDocumentService->getTranslations($parent);
         } catch (Exception $exception) {
-            throw new DatabaseException($exception->getMessage());
+            throw new DatabaseException($exception->getMessage(), previous: $this->databaseCause($exception));
         }
 
         if (!isset($translations[$language])) {
@@ -92,7 +95,7 @@ final class TranslationService implements TranslationServiceInterface
         try {
             $links = $this->coreDocumentService->getTranslations($document);
         } catch (Exception $exception) {
-            throw new DatabaseException($exception->getMessage());
+            throw new DatabaseException($exception->getMessage(), previous: $this->databaseCause($exception));
         }
 
         foreach ($links as $linkLanguage => $documentId) {
@@ -122,7 +125,7 @@ final class TranslationService implements TranslationServiceInterface
         try {
             $targetTranslationSource = $this->coreDocumentService->getTranslationSourceId($target);
         } catch (Exception $exception) {
-            throw new DatabaseException($exception->getMessage());
+            throw new DatabaseException($exception->getMessage(), previous: $this->databaseCause($exception));
         }
 
         if ($targetTranslationSource !== $target->getId()) {
@@ -150,7 +153,7 @@ final class TranslationService implements TranslationServiceInterface
         try {
             $this->coreDocumentService->removeTranslationLink($source, $target);
         } catch (Exception $exception) {
-            throw new DatabaseException($exception->getMessage());
+            throw new DatabaseException($exception->getMessage(), previous: $this->databaseCause($exception));
         }
     }
 
