@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service;
 
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
@@ -27,11 +28,12 @@ interface RestoreItemServiceInterface
 {
     /**
      * Restores elements whose parent is missing into the fallback folder, the given user (default: the current
-     * user) needs the publish permission on it, as core's restore requires on the parent.
+     * user) needs the publish permission on it, as core's restore requires on the parent. The user always needs the
+     * publish permission on the parent of the restored element.
      *
      * @return RelocatedItem[] the elements restored into the fallback folder
      *
-     * @throws EnvironmentException|InvalidElementTypeException|NotFoundException|UserNotFoundException
+     * @throws EnvironmentException|ForbiddenException|InvalidElementTypeException|NotFoundException|UserNotFoundException
      */
     public function restoreItem(int $id, ?UserInterface $user = null): array;
 }
