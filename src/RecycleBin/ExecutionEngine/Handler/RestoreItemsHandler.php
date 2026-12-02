@@ -53,12 +53,13 @@ final class RestoreItemsHandler extends AbstractHandler
             return;
         }
 
-        $user = $this->userResolver->getById($jobRun->getOwnerId());
+        $ownerId = $jobRun->getOwnerId();
+        $user = $ownerId === null ? null : $this->userResolver->getById($ownerId);
         if ($user === null) {
             $this->abort($this->getAbortData(
                 Config::USER_NOT_FOUND_MESSAGE->value,
                 [
-                    'userId' => $jobRun->getOwnerId(),
+                    'userId' => $ownerId,
                 ]
             ));
         }
