@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\Do
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\RemovedAttributeMcpTool;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\RemovedSchemaOnMethodMcpTool;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\RemovedSchemaOnParameterMcpTool;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\ToolWithOldSchemaOnNonToolMethodMcpTool;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -110,6 +111,15 @@ final class McpToolPassTest extends Unit
         );
 
         $this->process([RemovedSchemaOnMethodMcpTool::class => RemovedSchemaOnMethodMcpTool::class]);
+    }
+
+    public function testTheOldSchemaAttributeOnAMethodThatIsNoToolIsLeftAlone(): void
+    {
+        $metadata = $this->metadata([
+            ToolWithOldSchemaOnNonToolMethodMcpTool::class => ToolWithOldSchemaOnNonToolMethodMcpTool::class,
+        ]);
+
+        $this->assertSame(['non_tool_helper_tool'], array_keys($metadata));
     }
 
     public function testTheSchemaAttributeOfTheCurrentSdkIsAccepted(): void
