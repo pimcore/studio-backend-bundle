@@ -111,6 +111,15 @@ cannot be checked. Listing tools and calling read-only tools are not limited. Th
 - `mcp:read` is not required to call a read-only tool, and there are no per-tool scopes: a token is either allowed
   to call write tools (`mcp:write`) or not.
 
+## The built-in `ping` tool
+
+The Studio Backend itself contributes one tool to the catalogue. It can be assigned to a Studio-managed MCP server
+like any other catalogue tool and is useful to check that a client reaches the server.
+
+| Tool | Purpose | Read / write | Propose / direct-write |
+|------|---------|--------------|------------------------|
+| `ping` | Health check: answers `pong` | read (`mcp:read`) | neither, it changes nothing |
+
 ## Results and errors
 
 Arguments that do not fit the input schema or the parameter types are answered as a tool error (`isError: true`)
