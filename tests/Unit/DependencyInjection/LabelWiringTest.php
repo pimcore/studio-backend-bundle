@@ -14,8 +14,6 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection;
 
 use Codeception\Test\Unit;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\CollectionController;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\DeleteController;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\StoreLanguagesController;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Controller\Label\UpdateController;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
@@ -83,20 +81,10 @@ final class LabelWiringTest extends Unit
     public function testTheLabelRoutesAreDeclared(): void
     {
         $expected = [
-            CollectionController::class => [
-                'pimcore_studio_api_cs_label_collection',
-                self::ENTITY_ROUTE,
-                'GET',
-            ],
             UpdateController::class => [
                 'pimcore_studio_api_cs_label_update',
                 self::ENTITY_ROUTE,
                 'PUT',
-            ],
-            DeleteController::class => [
-                'pimcore_studio_api_cs_label_delete',
-                self::ENTITY_ROUTE . '/{language}',
-                'DELETE',
             ],
             StoreLanguagesController::class => [
                 'pimcore_studio_api_cs_label_store_languages',
@@ -118,7 +106,7 @@ final class LabelWiringTest extends Unit
     {
         $catalogue = Yaml::parseFile(dirname(__DIR__, 3) . '/translations/studio_api_docs.en.yaml');
 
-        foreach (['collection', 'update', 'delete', 'store_languages'] as $operation) {
+        foreach (['update', 'store_languages'] as $operation) {
             foreach (['_description', '_summary', '_success_response'] as $suffix) {
                 $key = self::OPERATION_PREFIX . $operation . $suffix;
 

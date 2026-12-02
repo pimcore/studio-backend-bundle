@@ -76,7 +76,7 @@ final class LabelStorageTest extends Unit
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (new LabelStorage())->remove(LabelEntityType::Key, self::ENTITY_ID, self::LANGUAGE_OVERLENGTH);
+        (new LabelStorage())->write(LabelEntityType::Key, self::ENTITY_ID, self::LANGUAGE_OVERLENGTH, 'Gewicht', null);
     }
 
     /**

@@ -2278,17 +2278,6 @@ classification_store_configuration_get_page_description: |
 classification_store_configuration_get_page_disabled_only: Locate a key in the list of disabled keys instead of the enabled ones (keys only)
 classification_store_configuration_get_page_summary: Get page number for a specific item
 classification_store_configuration_get_page_success_response: Page number where the item is located
-classification_store_label_collection_description: |
-  Lists every language the given classification store entity carries a stored label in. <br>
-  <strong>{entityType}</strong> is one of store, collection, group, subgroup, key. <br>
-  A language with nothing stored is left out rather than returned empty.
-classification_store_label_collection_summary: Get the labels of a classification store entity
-classification_store_label_collection_success_response: Labels of the entity, ordered by language
-classification_store_label_delete_description: |
-  Removes the stored label of the given classification store entity in one language, so that the
-  entity falls back again in that language.
-classification_store_label_delete_summary: Delete the label of one language
-classification_store_label_delete_success_response: Successfully deleted the label of that language
 classification_store_label_update_description: |
   Stores the title and the description of the given classification store entity for every language
   in the body, in one request. <br>

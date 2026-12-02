@@ -84,16 +84,6 @@ final class InMemoryLabelStorage implements LabelStorageInterface
         ];
     }
 
-    /**
-     * {@inheritdoc}
-     */
-    public function remove(LabelEntityType $entityType, int $entityId, string $language): void
-    {
-        $this->record('remove', $entityType, $entityId, $language, null, null);
-
-        unset($this->rows[self::entityKey($entityType, $entityId)][$language]);
-    }
-
     public function seed(
         LabelEntityType $entityType,
         int $entityId,

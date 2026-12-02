@@ -29,13 +29,6 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 interface LabelServiceInterface
 {
     /**
-     * @throws InvalidArgumentException
-     * @throws NotFoundException
-     * @throws DatabaseException
-     */
-    public function getLabels(string $entityType, int $entityId): EntityLabels;
-
-    /**
      * Applies every language of the body as one unit of work and hands back what the entity
      * carries afterwards, so the dialog that sent it needs no second read.
      *
@@ -45,11 +38,4 @@ interface LabelServiceInterface
      * @throws ElementSavingFailedException
      */
     public function updateLabels(string $entityType, int $entityId, LabelsUpdate $parameters): EntityLabels;
-
-    /**
-     * @throws InvalidArgumentException
-     * @throws NotFoundException
-     * @throws ElementSavingFailedException
-     */
-    public function deleteLabel(string $entityType, int $entityId, string $language): void;
 }

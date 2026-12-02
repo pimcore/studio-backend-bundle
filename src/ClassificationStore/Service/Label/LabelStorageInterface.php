@@ -51,13 +51,4 @@ interface LabelStorageInterface
         ?string $title,
         ?string $description,
     ): void;
-
-    /**
-     * Removes the label of one entity in one language. Removing one that is not there is not an
-     * error: the caller asked for the language to fall back, and it already does.
-     *
-     * @throws ElementSavingFailedException
-     * @throws InvalidArgumentException
-     */
-    public function remove(LabelEntityType $entityType, int $entityId, string $language): void;
 }

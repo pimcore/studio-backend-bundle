@@ -136,11 +136,13 @@ final class LabelServiceTest extends Unit
     public function testALocaleTheInstallationHasNotEnabledIsStoredAndReadBack(): void
     {
         $service = $this->createService();
-        $service->updateLabels(self::KEY_TYPE, self::ENTITY_ID, new LabelsUpdate([
+        $written = $service->updateLabels(self::KEY_TYPE, self::ENTITY_ID, new LabelsUpdate([
             new LabelWrite(self::LANGUAGE_UNCONFIGURED, 'Peso'),
         ]));
 
-        $labels = $service->getLabels(self::KEY_TYPE, self::ENTITY_ID)->getLabels();
+        // read back through a second write that names nothing, so the row is what the table holds
+        $labels = $service->updateLabels(self::KEY_TYPE, self::ENTITY_ID, new LabelsUpdate())->getLabels();
+        $this->assertEquals($written->getLabels(), $labels);
 
         $this->assertSame([self::LANGUAGE_UNCONFIGURED], array_map(
             static fn (LabelDetail $label): string => $label->getLanguage(),
@@ -153,7 +155,11 @@ final class LabelServiceTest extends Unit
     {
         $this->expectException(InvalidArgumentException::class);
 
-        $this->createService()->getLabels('variant', self::ENTITY_ID);
+        $this->createService()->updateLabels(
+            'variant',
+            self::ENTITY_ID,
+            new LabelsUpdate([new LabelWrite(self::LANGUAGE_DE, self::TITLE_DE)])
+        );
     }
 
     /**
@@ -171,19 +177,22 @@ final class LabelServiceTest extends Unit
         );
     }
 
-    public function testDeletingALanguageLeavesTheOtherLanguagesAlone(): void
+    public function testClearingALanguageLeavesTheOtherLanguagesAlone(): void
     {
         $this->storage->seed(LabelEntityType::Key, self::ENTITY_ID, self::LANGUAGE_DE, self::TITLE_DE, null);
         $this->storage->seed(LabelEntityType::Key, self::ENTITY_ID, self::LANGUAGE_EN, 'Weight', null);
 
         $service = $this->createService();
-        $service->deleteLabel(self::KEY_TYPE, self::ENTITY_ID, self::LANGUAGE_DE);
+        // an entry with no text is how a language is stopped; the storage drops the row
+        $service->updateLabels(self::KEY_TYPE, self::ENTITY_ID, new LabelsUpdate([
+            new LabelWrite(self::LANGUAGE_DE, ''),
+        ]));
 
         $this->assertSame(
             [self::LANGUAGE_EN],
             array_map(
                 static fn (LabelDetail $label): string => $label->getLanguage(),
-                $service->getLabels(self::KEY_TYPE, self::ENTITY_ID)->getLabels()
+                $service->updateLabels(self::KEY_TYPE, self::ENTITY_ID, new LabelsUpdate())->getLabels()
             )
         );
     }
@@ -191,12 +200,17 @@ final class LabelServiceTest extends Unit
     /**
      * The caller asked for the language to fall back, and it already does.
      */
-    public function testDeletingALanguageThatCarriesNoLabelIsNotAnError(): void
+    public function testClearingALanguageThatCarriesNoLabelIsNotAnError(): void
     {
         $service = $this->createService();
-        $service->deleteLabel(self::KEY_TYPE, self::ENTITY_ID, self::LANGUAGE_UNCONFIGURED);
+        $service->updateLabels(self::KEY_TYPE, self::ENTITY_ID, new LabelsUpdate([
+            new LabelWrite(self::LANGUAGE_UNCONFIGURED, ''),
+        ]));
 
-        $this->assertSame([], $service->getLabels(self::KEY_TYPE, self::ENTITY_ID)->getLabels());
+        $this->assertSame(
+            [],
+            $service->updateLabels(self::KEY_TYPE, self::ENTITY_ID, new LabelsUpdate())->getLabels()
+        );
     }
 
     /**

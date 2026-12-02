@@ -35,14 +35,6 @@ final readonly class LabelService implements LabelServiceInterface
     /**
      * {@inheritdoc}
      */
-    public function getLabels(string $entityType, int $entityId): EntityLabels
-    {
-        return $this->currentLabels($this->resolve($entityType, $entityId), $entityId);
-    }
-
-    /**
-     * {@inheritdoc}
-     */
     public function updateLabels(string $entityType, int $entityId, LabelsUpdate $parameters): EntityLabels
     {
         $type = $this->resolve($entityType, $entityId);
@@ -64,14 +56,6 @@ final readonly class LabelService implements LabelServiceInterface
         });
 
         return $this->currentLabels($type, $entityId);
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function deleteLabel(string $entityType, int $entityId, string $language): void
-    {
-        $this->labelStorage->remove($this->resolve($entityType, $entityId), $entityId, $language);
     }
 
     /**

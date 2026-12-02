@@ -69,17 +69,6 @@ final readonly class LabelStorage implements LabelStorageInterface
     }
 
     /**
-     * {@inheritdoc}
-     */
-    public function remove(LabelEntityType $entityType, int $entityId, string $language): void
-    {
-        $this->guarded(
-            $this->model($entityType, $entityId, $language),
-            static fn (Label $row): mixed => $row->delete()
-        );
-    }
-
-    /**
      * @throws InvalidArgumentException
      */
     private function model(LabelEntityType $entityType, int $entityId, string $language): Label
