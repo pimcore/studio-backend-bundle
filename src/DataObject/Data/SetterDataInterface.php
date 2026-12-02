@@ -16,10 +16,15 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Data;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 
 interface SetterDataInterface
 {
+    /**
+     * @throws ValidationException e.g. by the built-in relation, image and video adapters, if a sent target
+     *                             cannot be stored
+     */
     public function getDataForSetter(
         Concrete $element,
         Data $fieldDefinition,

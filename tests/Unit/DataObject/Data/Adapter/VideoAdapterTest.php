@@ -17,12 +17,14 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\VideoAdapter;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Model\Asset\Video as VideoAsset;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Video as VideoDefinition;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\Video;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -56,11 +58,26 @@ final class VideoAdapterTest extends Unit
     /**
      * @throws Exception
      */
-    public function testUnresolvableAssetResultsInNull(): void
+    public function testUnresolvableAssetIsRefused(): void
     {
-        $result = $this->getDataForSetter(['type' => 'asset', 'data' => ['id' => 404]]);
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The target with ID 404 of field "video" cannot be stored');
 
-        $this->assertNull($result);
+        $this->getDataForSetter(['type' => 'asset', 'data' => ['id' => 404]]);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testUnresolvablePosterIsRefused(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The target with ID 405 of field "video" cannot be stored');
+
+        $this->getDataForSetter(
+            ['type' => 'asset', 'data' => ['id' => 5], 'poster' => ['id' => 405]],
+            [5 => $this->makeEmpty(VideoAsset::class)]
+        );
     }
 
     /**
@@ -119,7 +136,8 @@ final class VideoAdapterTest extends Unit
                 'getById' => static fn (int $id) => $assets[$id] ?? null,
             ]),
             $this->makeEmpty(DataServiceInterface::class),
-            $this->makeEmpty(ElementDataServiceInterface::class)
+            $this->makeEmpty(ElementDataServiceInterface::class),
+            new TargetRefusalService()
         );
 
         return $adapter->getDataForSetter(

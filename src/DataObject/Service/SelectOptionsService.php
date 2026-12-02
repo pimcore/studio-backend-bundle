@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\DynamicSelec
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\SelectOptionHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\MappedParameter\SelectOptionsParameter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\SelectOption;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
@@ -47,6 +48,7 @@ final readonly class SelectOptionsService implements SelectOptionsServiceInterfa
     public function __construct(
         private ConcreteObjectResolverInterface $concreteObjectResolver,
         private DataServiceInterface $dataService,
+        private TargetRefusalServiceInterface $targetRefusalService,
         private SecurityServiceInterface $securityService,
         private OptionsProviderResolverInterface $optionsProviderResolver,
         private SelectOptionHydratorInterface $selectOptionHydrator,
@@ -74,8 +76,11 @@ final readonly class SelectOptionsService implements SelectOptionsServiceInterfa
         $changedData = $this->getApplicableChangedData($selectOptionsParameter, $object);
         if ($changedData !== []) {
             // changedData arrives in the Studio data format (e.g. localizedfields as attribute -> language),
-            // so it has to be applied through the same data adapters as a regular save.
-            $this->dataService->updateEditableData($object, $changedData, $user);
+            // so it has to be applied through the same data adapters as a regular save. Nothing is saved, so a
+            // target which was deleted while the editor holds it must not fail the lookup.
+            $this->targetRefusalService->runWithoutRefusal(
+                fn () => $this->dataService->updateEditableData($object, $changedData, $user)
+            );
         }
 
         $fieldDefinitionWrapper = $this->parseFieldName($selectOptionsParameter, $object);

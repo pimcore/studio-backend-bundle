@@ -17,6 +17,7 @@ use OpenApi\Attributes\Post;
 use OpenApi\Attributes\RequestBody;
 use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ItemsParameter;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Content\ScalarItemsJson;
@@ -52,7 +53,7 @@ final class RestoreController extends AbstractApiController
     }
 
     /**
-     * @throws EnvironmentException|NotFoundException
+     * @throws EnvironmentException|ForbiddenException|NotFoundException
      */
     #[Route(self::ROUTE, name: 'pimcore_studio_api_recycle_bin_restore', methods: ['POST'])]
     #[IsGranted(UserPermissions::RECYCLE_BIN->value)]
@@ -72,6 +73,7 @@ final class RestoreController extends AbstractApiController
         content: new IdJson('ID of created jobRun', 'jobRunId')
     )]
     #[DefaultResponses([
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::INTERNAL_SERVER_ERROR,
         HttpResponseCodes::NOT_FOUND,
         HttpResponseCodes::UNAUTHORIZED,

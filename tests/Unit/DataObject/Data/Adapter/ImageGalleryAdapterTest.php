@@ -19,6 +19,7 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\HotspotImageAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ImageGalleryAdapter;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchServiceInterface;
@@ -52,9 +53,11 @@ final class ImageGalleryAdapterTest extends Unit
             new HotspotImageAdapter(
                 $this->makeEmpty(DataServiceInterface::class),
                 $this->makeEmpty(ServiceResolverInterface::class),
-                $this->makeEmpty(ElementDataServiceInterface::class)
+                $this->makeEmpty(ElementDataServiceInterface::class),
+                new TargetRefusalService()
             ),
-            $patchService
+            $patchService,
+            new TargetRefusalService()
         );
 
         $result = $adapter->getDataForSetter(
