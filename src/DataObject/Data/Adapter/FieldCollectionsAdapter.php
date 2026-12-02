@@ -213,9 +213,7 @@ final readonly class FieldCollectionsAdapter implements
         $storedItems = array_values($stored->getItems());
         $storedTypes = array_map(static fn (AbstractData $item) => $item->getType(), $storedItems);
         $sentTypes = array_map(
-            static fn (mixed $collectionRaw) => is_array($collectionRaw)
-                ? $collectionRaw[self::TYPE_KEY] ?? null
-                : null,
+            static fn (mixed $collectionRaw) => self::getSentValue($collectionRaw, self::TYPE_KEY),
             array_values($fcData)
         );
         $matchByPosition = $storedTypes === $sentTypes && count(array_unique($sentTypes)) === count($sentTypes);
@@ -224,10 +222,9 @@ final readonly class FieldCollectionsAdapter implements
         $claimed = [];
         $position = 0;
         foreach ($fcData as $key => $collectionRaw) {
-            $sentIndex = is_array($collectionRaw) ? $collectionRaw[self::INDEX_KEY] ?? null : null;
-            $storedIndex = is_int($sentIndex) ? $sentIndex : ($matchByPosition ? $position : null);
+            $storedIndex = self::getStoredIndex($collectionRaw, $matchByPosition ? $position : null);
             $type = $sentTypes[$position++];
-            $storedItem = $storedIndex !== null ? $storedItems[$storedIndex] ?? null : null;
+            $storedItem = $storedIndex === null ? null : $storedItems[$storedIndex] ?? null;
             if ($storedItem === null || isset($claimed[$storedIndex]) || $storedItem->getType() !== $type) {
                 continue;
             }
@@ -237,6 +234,21 @@ final readonly class FieldCollectionsAdapter implements
         }
 
         return $matched;
+    }
+
+    private static function getSentValue(mixed $collectionRaw, string $key): mixed
+    {
+        return is_array($collectionRaw) ? $collectionRaw[$key] ?? null : null;
+    }
+
+    /**
+     * The index the sent item names, else its position when the items match by position, else null.
+     */
+    private static function getStoredIndex(mixed $collectionRaw, ?int $position): ?int
+    {
+        $sentIndex = self::getSentValue($collectionRaw, self::INDEX_KEY);
+
+        return is_int($sentIndex) ? $sentIndex : $position;
     }
 
     /**
