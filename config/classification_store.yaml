@@ -382,3 +382,13 @@ services:
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelService
+
+  #
+  # Label grid: the labels of one page of one entity kind, so a grid costs one read rather than one per row
+  #
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\EntityLabelReaderInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\EntityLabelReader
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreEntityLabelServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreEntityLabelService

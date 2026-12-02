@@ -2307,6 +2307,15 @@ classification_store_label_store_languages_description: |
   is listed too, because the store holds it.
 classification_store_label_store_languages_summary: Get the label languages of a classification store
 classification_store_label_store_languages_success_response: Languages the store holds labels in, ordered by language
+classification_store_label_store_entities_description: |
+  Answers the labels of the entities named by <code>entityIds</code>, for one entity kind of one
+  store, in a single read. <br>
+  A language-column grid needs a row's labels in every language at once, and asking per row costs
+  one request per row; this costs one for the whole page. <br>
+  Only entities that belong to the given store are answered, and an entity carrying no label is
+  answered with an empty list rather than being left out.
+classification_store_label_store_entities_summary: Get the labels of several classification store entities
+classification_store_label_store_entities_success_response: Labels of the entities asked for, each entity's ordered by language
 data_object_get_grid_preview_description: Gives you a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_summary: Get a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_success_response: Preview of an Advanced Column Grid for a given Data Object.
