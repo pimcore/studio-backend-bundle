@@ -38,6 +38,8 @@ use Pimcore\Model\DataObject\Concrete;
 use Psr\Log\NullLogger;
 use ReflectionClass;
 use function array_column;
+use function array_unique;
+use function array_values;
 use function array_map;
 use function json_encode;
 use function str_contains;
@@ -186,7 +188,11 @@ final class KeyGroupLayoutServiceTest extends Unit
         );
 
         $this->assertSame(self::LABEL, $keyLayout->getTitle());
-        $this->assertSame([self::DEFAULT_LANGUAGE], array_column($this->labelResolverCalls, 'language'));
+        // every walk of the chain, the description's included, asks for the same one
+        $this->assertSame(
+            [self::DEFAULT_LANGUAGE],
+            array_values(array_unique(array_column($this->labelResolverCalls, 'language')))
+        );
     }
 
     /**

@@ -91,6 +91,22 @@ final readonly class KeyLayout
             example: true
         )]
         private bool $titleTranslated = false,
+        #[Property(
+            description: 'Whether `description` came from a stored label row, which is the only case'
+                . ' in which it is already written in the requested language. A description taken'
+                . ' from the key\'s own column reports false: it is written in no particular language',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $descriptionTranslated = false,
+        #[Property(
+            description: 'Whether the tooltip the `definition` carries is already written in the'
+                . ' requested language. It is composed from the key\'s title and its description, so'
+                . ' this reports true only where a stored label row supplied every half of it',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $tooltipTranslated = false,
     ) {
     }
 
@@ -147,5 +163,15 @@ final readonly class KeyLayout
     public function isTitleTranslated(): bool
     {
         return $this->titleTranslated;
+    }
+
+    public function isDescriptionTranslated(): bool
+    {
+        return $this->descriptionTranslated;
+    }
+
+    public function isTooltipTranslated(): bool
+    {
+        return $this->tooltipTranslated;
     }
 }

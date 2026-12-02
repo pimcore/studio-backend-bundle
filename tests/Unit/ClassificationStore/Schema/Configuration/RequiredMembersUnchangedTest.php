@@ -110,6 +110,7 @@ final class RequiredMembersUnchangedTest extends Unit
             [
                 'id', 'name', 'description', 'definition', 'title', 'subGroup', 'localized',
                 'variants', 'defaultVariant', 'defaultVariantLabel', 'titleTranslated',
+                'descriptionTranslated', 'tooltipTranslated',
             ],
             $this->getConstructorParameterNames(KeyLayout::class)
         );

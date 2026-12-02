@@ -44,6 +44,18 @@ interface KeyGroupLayoutServiceInterface
     ): KeyLayout;
 
     /**
+     * The title, the description and the composed tooltip the given assignment is shown under, in
+     * one walk, resolved for the language {@see LabelLanguageResolverInterface} decides on.
+     *
+     * Called with the definition {@see self::getLayoutDefinition()} returned, because whether the
+     * composed tooltip is the one that definition ended up carrying is part of the answer.
+     */
+    public function resolveKeyLabels(
+        KeyGroupRelation $keyGroupRelation,
+        EncryptedField|Data $definition
+    ): KeyLabels;
+
+    /**
      * Reads the labels of the given keys with a single statement, so that the getKeyTitle() calls
      * that follow cost nothing.
      *

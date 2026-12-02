@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Configuration\SubGroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
@@ -201,6 +202,9 @@ final class SubGroupServiceTest extends Unit
 
         $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
         $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturn(self::unlabelledKey());
+        $keyGroupLayoutService
             ->method('getLayoutDefinition')
             ->willReturn(new Input());
 
@@ -292,5 +296,14 @@ final class SubGroupServiceTest extends Unit
             'creationDate' => 1734567890,
             'modificationDate' => 1734567891,
         ];
+    }
+
+    /**
+     * What the layout service answers for a key no label row covers: nothing stored above the
+     * columns the payload already carried, and so nothing that is already translated.
+     */
+    private static function unlabelledKey(): KeyLabels
+    {
+        return new KeyLabels(ResolvedLabel::none(), ResolvedLabel::none(), null, false);
     }
 }

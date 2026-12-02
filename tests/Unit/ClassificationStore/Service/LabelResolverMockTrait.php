@@ -60,9 +60,13 @@ trait LabelResolverMockTrait
      * @param array<int, array<string, string>> $labels key id => language => stored label
      * @param array<string, array<int, array<string, string>>> $labelsByEntityType entity type value
      *        => entity id => language => stored label, for the levels that are not keys
+     * @param array<int, array<string, string>> $descriptions key id => language => stored description
      */
-    private function createLabelResolver(array $labels = [], array $labelsByEntityType = []): LabelResolverInterface
-    {
+    private function createLabelResolver(
+        array $labels = [],
+        array $labelsByEntityType = [],
+        array $descriptions = []
+    ): LabelResolverInterface {
         $labelsByEntityType[LabelEntityType::Key->value] ??= $labels;
         $resolver = $this->createMock(LabelResolverInterface::class);
 
@@ -109,6 +113,31 @@ trait LabelResolverMockTrait
                 ): ResolvedLabel => $this->resolveStoredTitle(
                     'resolveTitle',
                     $labelsByEntityType,
+                    $entity,
+                    $language
+                )
+            );
+
+        $resolver
+            ->method('getDescription')
+            ->willReturnCallback(
+                fn (
+                    StoreConfig|CollectionConfig|GroupConfig|SubGroupConfig|KeyConfig $entity,
+                    string $language
+                ): ?string => $this
+                    ->resolveStoredDescription('getDescription', $descriptions, $entity, $language)
+                    ->getValue()
+            );
+
+        $resolver
+            ->method('resolveDescription')
+            ->willReturnCallback(
+                fn (
+                    StoreConfig|CollectionConfig|GroupConfig|SubGroupConfig|KeyConfig $entity,
+                    string $language
+                ): ResolvedLabel => $this->resolveStoredDescription(
+                    'resolveDescription',
+                    $descriptions,
                     $entity,
                     $language
                 )
@@ -281,6 +310,32 @@ trait LabelResolverMockTrait
         return $ownTitle === null || $ownTitle === ''
             ? ResolvedLabel::none()
             : ResolvedLabel::fromOwnColumn($ownTitle);
+    }
+
+    /**
+     * The description chain, which has no technical name below it: a stored label row, then the
+     * entity's own description column, and then nothing - exactly as the real resolver has it.
+     *
+     * @param array<int, array<string, string>> $descriptions key id => language => stored description
+     */
+    private function resolveStoredDescription(
+        string $method,
+        array $descriptions,
+        StoreConfig|CollectionConfig|GroupConfig|SubGroupConfig|KeyConfig $entity,
+        string $language
+    ): ResolvedLabel {
+        $entityId = $entity->getId() ?? 0;
+
+        $this->labelResolverCalls[] = ['method' => $method, 'ids' => [$entityId], 'language' => $language];
+
+        $stored = $descriptions[$entityId][$language] ?? null;
+        if ($stored !== null) {
+            return ResolvedLabel::fromLabelRow($stored);
+        }
+
+        $own = $entity->getDescription();
+
+        return $own === null || $own === '' ? ResolvedLabel::none() : ResolvedLabel::fromOwnColumn($own);
     }
 
     private static function entityTypeOf(
