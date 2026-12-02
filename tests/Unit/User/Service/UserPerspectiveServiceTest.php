@@ -15,12 +15,14 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\User\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Repository\PerspectiveConfigRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Schema\PerspectiveConfig;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Service\PerspectiveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Util\Constant\Perspectives;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\PerspectiveRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserPerspectiveService;
+use Pimcore\Model\User\UserRoleInterface;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -32,6 +34,12 @@ use Pimcore\Model\UserInterface;
  */
 final class UserPerspectiveServiceTest extends Unit
 {
+    private const OTHER_ID = 'other-perspective';
+
+    private const DELETED_ID = 'deleted-perspective';
+
+    private const OWN_ID = 'my-perspective';
+
     public function testSuperadminGetsFullAllowedPerspectivesDespiteStaleAssignment(): void
     {
         $user = $this->makeEmpty(UserInterface::class, [
@@ -45,7 +53,7 @@ final class UserPerspectiveServiceTest extends Unit
 
         $result = $service->getAllowedPerspectives($user);
 
-        $this->assertCount(2, $result);
+        $this->assertCount(3, $result);
     }
 
     public function testNonAdminGetsOnlyAssignedAllowedPerspectives(): void
@@ -56,7 +64,7 @@ final class UserPerspectiveServiceTest extends Unit
             'getRoles' => [],
         ]);
 
-        $service = $this->createService(listUserPerspectives: ['my-perspective']);
+        $service = $this->createService(listUserPerspectives: [self::OWN_ID]);
 
         $result = $service->getAllowedPerspectives($user);
 
@@ -75,9 +83,9 @@ final class UserPerspectiveServiceTest extends Unit
             'getRoles' => [],
         ]);
 
-        $service = $this->createService(getUserActivePerspective: 'other-perspective');
+        $service = $this->createService(getUserActivePerspective: self::OTHER_ID);
 
-        $this->assertSame('other-perspective', $service->getActivePerspective($user));
+        $this->assertSame(self::OTHER_ID, $service->getActivePerspective($user));
     }
 
     /**
@@ -92,9 +100,9 @@ final class UserPerspectiveServiceTest extends Unit
             'getRoles' => [],
         ]);
 
-        $service = $this->createService(listUserPerspectives: ['other-perspective']);
+        $service = $this->createService(listUserPerspectives: [self::OTHER_ID]);
 
-        $this->assertSame('other-perspective', $service->getActivePerspective($user));
+        $this->assertSame(self::OTHER_ID, $service->getActivePerspective($user));
     }
 
     public function testSuperadminWithoutOwnAssignmentGetsRoleAssignedPerspective(): void
@@ -105,9 +113,9 @@ final class UserPerspectiveServiceTest extends Unit
             'getRoles' => [5],
         ]);
 
-        $service = $this->createService(rolePerspectives: [5 => ['other-perspective']]);
+        $service = $this->createService(rolePerspectives: [5 => [self::OTHER_ID]]);
 
-        $this->assertSame('other-perspective', $service->getActivePerspective($user));
+        $this->assertSame(self::OTHER_ID, $service->getActivePerspective($user));
     }
 
     public function testSuperadminUserAssignmentTakesPrecedenceOverRoleAssignment(): void
@@ -119,11 +127,11 @@ final class UserPerspectiveServiceTest extends Unit
         ]);
 
         $service = $this->createService(
-            listUserPerspectives: ['other-perspective'],
+            listUserPerspectives: [self::OTHER_ID],
             rolePerspectives: [5 => [Perspectives::DEFAULT_ID->value]],
         );
 
-        $this->assertSame('other-perspective', $service->getActivePerspective($user));
+        $this->assertSame(self::OTHER_ID, $service->getActivePerspective($user));
     }
 
     public function testSuperadminFallsBackToAssignedPerspectiveWhenStoredOneNoLongerExists(): void
@@ -135,11 +143,11 @@ final class UserPerspectiveServiceTest extends Unit
         ]);
 
         $service = $this->createService(
-            listUserPerspectives: ['deleted-perspective', 'other-perspective'],
-            getUserActivePerspective: 'deleted-perspective',
+            listUserPerspectives: [self::DELETED_ID, self::OTHER_ID],
+            getUserActivePerspective: self::DELETED_ID,
         );
 
-        $this->assertSame('other-perspective', $service->getActivePerspective($user));
+        $this->assertSame(self::OTHER_ID, $service->getActivePerspective($user));
     }
 
     public function testSuperadminFallsBackToDefaultWhenNothingStoredOrAssignedExists(): void
@@ -151,8 +159,8 @@ final class UserPerspectiveServiceTest extends Unit
         ]);
 
         $service = $this->createService(
-            listUserPerspectives: ['deleted-perspective'],
-            getUserActivePerspective: 'deleted-perspective',
+            listUserPerspectives: [self::DELETED_ID],
+            getUserActivePerspective: self::DELETED_ID,
         );
 
         $this->assertSame(Perspectives::DEFAULT_ID->value, $service->getActivePerspective($user));
@@ -167,9 +175,9 @@ final class UserPerspectiveServiceTest extends Unit
 
         $service = $this->createService(listUserPerspectives: ['stale-perspective']);
 
-        // 'other-perspective' is one of the two IDs createService() wires up as the full,
+        // OTHER_ID is one of the IDs createService() wires up as the full,
         // unrestricted set - i.e. a perspective outside the stale assignment.
-        $service->validatePerspectiveAccess($user, 'other-perspective');
+        $service->validatePerspectiveAccess($user, self::OTHER_ID);
         $this->addToAssertionCount(1);
     }
 
@@ -181,10 +189,99 @@ final class UserPerspectiveServiceTest extends Unit
             'getRoles' => [],
         ]);
 
-        $service = $this->createService(listUserPerspectives: ['my-perspective']);
+        $service = $this->createService(listUserPerspectives: [self::OWN_ID]);
 
         $this->expectException(ForbiddenException::class);
         $service->validatePerspectiveAccess($user, 'some-other-perspective');
+    }
+
+    /**
+     * A deleted perspective stays stored on the user. It must not make the allowed list fail.
+     */
+    public function testDeletedAssignedPerspectiveIsSkippedInAllowedPerspectives(): void
+    {
+        $user = $this->createNonAdmin();
+        $service = $this->createService(listUserPerspectives: [self::DELETED_ID, self::OTHER_ID]);
+
+        $this->assertSame([self::OTHER_ID], $this->getIds($service->getAllowedPerspectives($user)));
+    }
+
+    public function testDeletedRolePerspectiveIsSkippedInAllowedPerspectives(): void
+    {
+        $user = $this->createNonAdmin([5]);
+        $service = $this->createService(rolePerspectives: [
+            1 => [self::OTHER_ID],
+            5 => [self::DELETED_ID],
+        ]);
+
+        $this->assertSame([self::OTHER_ID], $this->getIds($service->getAllowedPerspectives($user)));
+    }
+
+    public function testAllAssignedPerspectivesDeletedBehavesLikeNoAssignment(): void
+    {
+        $user = $this->createNonAdmin();
+        $service = $this->createService(
+            listUserPerspectives: [self::DELETED_ID],
+            getUserActivePerspective: self::DELETED_ID,
+        );
+
+        $this->assertSame(
+            [Perspectives::DEFAULT_ID->value, self::OTHER_ID, self::OWN_ID],
+            $this->getIds($service->getAllowedPerspectives($user))
+        );
+        $this->assertSame(Perspectives::DEFAULT_ID->value, $service->getActivePerspective($user));
+        $service->validatePerspectiveAccess($user, self::OTHER_ID);
+    }
+
+    public function testNonAdminActivePerspectiveSkipsDeletedAssignment(): void
+    {
+        $user = $this->createNonAdmin();
+        $service = $this->createService(listUserPerspectives: [self::DELETED_ID, self::OTHER_ID]);
+
+        $this->assertSame(self::OTHER_ID, $service->getActivePerspective($user));
+    }
+
+    public function testNonAdminCannotAccessDeletedAssignedPerspective(): void
+    {
+        $user = $this->createNonAdmin();
+        $service = $this->createService(listUserPerspectives: [self::DELETED_ID, self::OTHER_ID]);
+
+        $this->expectException(ForbiddenException::class);
+        $service->validatePerspectiveAccess($user, self::DELETED_ID);
+    }
+
+    public function testConfigPerspectivesOfUserSkipDeletedOnes(): void
+    {
+        $service = $this->createService(listUserPerspectives: [self::DELETED_ID, self::OTHER_ID]);
+
+        $result = $service->getConfigPerspectives($this->createNonAdmin());
+
+        $this->assertSame([self::OTHER_ID], $this->getIds($result));
+    }
+
+    public function testConfigPerspectivesOfRoleWithOnlyDeletedOnesAreEmpty(): void
+    {
+        $role = $this->makeEmpty(UserRoleInterface::class, ['getId' => 5]);
+        $service = $this->createService(listUserPerspectives: [self::DELETED_ID]);
+
+        $this->assertSame([], $service->getConfigPerspectives($role));
+    }
+
+    private function createNonAdmin(array $roles = []): UserInterface
+    {
+        return $this->makeEmpty(UserInterface::class, [
+            'getId' => 1,
+            'isAdmin' => false,
+            'getRoles' => $roles,
+        ]);
+    }
+
+    /**
+     * @param PerspectiveConfig[] $perspectives
+     */
+    private function getIds(array $perspectives): array
+    {
+        return array_map(static fn (PerspectiveConfig $perspective) => $perspective->getId(), $perspectives);
     }
 
     /**
@@ -201,22 +298,30 @@ final class UserPerspectiveServiceTest extends Unit
             'getUserActivePerspective' => $getUserActivePerspective,
         ]);
 
-        $configRepository = $this->makeEmpty(PerspectiveConfigRepositoryInterface::class, [
-            'getConfiguration' => [],
-        ]);
+        $defaultPerspective = $this->createPerspective(Perspectives::DEFAULT_ID->value);
+        $otherPerspective = $this->createPerspective(self::OTHER_ID);
+        $configured = [
+            Perspectives::DEFAULT_ID->value => $defaultPerspective,
+            self::OTHER_ID => $otherPerspective,
+            self::OWN_ID => $this->createPerspective(self::OWN_ID),
+        ];
 
-        $defaultPerspective = $this->makeEmpty(PerspectiveConfig::class, [
-            'getId' => Perspectives::DEFAULT_ID->value,
-        ]);
-        $otherPerspective = $this->makeEmpty(PerspectiveConfig::class, [
-            'getId' => 'other-perspective',
+        $configRepository = $this->makeEmpty(PerspectiveConfigRepositoryInterface::class, [
+            'getConfiguration' => static fn (string $id): array => isset($configured[$id])
+                ? ['id' => $id]
+                : throw new NotFoundException('Perspective', $id),
         ]);
 
         $perspectiveService = $this->makeEmpty(PerspectiveServiceInterface::class, [
-            'hydrateListEntry' => $defaultPerspective,
-            'listConfigurations' => [$otherPerspective],
+            'hydrateListEntry' => static fn (array $data): PerspectiveConfig => $configured[$data['id']],
+            'listConfigurations' => [$otherPerspective, $configured[self::OWN_ID]],
         ]);
 
         return new UserPerspectiveService($repository, $configRepository, $perspectiveService);
+    }
+
+    private function createPerspective(string $id): PerspectiveConfig
+    {
+        return $this->makeEmpty(PerspectiveConfig::class, ['getId' => $id]);
     }
 }
