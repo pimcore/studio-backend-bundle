@@ -368,3 +368,17 @@ services:
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageService
+
+  #
+  # Option label authoring: the write path behind the store editor's option-label dialog
+  #
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelStorageInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelStorage
+
+  # the gate itself lives on the localizer, so authoring is offered for exactly the lists it rewrites
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\AuthoredOptionsResolverInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\AuthoredOptionsResolver
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelService

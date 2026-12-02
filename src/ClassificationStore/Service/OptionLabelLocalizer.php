@@ -61,7 +61,7 @@ final readonly class OptionLabelLocalizer implements OptionLabelLocalizerInterfa
 
         $options = $answering->getOptions();
 
-        if ($options === null || $options === [] || !$this->hasAuthoredOptions($answering)) {
+        if ($options === null || $options === [] || !self::isAuthoredList($answering)) {
             return;
         }
 
@@ -86,6 +86,17 @@ final readonly class OptionLabelLocalizer implements OptionLabelLocalizerInterfa
     }
 
     /**
+     * {@inheritdoc}
+     */
+    public function authorsOwnOptions(Data $definition): bool
+    {
+        $answering = KeyGroupRelationCache::getAnsweringDefinition($definition);
+
+        return ($answering instanceof Select || $answering instanceof Multiselect)
+            && self::isAuthoredList($answering);
+    }
+
+    /**
      * Whether the list is the key's own authored data, rather than one a provider fills or one a
      * type such as `country`, `language` or `gender` generates from locale data.
      *
@@ -94,7 +105,7 @@ final readonly class OptionLabelLocalizer implements OptionLabelLocalizerInterfa
      * three types configure no options provider, so a provider check alone sweeps them in, and
      * they extend Select and Multiselect, so an instanceof check does too.
      */
-    private function hasAuthoredOptions(Select|Multiselect $definition): bool
+    private static function isAuthoredList(Select|Multiselect $definition): bool
     {
         return !in_array(self::OPTIONS, $definition->resolveBlockedVars(), true);
     }

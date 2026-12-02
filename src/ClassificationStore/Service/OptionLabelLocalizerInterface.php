@@ -33,4 +33,14 @@ interface OptionLabelLocalizerInterface
      * narrowing are the ones worth resolving.
      */
     public function localize(Data $definition, KeyGroupRelation $relation): void;
+
+    /**
+     * Whether this definition's option list is the key's own authored data - the very predicate
+     * {@see self::localize()} decides by, published so that an authoring surface offers a label per
+     * option for exactly the lists this one rewrites, and for no others.
+     *
+     * False for a provider-backed list, for a locale-backed one such as `country`, `language` or
+     * `gender`, and for a definition that holds no option vocabulary at all.
+     */
+    public function authorsOwnOptions(Data $definition): bool;
 }
