@@ -141,6 +141,9 @@ The Studio UI presents server management as a **master/detail** screen:
   edit implies read, the UI forces **Read** on and disables its checkbox whenever **Edit** is checked. The owner
   and admins are **not** listed rows — their Config Read + Config
   Edit is implicit; to gain runtime access they add themselves as a user with **MCP Server Access**.
+- The sharing panel offers users and roles to add only to someone with the `share_configurations` permission (admins
+  always have it); without it both lists stay empty. Service users are listed only with the `users` permission.
+  `mcp_servers` includes neither.
 - When the current user has **read but not edit** (`currentUserPermissions.canEdit === false`), the mask opens
   **read-only**: fields are disabled and Save/Delete are hidden, but copying the URL stays available.
 

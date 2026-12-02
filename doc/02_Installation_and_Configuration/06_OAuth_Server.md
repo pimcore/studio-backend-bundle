@@ -272,11 +272,14 @@ The Authorization Code + PKCE flow, end to end:
 A `401` from a protected resource carries a `WWW-Authenticate` challenge pointing at the resource's metadata, so
 a compliant client can discover where to authenticate.
 
-> **Scopes are labels, not permissions.** A token carries only the scopes the resource it names declares, but
-> nothing compares a granted scope against an operation: each application applies its own authorization rules.
+> **Scopes are not permissions.** A token carries only the scopes the resource it names declares, and they grant
+> nothing beyond the user's own permissions. The OAuth server does not compare them against operations: each
+> application applies its own authorization rules. A [Studio-managed MCP server][mcp-servers], for example, refuses
+> a tool that is not read-only to a token that carries scopes without `mcp:write`.
 > See [What the platform leaves to each application][scope-enforcement].
 
 [scope-enforcement]: ../04_Development_Details/07_OAuth_Protected_Applications.md#what-the-platform-leaves-to-each-application
+[mcp-servers]: ../04_Development_Details/09_MCP_Server_Management.md
 
 ## Onboarding clients
 
