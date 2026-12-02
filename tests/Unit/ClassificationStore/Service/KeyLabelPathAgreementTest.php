@@ -35,6 +35,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Psr\Log\NullLogger;
 
 /**
@@ -212,7 +213,7 @@ final class KeyLabelPathAgreementTest extends Unit
      * @throws Exception
      */
     private function createKeyGroupLayoutService(
-        LabelResolverInterface $labelResolver,
+        ResolvedLabelProviderInterface $labelResolver,
         KeyConfigResolverInterface $keyConfigResolver,
         LabelLanguageResolverInterface $labelLanguageResolver
     ): KeyGroupLayoutService {

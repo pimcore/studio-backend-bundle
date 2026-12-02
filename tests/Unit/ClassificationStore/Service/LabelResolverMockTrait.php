@@ -29,8 +29,8 @@ use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Pimcore\Model\UserInterface;
@@ -66,9 +66,9 @@ trait LabelResolverMockTrait
         array $labels = [],
         array $labelsByEntityType = [],
         array $descriptions = []
-    ): LabelResolverInterface {
+    ): ResolvedLabelProviderInterface {
         $labelsByEntityType[LabelEntityType::Key->value] ??= $labels;
-        $resolver = $this->createMock(LabelResolverInterface::class);
+        $resolver = $this->createMock(ResolvedLabelProviderInterface::class);
 
         $resolver
             ->method('preload')
@@ -116,17 +116,6 @@ trait LabelResolverMockTrait
                     $entity,
                     $language
                 )
-            );
-
-        $resolver
-            ->method('getDescription')
-            ->willReturnCallback(
-                fn (
-                    StoreConfig|CollectionConfig|GroupConfig|SubGroupConfig|KeyConfig $entity,
-                    string $language
-                ): ?string => $this
-                    ->resolveStoredDescription('getDescription', $descriptions, $entity, $language)
-                    ->getValue()
             );
 
         $resolver

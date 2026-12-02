@@ -29,8 +29,8 @@ use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelationCache;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Pimcore\Model\DataObject\Concrete;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -52,7 +52,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         private KeyRelationResolverInterface $keyRelationResolver,
         private ConcreteObjectResolver $concreteObjectResolver,
         private KeyConfigResolverInterface $keyConfigResolver,
-        private LabelResolverInterface $labelResolver,
+        private ResolvedLabelProviderInterface $labelResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
         private KeyQualifierResolverInterface $keyQualifierResolver,
@@ -265,7 +265,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
      * `classificationstore_relations` has no description of its own, so
      * {@see KeyGroupRelation::getDescription()} is `classificationstore_keys`.`description` arriving
      * through the join the assignment is read with - the same column
-     * {@see LabelResolverInterface::resolveDescription()} falls through to. There is nothing to
+     * {@see ResolvedLabelProviderInterface::resolveDescription()} falls through to. There is nothing to
      * override and nothing to prefer: the resolution only adds the label rows above it.
      *
      * The assignment is still read back below the chain, for the two cases the chain cannot see: a

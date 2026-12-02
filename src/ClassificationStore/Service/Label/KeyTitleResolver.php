@@ -15,8 +15,8 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label;
 
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 
 /**
  * @internal
@@ -25,7 +25,7 @@ final readonly class KeyTitleResolver implements KeyTitleResolverInterface
 {
     public function __construct(
         private KeyConfigResolverInterface $keyConfigResolver,
-        private LabelResolverInterface $labelResolver,
+        private ResolvedLabelProviderInterface $labelResolver,
     ) {
     }
 

@@ -16,7 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\GroupLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 
 /**
  * @internal
@@ -24,7 +24,7 @@ use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
 final readonly class GroupLayoutHydrator implements GroupLayoutHydratorInterface
 {
     public function __construct(
-        private LabelResolverInterface $labelResolver,
+        private ResolvedLabelProviderInterface $labelResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
     ) {
     }

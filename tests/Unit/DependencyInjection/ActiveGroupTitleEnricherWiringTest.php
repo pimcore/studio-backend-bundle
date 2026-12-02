@@ -16,13 +16,17 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\Class\Service\FieldCollection\LayoutDefinitionService as FieldCollectionService;
 use Pimcore\Bundle\StudioBackendBundle\Class\Service\ObjectBrick\LayoutDefinitionService as ObjectBrickService;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\KeyGroupRelationHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupRelationServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\LayoutService;
 use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use ReflectionClass;
 use ReflectionNamedType;
 use Symfony\Component\Config\FileLocator;
@@ -57,25 +61,34 @@ final class ActiveGroupTitleEnricherWiringTest extends Unit
      * Every path that labels a key resolves it through core's resolver, which is reached by an explicit
      * argument rather than left to autowiring discovery: the supported contract is an alias in core,
      * and an unresolvable id would only surface when the container compiles.
+     *
+     * Which of the two contracts each one takes is the point: only a service that reads where the
+     * value came from asks for the wider one, so the narrow interface - the one third parties
+     * implement - stays the common dependency and has no reason to grow.
      */
-    public function testEveryLabellingServiceTakesCoresLabelResolverExplicitly(): void
+    public function testEveryLabellingServiceTakesTheNarrowestLabelContractItUses(): void
     {
         $container = new ContainerBuilder();
         $loader = new YamlFileLoader($container, new FileLocator(dirname(__DIR__, 3) . '/config'));
         $loader->load('classification_store.yaml');
 
-        $services = [
-            ActiveGroupTitleEnricherInterface::class,
-            KeyGroupLayoutServiceInterface::class,
-            KeyGroupRelationServiceInterface::class,
-            KeyGroupRelationHydratorInterface::class,
+        $expected = [
+            // titles only, so the shipped contract is enough
+            ActiveGroupTitleEnricherInterface::class => LabelResolverInterface::class,
+            KeyGroupRelationServiceInterface::class => LabelResolverInterface::class,
+            KeyGroupRelationHydratorInterface::class => LabelResolverInterface::class,
+            // these read ResolvedLabel, so they need the provenance it carries
+            KeyGroupLayoutServiceInterface::class => ResolvedLabelProviderInterface::class,
+            SubGroupLayoutResolverInterface::class => ResolvedLabelProviderInterface::class,
+            GroupLayoutHydratorInterface::class => ResolvedLabelProviderInterface::class,
+            KeyTitleResolverInterface::class => ResolvedLabelProviderInterface::class,
         ];
 
-        foreach ($services as $service) {
+        foreach ($expected as $service => $contract) {
             $this->assertSame(
-                LabelResolverInterface::class,
+                $contract,
                 (string)$container->getDefinition($service)->getArgument('$labelResolver'),
-                sprintf('%s does not take core\'s label resolver explicitly', $service)
+                sprintf('%s does not take %s explicitly', $service, $contract)
             );
         }
     }

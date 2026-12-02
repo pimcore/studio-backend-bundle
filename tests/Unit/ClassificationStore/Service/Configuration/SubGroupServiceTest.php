@@ -44,8 +44,8 @@ use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig\Listing;
@@ -220,7 +220,7 @@ final class SubGroupServiceTest extends Unit
             ->willReturn($group);
 
         // nothing is labelled in this fixture, so every level keeps rendering its name
-        $labelResolver = $this->createMock(LabelResolverInterface::class);
+        $labelResolver = $this->createMock(ResolvedLabelProviderInterface::class);
         $labelResolver
             ->method('getTitle')
             ->willReturnCallback(

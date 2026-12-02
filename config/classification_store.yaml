@@ -40,7 +40,7 @@ services:
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutService
     arguments:
-      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyFilterResolverInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyFilterResolver
@@ -92,7 +92,7 @@ services:
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolverInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver
     arguments:
-      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperService
@@ -163,7 +163,7 @@ services:
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydratorInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydrator
     arguments:
-      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\StoreConfigHydratorInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\StoreConfigHydrator
@@ -360,7 +360,7 @@ services:
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver
     arguments:
-      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   # what the editor's language pickers read: the languages one store already holds labels in
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageStorageInterface:

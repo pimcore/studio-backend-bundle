@@ -16,7 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\SubGroupLayout;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use function array_filter;
 use function array_map;
@@ -29,7 +29,7 @@ final readonly class SubGroupLayoutResolver implements SubGroupLayoutResolverInt
 {
     public function __construct(
         private SubGroupRepositoryInterface $subGroupConfigurationRepository,
-        private LabelResolverInterface $labelResolver,
+        private ResolvedLabelProviderInterface $labelResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
     ) {
     }
