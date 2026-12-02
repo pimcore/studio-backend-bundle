@@ -46,6 +46,16 @@ final class ApplyReport
      */
     private array $named = [];
 
+    /**
+     * @var list<LabelColumnBinding>
+     */
+    private array $labelColumns = [];
+
+    /**
+     * @var array<string, int>
+     */
+    private array $labelColumnsTaken = [];
+
     private bool $groupRemoved = false;
 
     public function record(ApplyOutcome $outcome, string $entry): void
@@ -92,6 +102,35 @@ final class ApplyReport
         }
 
         return $entries;
+    }
+
+    /**
+     * Keeps the decision about one label column as the record it is, beside the sentence
+     * {@see self::getNamed()} carries it as. The cap is taken per state rather than over the list,
+     * so a file of mostly bound columns cannot push the ones a person has to act on out of it.
+     */
+    public function keepLabelColumn(LabelColumnBinding $binding): void
+    {
+        $key = $binding->getOutcome()->value;
+        $taken = $this->labelColumnsTaken[$key] ?? 0;
+
+        if ($taken >= self::NAMED_ENTRY_CAP) {
+            return;
+        }
+
+        $this->labelColumnsTaken[$key] = $taken + 1;
+        $this->labelColumns[] = $binding;
+    }
+
+    /**
+     * Every label column this apply decided, in the order the file carries them; the counts of the
+     * three label outcomes stay the complete ones ({@see self::getCount()}).
+     *
+     * @return list<LabelColumnBinding>
+     */
+    public function getLabelColumns(): array
+    {
+        return $this->labelColumns;
     }
 
     /**

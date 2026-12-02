@@ -207,6 +207,16 @@ final class ApplyContext
         }
     }
 
+    /**
+     * Records one label column both ways: as the sentence every caller of this report renders, and
+     * as the record a caller reads fields off ({@see ApplyReport::keepLabelColumn()}).
+     */
+    public function recordLabelColumn(LabelColumnBinding $binding): void
+    {
+        $this->record($binding->getOutcome(), $binding->describe());
+        $this->report->keepLabelColumn($binding);
+    }
+
     public function register(ArtifactSection $section, string $identifier, int $id): void
     {
         $this->resolved[$section->value][$identifier] = $id;

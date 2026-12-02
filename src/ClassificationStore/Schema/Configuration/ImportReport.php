@@ -54,6 +54,7 @@ final class ImportReport implements AdditionalAttributesInterface
      * @param string[]|null $labelColumnsBound
      * @param string[]|null $labelColumnsAmbiguous
      * @param string[]|null $labelColumnsUnmapped
+     * @param list<ImportReportLabelColumn>|null $labelColumns
      */
     public function __construct(
         #[Property(description: 'Number of entries the import created', type: 'integer', example: 3)]
@@ -210,6 +211,15 @@ final class ImportReport implements AdditionalAttributesInterface
             nullable: true
         )]
         private readonly ?array $labelColumnsUnmapped = null,
+        #[Property(
+            description: 'One entry per label column of the file, in the order the file carries them: what the '
+                . 'import decided about each, as fields. The three counts above stay the complete ones; this list '
+                . 'stops at the same cap as the sentence lists it accompanies',
+            type: 'array',
+            items: new Items(ref: ImportReportLabelColumn::class),
+            nullable: true
+        )]
+        private readonly ?array $labelColumns = null,
     ) {
     }
 
@@ -351,5 +361,13 @@ final class ImportReport implements AdditionalAttributesInterface
     public function getLabelColumnsUnmapped(): ?array
     {
         return $this->labelColumnsUnmapped;
+    }
+
+    /**
+     * @return list<ImportReportLabelColumn>|null
+     */
+    public function getLabelColumns(): ?array
+    {
+        return $this->labelColumns;
     }
 }

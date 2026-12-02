@@ -168,7 +168,7 @@ final readonly class Reconciler implements ReconcilerInterface
         $context->setLabelBindings($bindings);
 
         foreach ($bindings->all() as $binding) {
-            $context->record($binding->getOutcome(), $binding->describe());
+            $context->recordLabelColumn($binding);
         }
 
         $storeId = $context->getStoreId();

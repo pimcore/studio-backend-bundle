@@ -27,6 +27,8 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configurat
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\StoreRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReport;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReportLabelColumn;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReportLabelProposal;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyTypeEngineFitResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
@@ -1725,6 +1727,66 @@ final class ReconcilerTest extends Unit
             $report->getLabelColumnsUnmapped()
         );
         $this->assertSame([], $this->labelWrites);
+    }
+
+    /**
+     * The same three decisions as fields, which is what a screen reads: the column as the file
+     * spells it, the state, the language a bound column writes, and the readings a proposal offers.
+     * Nothing here has to be taken back out of a sentence.
+     */
+    public function testTheDryRunReportsEveryLabelColumnAsFieldsBesideTheSentences(): void
+    {
+        $report = $this->importWithLabels(dryRun: true);
+
+        $this->assertSame(
+            [
+                [self::BOUND_LABEL_COLUMN, 'bound', 'de', []],
+                [self::FOREIGN_LABEL_COLUMN, 'unmapped', null, []],
+                ['BE', 'ambiguous', null, [['be', 'language subtag'], ['nl_BE', 'region code']]],
+            ],
+            $this->readLabelColumns($report)
+        );
+    }
+
+    /**
+     * The structured member is additive: the lists the report already published say exactly what
+     * they said before it.
+     */
+    public function testTheSentenceListsAreUnchangedByTheStructuredMember(): void
+    {
+        $report = $this->importWithLabels(dryRun: true);
+
+        $this->assertSame(
+            ['label column "DESCRIPTION_DE" -> language "de"'],
+            $report->getLabelColumnsBound()
+        );
+        $this->assertSame(
+            ['label column "Spalte 4": no system language is confirmed for it, and none is proposed'],
+            $report->getLabelColumnsUnmapped()
+        );
+        $this->assertSame(3, $report->getLabelBound() + $report->getLabelAmbiguous() + $report->getLabelUnmapped());
+    }
+
+    /**
+     * @return list<array{0: string, 1: string, 2: string|null, 3: list<array{0: string, 1: string}>}>
+     */
+    private function readLabelColumns(ImportReport $report): array
+    {
+        return array_map(
+            static fn (ImportReportLabelColumn $column): array => [
+                $column->getSourceColumn(),
+                $column->getState(),
+                $column->getLanguage(),
+                array_map(
+                    static fn (ImportReportLabelProposal $proposal): array => [
+                        $proposal->getLanguage(),
+                        $proposal->getReading(),
+                    ],
+                    $column->getProposals()
+                ),
+            ],
+            $report->getLabelColumns() ?? []
+        );
     }
 
     /**

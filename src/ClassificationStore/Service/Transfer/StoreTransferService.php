@@ -16,12 +16,15 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfe
 use Closure;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\StoreRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReport;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReportLabelColumn;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReportLabelProposal;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ConflictException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
+use function array_map;
 use function ctype_digit;
 use function implode;
 use function sprintf;
@@ -38,6 +41,16 @@ final readonly class StoreTransferService implements StoreTransferServiceInterfa
      * needs and what the refusal below points at.
      */
     private const string BACKFILL_COMMAND = 'pimcore:classificationstore:backfill-identifiers';
+
+    /**
+     * The three-state model as the report publishes it: a string of the wire vocabulary rather than
+     * the apply's own enum case.
+     */
+    private const array LABEL_COLUMN_STATES = [
+        ApplyOutcome::LABEL_BOUND->value => ImportReportLabelColumn::STATE_BOUND,
+        ApplyOutcome::LABEL_AMBIGUOUS->value => ImportReportLabelColumn::STATE_AMBIGUOUS,
+        ApplyOutcome::LABEL_UNMAPPED->value => ImportReportLabelColumn::STATE_UNMAPPED,
+    ];
 
     public function __construct(
         private ArtifactBuilderInterface $artifactBuilder,
@@ -206,6 +219,40 @@ final readonly class StoreTransferService implements StoreTransferServiceInterfa
             labelColumnsAmbiguous: $report->getNamed(ApplyOutcome::LABEL_AMBIGUOUS),
             labelUnmapped: $report->getCount(ApplyOutcome::LABEL_UNMAPPED),
             labelColumnsUnmapped: $report->getNamed(ApplyOutcome::LABEL_UNMAPPED),
+            labelColumns: $this->describeLabelColumns($report),
+        );
+    }
+
+    /**
+     * The same decisions the three sentence lists above carry, as fields a reader takes rather than
+     * a wording a reader parses.
+     *
+     * @return list<ImportReportLabelColumn>
+     */
+    private function describeLabelColumns(ApplyReport $report): array
+    {
+        return array_map(
+            fn (LabelColumnBinding $binding): ImportReportLabelColumn => new ImportReportLabelColumn(
+                sourceColumn: $binding->getSourceColumn(),
+                state: self::LABEL_COLUMN_STATES[$binding->getOutcome()->value],
+                language: $binding->getLanguage(),
+                proposals: $this->describeProposals($binding),
+            ),
+            $report->getLabelColumns()
+        );
+    }
+
+    /**
+     * @return list<ImportReportLabelProposal>
+     */
+    private function describeProposals(LabelColumnBinding $binding): array
+    {
+        return array_map(
+            static fn (LabelColumnCandidate $candidate): ImportReportLabelProposal => new ImportReportLabelProposal(
+                language: $candidate->getLanguage(),
+                reading: $candidate->getReading()->value,
+            ),
+            $binding->getCandidates()
         );
     }
 }
