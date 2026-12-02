@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Note\Repository;
 
 use Codeception\Test\Unit;
+use PHPUnit\Framework\MockObject\Rule\InvocationOrder;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\NoteResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -21,7 +22,6 @@ use Pimcore\Bundle\StudioBackendBundle\Note\Repository\NoteRepository;
 use Pimcore\Bundle\StudioBackendBundle\Note\Service\FilterServiceInterface;
 use Pimcore\Model\Element\Note;
 use Pimcore\Model\Element\Note\Dao;
-use PHPUnit\Framework\MockObject\Rule\InvocationOrder;
 
 final class NoteRepositoryTest extends Unit
 {
