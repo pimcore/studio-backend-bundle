@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\AdvancedManyToMan
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\MultiValueAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -65,7 +66,8 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
             $this->createRelationDataService(),
             $this->makeEmpty(ServiceResolverInterface::class, [
                 'getElementById' => fn (string $type, int $id): Concrete => $this->createObject($id),
-            ])
+            ]),
+            new TargetRefusalService()
         );
 
         $this->assertSlotsStoreAndReadBack($definition, $innerAdapter, ElementMetadata::class);
@@ -83,7 +85,8 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
             $this->makeEmpty(ConcreteObjectResolverInterface::class, [
                 'getById' => fn (int $id): Concrete => $this->createObject($id),
             ]),
-            $this->createRelationDataService()
+            $this->createRelationDataService(),
+            new TargetRefusalService()
         );
 
         $this->assertSlotsStoreAndReadBack($definition, $innerAdapter, ObjectMetadata::class);
@@ -99,7 +102,8 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
             $this->createRelationDataService(),
             $this->makeEmpty(ServiceResolverInterface::class, [
                 'getElementById' => fn (string $type, int $id): Concrete => $this->createObject($id),
-            ])
+            ]),
+            new TargetRefusalService()
         );
 
         $this->assertSlotsStoreAndReadBack($definition, $innerAdapter, ElementMetadata::class, self::LABEL_KEY);
@@ -117,7 +121,8 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
             $this->makeEmpty(ConcreteObjectResolverInterface::class, [
                 'getById' => fn (int $id): Concrete => $this->createObject($id),
             ]),
-            $this->createRelationDataService()
+            $this->createRelationDataService(),
+            new TargetRefusalService()
         );
 
         $this->assertSlotsStoreAndReadBack($definition, $innerAdapter, ObjectMetadata::class, self::LABEL_KEY);
@@ -198,7 +203,8 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
             $this->createRelationDataService(),
             $this->makeEmpty(ServiceResolverInterface::class, [
                 'getElementById' => fn (string $type, int $id): Concrete => $this->createObject($id),
-            ])
+            ]),
+            new TargetRefusalService()
         );
 
         $relations = $adapter->getDataForSetter(
