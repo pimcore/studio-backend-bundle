@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Schedules] Changed: `PUT /schedules/{elementType}/{id}` returns `422` and changes nothing when a new or an active
+  task has no date (`date` of `0` or lower). Before, such a task was stored and ran at the next scheduled tasks run.
+  To run a task at the next run, send a past or the current timestamp. A stored inactive task with `date` `0` is still
+  accepted.
 - [Workflows] Changed: `GET /workflows/details` and `POST /workflows/action` need the user permission of the element's
   type (`objects`, `assets` or `documents`) in addition to the workspace permissions on the element and return `403`
   otherwise. Tools that apply workflow actions through these services (for example the agent and collaboration tools)
