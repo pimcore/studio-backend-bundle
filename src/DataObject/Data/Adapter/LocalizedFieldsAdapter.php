@@ -33,6 +33,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\ClassDefinition\Layout;
@@ -54,6 +55,7 @@ final readonly class LocalizedFieldsAdapter implements
     DataInheritanceInterface,
     SearchPreviewDataInterface
 {
+    use DatabaseErrorTrait;
     use ValidateObjectDataTrait;
 
     public const string LOCALIZED_FIELDS_KEY = 'localizedfields';
@@ -238,7 +240,8 @@ final readonly class LocalizedFieldsAdapter implements
                     sprintf(
                         'Error while getting localized field preview data: %s',
                         $exception->getMessage()
-                    )
+                    ),
+                    previous: $this->databaseCause($exception)
                 );
             }
             $fieldDefinition = $value->getFieldDefinition($attribute, $value->getContext());
@@ -287,7 +290,8 @@ final readonly class LocalizedFieldsAdapter implements
                         sprintf(
                             'Error while normalizing localized field: %s',
                             $exception->getMessage()
-                        )
+                        ),
+                        previous: $this->databaseCause($exception)
                     );
                 }
 

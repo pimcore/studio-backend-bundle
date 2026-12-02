@@ -28,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\Perspective\Util\Constant\Perspectives;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Util\Constant\WidgetTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Config\ConfigKeyMapperInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Config\LocationAwareConfigRepository;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Serializer\Exception\ExceptionInterface;
@@ -42,6 +43,8 @@ use function sprintf;
 #[AutoconfigureTag(TaggedIteratorRepository::REPOSITORY_TAG)]
 final class ElementTreeWidgetConfigRepository implements WidgetConfigRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private readonly ConfigKeyMapperInterface $configKeyMapper,
         private readonly IconServiceInterface $iconService,
@@ -117,7 +120,10 @@ final class ElementTreeWidgetConfigRepository implements WidgetConfigRepositoryI
         try {
             $widgetData = $this->normalizer->normalize($widgetConfiguration);
         } catch (Exception|ExceptionInterface $exception) {
-            throw new ElementSavingFailedException(null, $exception->getMessage());
+            throw new ElementSavingFailedException(
+                null, $exception->getMessage(),
+                previous: $this->databaseCause($exception)
+            );
         }
 
         $this->assertWriteable($widgetConfiguration->getId());
@@ -138,7 +144,10 @@ final class ElementTreeWidgetConfigRepository implements WidgetConfigRepositoryI
                 }
             );
         } catch (Exception $exception) {
-            throw new ElementSavingFailedException(null, $exception->getMessage());
+            throw new ElementSavingFailedException(
+                null, $exception->getMessage(),
+                previous: $this->databaseCause($exception)
+            );
         }
     }
 

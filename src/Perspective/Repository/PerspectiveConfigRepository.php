@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Util\Constant\Perspectives;
 use Pimcore\Bundle\StudioBackendBundle\Util\Config\ConfigKeyMapperInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Config\LocationAwareConfigRepository;
 use function array_diff;
 use function sprintf;
@@ -29,6 +30,8 @@ use function sprintf;
  */
 final class PerspectiveConfigRepository implements PerspectiveConfigRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private readonly ConfigKeyMapperInterface $configKeyMapper,
         private readonly array $perspectiveConfigurations,
@@ -79,7 +82,10 @@ final class PerspectiveConfigRepository implements PerspectiveConfigRepositoryIn
                 }
             );
         } catch (Exception $exception) {
-            throw new ElementSavingFailedException(null, $exception->getMessage());
+            throw new ElementSavingFailedException(
+                null, $exception->getMessage(),
+                previous: $this->databaseCause($exception)
+            );
         }
     }
 

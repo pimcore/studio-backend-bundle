@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Unit\MappedParameter\ConvertAllUnitsParam
 use Pimcore\Bundle\StudioBackendBundle\Unit\MappedParameter\ConvertUnitParameter;
 use Pimcore\Bundle\StudioBackendBundle\Unit\Repository\QuantityValueRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Unit\Schema\ConvertedQuantityValues;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\Data\QuantityValue;
 use Pimcore\Model\DataObject\QuantityValue\Unit;
 use Pimcore\Model\DataObject\QuantityValue\UnitConversionService;
@@ -34,6 +35,8 @@ use function sprintf;
  */
 final readonly class ConversionService implements ConversionServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private EventDispatcherInterface $eventDispatcher,
         private QuantityValueHydratorInterface $hydrator,
@@ -108,7 +111,8 @@ final readonly class ConversionService implements ConversionServiceInterface
             );
         } catch (Exception $exception) {
             throw new DatabaseException(
-                sprintf('Could not convert unit "%s" to "%s": %s', $fromUnit, $toUnit, $exception->getMessage())
+                sprintf('Could not convert unit "%s" to "%s": %s', $fromUnit, $toUnit, $exception->getMessage()),
+                previous: $this->databaseCause($exception)
             );
         }
 

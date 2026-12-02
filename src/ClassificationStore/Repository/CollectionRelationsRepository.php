@@ -17,6 +17,7 @@ use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Exception;
 use Pimcore\Bundle\StaticResolverBundle\Db\DbResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\Classificationstore\CollectionGroupRelation;
 
 /**
@@ -24,6 +25,8 @@ use Pimcore\Model\DataObject\Classificationstore\CollectionGroupRelation;
  */
 final class CollectionRelationsRepository implements CollectionRelationsRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private DbResolverInterface $dbResolver,
     ) {
@@ -53,7 +56,7 @@ final class CollectionRelationsRepository implements CollectionRelationsReposito
 
             return $collectionIds;
         } catch (Exception $e) {
-            throw new DatabaseException($e->getMessage());
+            throw new DatabaseException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

@@ -35,6 +35,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidSearchException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\SearchException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use function get_class;
@@ -45,6 +46,8 @@ use function sprintf;
  */
 final readonly class DocumentSearchAdapter implements DocumentSearchAdapterInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private SearchResultIdListServiceInterface $searchResultIdListService,
         private DocumentSearchServiceInterface $searchService,
@@ -75,7 +78,7 @@ final readonly class DocumentSearchAdapter implements DocumentSearchAdapterInter
                 $e
             );
         } catch (Exception $e) {
-            throw new InvalidArgumentException($e->getMessage());
+            throw new InvalidArgumentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         $result = [];

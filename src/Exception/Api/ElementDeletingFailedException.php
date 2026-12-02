@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Exception\Api;
 
+use Throwable;
 use function sprintf;
 
 /**
@@ -20,11 +21,12 @@ use function sprintf;
  */
 final class ElementDeletingFailedException extends AbstractApiException
 {
-    public function __construct(int $id, ?string $error = null)
+    public function __construct(int $id, ?string $error = null, ?Throwable $previous = null)
     {
         parent::__construct(
             500,
-            sprintf('Failed to delete element with ID %s: %s', $id, $error ?? 'Unknown error')
+            sprintf('Failed to delete element with ID %s: %s', $id, $error ?? 'Unknown error'),
+            previous: $previous
         );
     }
 }

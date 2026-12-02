@@ -15,12 +15,18 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\EventSubscriber;
 
 use Codeception\Test\Unit;
+use Doctrine\DBAL\Driver\PDO\Exception as PdoDriverException;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Exception;
 use OpenApi\Attributes\Schema;
+use PDOException;
 use Pimcore\Bundle\StudioBackendBundle\Element\Hydrator\ValidationErrorHydrator;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ValidationError;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ValidationErrorPath;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ValidationFailedError;
 use Pimcore\Bundle\StudioBackendBundle\EventSubscriber\ApiExceptionSubscriber;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\RateLimitException;
@@ -46,6 +52,12 @@ final class ApiExceptionSubscriberTest extends Unit
     private const string URL_PREFIX = '/pimcore-studio/api';
 
     private const string MCP_PATH = '/pimcore-mcp/agent/documents';
+
+    private const string OBJECT_PATH = '/pimcore-studio/api/data-objects/1';
+
+    private const string DATABASE_MESSAGE = 'Database error, see logs for details';
+
+    private const string DRIVER_TEXT = 'SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded';
 
     public function testStudioPathExceptionIsConvertedToTheJsonEnvelope(): void
     {
@@ -315,6 +327,88 @@ final class ApiExceptionSubscriberTest extends Unit
         );
     }
 
+    public function testDatabaseErrorTextIsReplacedByAGenericMessage(): void
+    {
+        $cause = $this->createDatabaseError();
+        $data = $this->answer(new ElementSavingFailedException(1, $cause->getMessage(), $cause));
+
+        $this->assertSame(
+            ['message' => self::DATABASE_MESSAGE, 'errorKey' => 'error_something_generic_went_wrong'],
+            $data
+        );
+    }
+
+    public function testDevEnvironmentKeepsTheDatabaseErrorTextInTheDetail(): void
+    {
+        $cause = $this->createDatabaseError();
+        $exception = new ElementSavingFailedException(1, $cause->getMessage(), $cause);
+
+        $data = $this->answer($exception, 'dev');
+
+        $this->assertSame(self::DATABASE_MESSAGE, $data['message']);
+        $this->assertStringStartsWith($exception->getMessage() . "\n#0 ", $data['detail']);
+    }
+
+    public function testDatabaseErrorBehindAnotherApiExceptionIsReplaced(): void
+    {
+        $cause = $this->createDatabaseError();
+        $inner = new DatabaseException($cause->getMessage(), $cause);
+
+        $data = $this->answer(new ElementSavingFailedException(1, $inner->getMessage(), $inner));
+
+        $this->assertSame(self::DATABASE_MESSAGE, $data['message']);
+    }
+
+    public function testPlainPdoErrorTextIsReplaced(): void
+    {
+        $cause = new PDOException(self::DRIVER_TEXT);
+
+        $data = $this->answer(new DatabaseException('Could not save user: ' . $cause->getMessage(), $cause));
+
+        $this->assertSame(self::DATABASE_MESSAGE, $data['message']);
+    }
+
+    public function testDriverErrorTextIsReplaced(): void
+    {
+        $cause = PdoDriverException::new(new PDOException(self::DRIVER_TEXT));
+
+        $data = $this->answer(new DatabaseException($cause->getMessage(), $cause));
+
+        $this->assertSame(self::DATABASE_MESSAGE, $data['message']);
+    }
+
+    public function testMessageWithoutTheDatabaseErrorTextIsKept(): void
+    {
+        $data = $this->answer(
+            new DatabaseException('The service user could not be saved.', $this->createDatabaseError())
+        );
+
+        $this->assertSame('The service user could not be saved.', $data['message']);
+    }
+
+    public function testListenerExceptionTextIsKept(): void
+    {
+        $cause = new Exception('SKU must be unique', previous: $this->createDatabaseError());
+
+        $data = $this->answer(new ElementSavingFailedException(1, $cause->getMessage(), $cause), 'dev');
+
+        $this->assertSame('Failed to save element with ID 1: SKU must be unique', $data['message']);
+        $this->assertStringStartsWith('#0 ', $data['detail']);
+    }
+
+    public function testOtherApiExceptionIsUnchanged(): void
+    {
+        $data = $this->answer(new ElementSavingFailedException(1, 'Disk is full'));
+
+        $this->assertSame(
+            [
+                'message' => 'Failed to save element with ID 1: Disk is full',
+                'errorKey' => 'error_something_generic_went_wrong',
+            ],
+            $data
+        );
+    }
+
     /**
      * @return list<string>
      */
@@ -325,9 +419,27 @@ final class ApiExceptionSubscriberTest extends Unit
         return $schema->required;
     }
 
-    private function createSubscriber(): ApiExceptionSubscriber
+    private function createDatabaseError(): LockWaitTimeoutException
     {
-        return new ApiExceptionSubscriber('prod', self::URL_PREFIX, new ValidationErrorHydrator());
+        return new LockWaitTimeoutException(PdoDriverException::new(new PDOException(self::DRIVER_TEXT)), null);
+    }
+
+    private function answer(Throwable $exception, string $environment = 'prod'): array
+    {
+        $event = $this->createEvent(self::OBJECT_PATH, $exception);
+
+        $this->createSubscriber($environment)->onKernelException($event);
+
+        $response = $event->getResponse();
+        $this->assertNotNull($response);
+        $this->assertSame(500, $response->getStatusCode());
+
+        return json_decode((string) $response->getContent(), true);
+    }
+
+    private function createSubscriber(string $environment = 'prod'): ApiExceptionSubscriber
+    {
+        return new ApiExceptionSubscriber($environment, self::URL_PREFIX, new ValidationErrorHydrator());
     }
 
     private function createEvent(string $path, Throwable $exception): ExceptionEvent

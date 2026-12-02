@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField as EncryptedFieldDefinition;
@@ -35,6 +36,8 @@ use function is_string;
  */
 trait ValidateObjectDataTrait
 {
+    use DatabaseErrorTrait;
+
     private function validateEncryptedField(Data $fieldDefinition, mixed $value): bool
     {
         return !($fieldDefinition instanceof EncryptedFieldDefinition && (!$value instanceof EncryptedField));
@@ -120,7 +123,7 @@ trait ValidateObjectDataTrait
         try {
             $class = $classDefinitionResolver->getById($classId);
         } catch (Exception $exception) {
-            throw new DatabaseException($exception->getMessage());
+            throw new DatabaseException($exception->getMessage(), previous: $this->databaseCause($exception));
         }
 
         if (!$class) {

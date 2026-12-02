@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Exception\Api;
 
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
+use Throwable;
 use function sprintf;
 
 /**
@@ -21,7 +22,7 @@ use function sprintf;
  */
 final class ElementPublishingFailedException extends AbstractApiException
 {
-    public function __construct(int $id, ?string $error = null)
+    public function __construct(int $id, ?string $error = null, ?Throwable $previous = null)
     {
         parent::__construct(
             HttpResponseCodes::BAD_REQUEST->value,
@@ -29,7 +30,8 @@ final class ElementPublishingFailedException extends AbstractApiException
                 'Failed to publish element with ID %s: %s',
                 $id,
                 $error ?? 'Unknown error'
-            )
+            ),
+            previous: $previous
         );
     }
 }

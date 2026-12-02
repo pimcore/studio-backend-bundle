@@ -18,6 +18,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException as ApiNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionParameters;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Exception\NotFoundException;
 use Pimcore\Model\Tool\Email\Blocklist;
 use Pimcore\Model\Tool\Email\Blocklist\Listing;
@@ -28,6 +29,8 @@ use function sprintf;
  */
 final readonly class BlocklistRepository implements BlocklistRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     /**
      * @throws ElementExistsException|EnvironmentException
      */
@@ -84,7 +87,8 @@ final readonly class BlocklistRepository implements BlocklistRepositoryInterface
                 sprintf(
                     'Failed to add email to blocklist: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }

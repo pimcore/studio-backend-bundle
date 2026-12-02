@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Exception\Api;
 
 use Exception;
+use PDOException;
 use Pimcore\Model\Element\ValidationException;
 use RuntimeException;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
@@ -23,8 +24,8 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
 
 /**
  * What can fail a save, and whether the API exception keeps it as its previous exception. Only a validation
- * refusal is kept: Symfony's firewall and the API subscriber answer other previous exceptions by their type,
- * which would change the response.
+ * refusal and a database error are kept: Symfony's firewall and the API subscriber answer other previous
+ * exceptions by their type, which would change the response.
  *
  * @internal
  */
@@ -37,6 +38,8 @@ trait FailureCauseProviderTrait
     {
         return [
             'validation refusal' => [new ValidationException('Empty mandatory field [ name ]'), true],
+            'database error' => [new PDOException('SQLSTATE[HY000]: General error'), true],
+            'wrapped database error' => [new RuntimeException('Save failed', previous: new PDOException()), true],
             'any other failure' => [new RuntimeException('Connection lost'), false],
             'access denied' => [new AccessDeniedException('Nope'), false],
             'authentication' => [new AuthenticationException('Nope'), false],

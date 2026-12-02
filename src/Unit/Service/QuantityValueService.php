@@ -28,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\Unit\MappedParameter\UnitParametersInterf
 use Pimcore\Bundle\StudioBackendBundle\Unit\MappedParameter\UpdateUnitParameters;
 use Pimcore\Bundle\StudioBackendBundle\Unit\Repository\QuantityValueRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Unit\Schema\QuantityValueUnit;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\QuantityValue\Service as QuantityValueModelService;
 use Pimcore\Model\DataObject\QuantityValue\Unit;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -45,6 +46,8 @@ use function sprintf;
  */
 final readonly class QuantityValueService implements QuantityValueServiceInterface
 {
+    use DatabaseErrorTrait;
+
     private const int MAX_UNIT_ID_LENGTH = 50;
 
     private const string UNIT_ID_PATTERN = '/^[a-zA-Z0-9_\-]+$/';
@@ -118,7 +121,8 @@ final readonly class QuantityValueService implements QuantityValueServiceInterfa
             $unit->save();
         } catch (Exception $e) {
             throw new EnvironmentException(
-                sprintf('Failed to create unit: %s', $e->getMessage())
+                sprintf('Failed to create unit: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
             );
         }
 
@@ -138,7 +142,8 @@ final readonly class QuantityValueService implements QuantityValueServiceInterfa
             $unit->save();
         } catch (Exception $e) {
             throw new EnvironmentException(
-                sprintf('Failed to update unit: %s', $e->getMessage())
+                sprintf('Failed to update unit: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
             );
         }
 
@@ -156,7 +161,8 @@ final readonly class QuantityValueService implements QuantityValueServiceInterfa
             $unit->delete();
         } catch (Exception $e) {
             throw new EnvironmentException(
-                sprintf('Failed to delete unit: %s', $e->getMessage())
+                sprintf('Failed to delete unit: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
             );
         }
     }

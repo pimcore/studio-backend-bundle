@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\OptionsProviderDefaultsTrait;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Objectbricks;
@@ -39,6 +40,7 @@ use function sprintf;
  */
 readonly class ClassDefinitionRepository implements ClassDefinitionRepositoryInterface
 {
+    use DatabaseErrorTrait;
     use OptionsProviderDefaultsTrait;
 
     private const string NOT_WRITEABLE_EXCEPTION_MESSAGE = 'Class Definition';
@@ -228,7 +230,7 @@ readonly class ClassDefinitionRepository implements ClassDefinitionRepositoryInt
         } catch (DefinitionWriteException) {
             throw new NotWriteableException(self::NOT_WRITEABLE_EXCEPTION_MESSAGE);
         } catch (Exception $e) {
-            throw new InvalidArgumentException($e->getMessage());
+            throw new InvalidArgumentException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 
@@ -252,7 +254,7 @@ readonly class ClassDefinitionRepository implements ClassDefinitionRepositoryInt
         } catch (DefinitionWriteException) {
             throw new NotWriteableException(self::NOT_WRITEABLE_EXCEPTION_MESSAGE);
         } catch (Exception $e) {
-            throw new InvalidArgumentException($e->getMessage());
+            throw new InvalidArgumentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         if (!$success) {

@@ -29,6 +29,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\DocType;
 use Pimcore\Model\Document\Page;
@@ -45,6 +46,7 @@ use function sprintf;
  */
 final readonly class CreateService implements CreateServiceInterface
 {
+    use DatabaseErrorTrait;
     use DocumentClassTrait;
 
     public function __construct(
@@ -98,11 +100,11 @@ final readonly class CreateService implements CreateServiceInterface
         try {
             $this->elementSaveService->save($document, $user);
         } catch (Exception $e) {
-            // Only a validation refusal is kept: Symfony reads previous exceptions and may answer by their type
+            // Only a validation refusal or a database error is kept: Symfony may answer by the type of a previous one
             throw new ElementSavingFailedException(
                 $document->getId(),
                 $e->getMessage(),
-                $e instanceof ValidationException ? $e : null
+                $e instanceof ValidationException ? $e : $this->databaseCause($e)
             );
         }
 
