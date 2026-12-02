@@ -35,6 +35,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\InheritanceData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
@@ -1535,7 +1536,8 @@ final class ClassificationStoreAdapterTest extends Unit
                     string $type,
                     int $id
                 ): ?Concrete => $elements[$id] ?? null,
-            ])
+            ]),
+            new TargetRefusalService()
         );
     }
 

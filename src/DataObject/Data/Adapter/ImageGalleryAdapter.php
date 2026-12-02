@@ -18,6 +18,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataExportInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchServiceInterface;
@@ -44,7 +45,8 @@ final readonly class ImageGalleryAdapter implements
 
     public function __construct(
         private HotspotImageAdapter $hotspotImageAdapter,
-        private PatchServiceInterface $patchService
+        private PatchServiceInterface $patchService,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -58,7 +60,15 @@ final readonly class ImageGalleryAdapter implements
         bool $isPatch = false
     ): ?ImageGalleryData {
         $galleryData = $data[$key] ?? null;
-        if (!is_array($galleryData) || !$fieldDefinition instanceof ImageGallery) {
+        if (!$fieldDefinition instanceof ImageGallery) {
+            return null;
+        }
+
+        if (!is_array($galleryData)) {
+            if (!empty($galleryData)) {
+                $this->targetRefusalService->refuse($key, $galleryData);
+            }
+
             return null;
         }
 

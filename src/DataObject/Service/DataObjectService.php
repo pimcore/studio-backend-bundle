@@ -55,6 +55,7 @@ use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\FactoryInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function in_array;
@@ -76,6 +77,8 @@ final readonly class DataObjectService implements DataObjectServiceInterface
     ];
 
     private const string INDEX_SORT = 'index';
+
+    private const int ROOT_ID = 1;
 
     public function __construct(
         private ClassDefinitionResolverInterface $classDefinitionResolver,
@@ -129,17 +132,25 @@ final readonly class DataObjectService implements DataObjectServiceInterface
         $filterService = $this->filterServiceProvider->create(SearchIndexFilterInterface::SERVICE_TYPE);
 
         $query = $this->dataObjectQueryProvider->createDataObjectQuery();
+        $user = $this->securityService->getCurrentUser();
         // The user has to be set before filtering, filters apply the user's permissions.
-        $query->setUser($this->securityService->getCurrentUser());
+        $query->setUser($user);
         $query = $filterService->applyFilters(
             $query,
             $parameters,
             ElementTypes::TYPE_DATA_OBJECT
         );
 
-        $parentId = $parameters->getParentId() ?? 1;
+        $parentId = $parameters->getParentId() ?? self::ROOT_ID;
         $parent = $this->getElement($this->serviceResolver, ElementTypes::TYPE_OBJECT, $parentId);
         if (!$parent instanceof DataObjectModel) {
+            throw new NotFoundException(ElementTypes::TYPE_OBJECT, $parentId);
+        }
+
+        // A parent the user may not list is answered like a missing one. The check is list, not view: the folders
+        // above a user's workspace are only listable. The root always exists, the search limits what it returns.
+        /** @var User $user */
+        if ($parentId !== self::ROOT_ID && !$parent->isAllowed(ElementPermissions::LIST_PERMISSION, $user)) {
             throw new NotFoundException(ElementTypes::TYPE_OBJECT, $parentId);
         }
 
