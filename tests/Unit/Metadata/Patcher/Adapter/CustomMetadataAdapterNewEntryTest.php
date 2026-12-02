@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Metadata\Patcher\Adapter
 
 use Codeception\Test\Unit;
 use Exception;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\ColumnConfigurationServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Data\Adapter\DateAdapter;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Patcher\Adapter\CustomMetadataAdapter;
@@ -24,7 +25,6 @@ use Pimcore\Bundle\StudioBackendBundle\Metadata\Service\DataResolverServiceServi
 use Pimcore\Model\Asset;
 use Pimcore\Model\Metadata\Predefined;
 use Pimcore\Model\UserInterface;
-use TypeError;
 
 /**
  * Adding a metadata entry the asset does not have yet.
@@ -98,31 +98,31 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
         $this->assertSame(0.0, $this->writtenData());
     }
 
-    public static function invalidDates(): array
+    /**
+     * @throws Exception
+     */
+    public function testADateOfStringZeroIsStoredAsTheTimestampZero(): void
     {
-        return [
-            'string "0"' => ['0'],
-            'false' => [false],
-        ];
+        $this->addEntry('date', ['data' => '0'], $this->dateAdapterService());
+
+        $this->assertSame(0.0, $this->writtenData());
     }
 
     /**
-     * @dataProvider invalidDates
-     *
      * @throws Exception
      */
-    public function testAnInvalidFalsyDateIsRejectedWithoutWriting(mixed $value): void
+    public function testAnInvalidFalsyDateIsRejectedWithoutWriting(): void
     {
         try {
-            $this->addEntry('date', ['data' => $value], $this->dateAdapterService());
-        } catch (TypeError) {
+            $this->addEntry('date', ['data' => false], $this->dateAdapterService());
+        } catch (InvalidArgumentException) {
             $this->assertNull($this->written, 'Expected the metadata not to be written');
 
             return;
         }
 
         $this->fail(
-            'Expected the date ' . var_export($value, true) . ' to be rejected, the metadata was written as ' .
+            'Expected the date false to be rejected, the metadata was written as ' .
             var_export($this->written, true)
         );
     }
@@ -139,7 +139,7 @@ final class CustomMetadataAdapterNewEntryTest extends Unit
 
     /**
      * @throws Exception
-     * @throws TypeError when the data adapter rejects the value's type
+     * @throws InvalidArgumentException when the data adapter rejects the value
      */
     private function addEntry(string $type, array $data, ?DataAdapterServiceInterface $dataAdapterService = null): void
     {

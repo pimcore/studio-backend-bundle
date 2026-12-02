@@ -17,9 +17,13 @@ use Codeception\Test\Unit;
 use InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\DependencyInjection\CompilerPass\McpToolPass;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Registry\McpToolRegistry;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\CurrentSchemaMcpTool;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\CustomServiceIdMcpTool;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\DocBlockDescribedMcpTool;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\RemovedAttributeMcpTool;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\RemovedSchemaOnMethodMcpTool;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\RemovedSchemaOnParameterMcpTool;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection\Fixture\ToolWithOldSchemaOnNonToolMethodMcpTool;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -81,6 +85,48 @@ final class McpToolPassTest extends Unit
         $this->expectExceptionMessageMatches('/Upgrade to 2026\.4\.0/');
 
         $this->process([RemovedAttributeMcpTool::class => RemovedAttributeMcpTool::class]);
+    }
+
+    /**
+     * mcp/sdk 0.10 ignores the old Schema attribute without an error: a parameter would silently lose its schema.
+     */
+    public function testAToolWithTheOldSchemaAttributeOnAParameterFailsTheCompile(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'parameter $items uses the attribute "Mcp\\Capability\\Attribute\\Schema", which mcp/sdk 0.10 moved '
+            . 'and now ignores silently. Use "Mcp\\Server\\Capability\\Attribute\\Schema" instead'
+        );
+        $this->expectExceptionMessageMatches('/Upgrade to 2026\.4\.0/');
+
+        $this->process([RemovedSchemaOnParameterMcpTool::class => RemovedSchemaOnParameterMcpTool::class]);
+    }
+
+    public function testAToolWithTheOldSchemaAttributeOnTheMethodFailsTheCompile(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches(
+            '/RemovedSchemaOnMethodMcpTool::execute\(\)" uses the attribute "Mcp\\\\Capability\\\\Attribute\\\\Schema".*'
+            . 'Use "Mcp\\\\Server\\\\Capability\\\\Attribute\\\\Schema" instead/'
+        );
+
+        $this->process([RemovedSchemaOnMethodMcpTool::class => RemovedSchemaOnMethodMcpTool::class]);
+    }
+
+    public function testTheOldSchemaAttributeOnAMethodThatIsNoToolIsLeftAlone(): void
+    {
+        $metadata = $this->metadata([
+            ToolWithOldSchemaOnNonToolMethodMcpTool::class => ToolWithOldSchemaOnNonToolMethodMcpTool::class,
+        ]);
+
+        $this->assertSame(['non_tool_helper_tool'], array_keys($metadata));
+    }
+
+    public function testTheSchemaAttributeOfTheCurrentSdkIsAccepted(): void
+    {
+        $metadata = $this->metadata([CurrentSchemaMcpTool::class => CurrentSchemaMcpTool::class]);
+
+        $this->assertArrayHasKey('current_schema_tool', $metadata);
     }
 
     /**
