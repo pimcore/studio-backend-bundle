@@ -3,6 +3,15 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Assets] Changed: a list or object sent as the value of a metadata which stores a single value (e.g. `input`,
+  `textarea`, `select`, `checkbox`, or `numeric`, `country`, `language`, `wysiwyg` and `user` of
+  `pimcore/asset-metadata-class-definitions`) is refused, and nothing of that asset is saved. Before, the call answered
+  success and removed the stored value. `PUT /assets/{id}` and `PATCH /assets` with one asset return `422`; patching
+  several assets or a folder runs as a job, which reports the refused asset as failed. The message names the metadata
+  and the value. `null`, `""` and `[]` clear the value; `""` also clears a `user` metadata, which raised a `TypeError`
+  (HTTP 500) before. The check runs when the value is converted, so on `PUT /assets/{id}` it comes before the
+  `pre_set.asset_custom_metadata` event: a listener can no longer turn a list or object sent for such a metadata into a
+  scalar. Such a listener has to convert the value in the request or in a custom data definition (`transformSetterData`).
 - [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
   `^0.7 || ^0.8 || ^0.9`).
   - Update with `composer update -W`, so that a locked older SDK is replaced.
