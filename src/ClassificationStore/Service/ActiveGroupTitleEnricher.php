@@ -14,10 +14,12 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service;
 
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\ClassDefinition\Layout;
+use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
@@ -39,6 +41,7 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
         private KeyRelationResolverInterface $keyRelationResolver,
         private KeyGroupLayoutServiceInterface $keyGroupLayoutService,
         private SubGroupLayoutResolverInterface $subGroupLayoutResolver,
+        private GroupConfigResolverInterface $groupConfigResolver,
     ) {
     }
 
@@ -74,19 +77,19 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
 
         $language = $this->labelLanguageResolver->getLabelLanguage();
         $storeId = $this->resolveStoreId($fieldDefinition);
+        $groupIds = array_column($fieldDefinition->activeGroupDefinitions, 'id');
 
         // One statement for every group of the field, instead of a relation query per group.
-        $relations = $this->keyRelationResolver->getByGroups(
-            array_column($fieldDefinition->activeGroupDefinitions, 'id')
-        );
+        $relations = $this->keyRelationResolver->getByGroups($groupIds);
+        // and one for the labels of all of them, instead of a label query per group
+        $this->labelResolver->preload(LabelEntityType::Group, $groupIds, $language);
 
         foreach ($fieldDefinition->activeGroupDefinitions as $index => $group) {
             /** @var array{name: string, id?: int, keys: array<int|string, array{name: string, id?: int}>} $group */
             $groupRelations = $relations[$group['id'] ?? 0] ?? [];
             $keys = $group['keys'];
 
-            // classificationstore_groups has no title column: the title is the group name until package 16 lands.
-            $group['title'] = $group['name'];
+            $group['title'] = $this->resolveGroupTitle($group, $language);
             // the resolver the layout endpoint answers from, over the relations of the same group
             $group['subGroups'] = $this->subGroupLayoutResolver->resolve($groupRelations, $storeId);
 
@@ -100,6 +103,31 @@ final readonly class ActiveGroupTitleEnricher implements ActiveGroupTitleEnriche
             $group['keys'] = $keys;
             $fieldDefinition->activeGroupDefinitions[$index] = $group;
         }
+    }
+
+    /**
+     * The group heading, resolved for the label language the same way the layout endpoint resolves
+     * it; the group name where nothing is stored, which is what this payload carried before.
+     *
+     * The configuration is read through the resolver rather than off the payload, because the
+     * chain needs the entity - GroupConfig::getById() is held in the runtime cache, so a group that
+     * was already laid out costs no statement.
+     *
+     * @param array{name: string, id?: int} $group
+     */
+    private function resolveGroupTitle(array $group, string $language): string
+    {
+        if (!isset($group['id'])) {
+            return $group['name'];
+        }
+
+        $groupConfig = $this->groupConfigResolver->getById($group['id']);
+        if (!$groupConfig instanceof GroupConfig) {
+            return $group['name'];
+        }
+
+        // falls back to the name only on an unset title, so a resolved '0' survives
+        return $this->labelResolver->getTitle($groupConfig, $language) ?? $group['name'];
     }
 
     /**

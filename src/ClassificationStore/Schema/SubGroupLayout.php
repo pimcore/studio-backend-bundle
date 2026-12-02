@@ -41,6 +41,8 @@ final readonly class SubGroupLayout
         private string $name,
         #[Property(description: 'Description', type: 'string', example: 'value', nullable: true)]
         private ?string $description = null,
+        #[Property(description: 'Title of the sub group', type: 'string', example: 'value', nullable: true)]
+        private ?string $title = null,
     ) {
     }
 
@@ -57,5 +59,10 @@ final readonly class SubGroupLayout
     public function getDescription(): ?string
     {
         return $this->description;
+    }
+
+    public function getTitle(): ?string
+    {
+        return $this->title;
     }
 }

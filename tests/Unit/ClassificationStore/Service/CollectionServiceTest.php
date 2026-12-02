@@ -311,9 +311,9 @@ final class CollectionServiceTest extends Unit
                 new ProvidedOptionNarrower(),
                 new NullLogger()
             ),
-            new GroupLayoutHydrator(),
+            $this->createGroupLayoutHydrator(),
             $this->createMock(ClassDefinitionResolverInterface::class),
-            new SubGroupLayoutResolver($this->createMock(SubGroupRepositoryInterface::class)),
+            $this->createSubGroupLayoutResolver($this->createMock(SubGroupRepositoryInterface::class)),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
         );
     }

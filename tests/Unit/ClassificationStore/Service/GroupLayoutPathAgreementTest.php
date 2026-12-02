@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
@@ -38,6 +39,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Psr\Log\NullLogger;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -69,6 +71,8 @@ final class GroupLayoutPathAgreementTest extends Unit
 
     private const string GROUP_NAME = 'Technical';
 
+    private const string GROUP_TITLE_DE = 'Technische Daten';
+
     private const string LANGUAGE = 'de';
 
     private const string DEFAULT_LANGUAGE = 'en';
@@ -76,6 +80,12 @@ final class GroupLayoutPathAgreementTest extends Unit
     private const string SUB_GROUP_A = '01JBQ8X9Z0ABCDEFGHJKMNPQRS';
 
     private const string SUB_GROUP_B = '01JBQ8X9Z0ABCDEFGHJKMNPQRT';
+
+    private const int SUB_GROUP_ID = 21;
+
+    private const string SUB_GROUP_NAME = 'Dimensions';
+
+    private const string SUB_GROUP_TITLE_DE = 'Abmessungen';
 
     /** What the enriched payload has to say about a key, beside the title and the definition. */
     private const array KEY_MEMBERS = [
@@ -183,6 +193,11 @@ final class GroupLayoutPathAgreementTest extends Unit
         $this->assertTrue($definition->getMandatory(), 'a mandatory assignment makes the key mandatory');
     }
 
+    /**
+     * A group with no label row keeps rendering its name, on both paths.
+     *
+     * @throws Exception
+     */
     public function testBothPathsPublishTheSameGroupTitle(): void
     {
         [$groupLayout, $fieldDefinition] = $this->layoutFromBothPaths($this->createTaggedRelations());
@@ -192,34 +207,82 @@ final class GroupLayoutPathAgreementTest extends Unit
     }
 
     /**
+     * The group heading is resolved rather than copied from the name, and both paths resolve it:
+     * the enricher used to write the name here whatever was stored.
+     *
+     * @throws Exception
+     */
+    public function testBothPathsResolveTheGroupHeadingFromItsLabelRow(): void
+    {
+        [$groupLayout, $fieldDefinition] = $this->layoutFromBothPaths(
+            $this->createTaggedRelations(),
+            [LabelEntityType::Group->value => [self::GROUP_ID => [self::LANGUAGE => self::GROUP_TITLE_DE]]]
+        );
+
+        $this->assertSame(self::GROUP_TITLE_DE, $groupLayout->getTitle());
+        $this->assertSame($groupLayout->getTitle(), $this->enrichedGroup($fieldDefinition)['title']);
+        $this->assertSame(self::GROUP_NAME, $groupLayout->getName(), 'the technical name is unchanged');
+    }
+
+    /**
+     * The sub group vocabulary renders a heading the same way, and an entry with no label row keeps
+     * its name.
+     *
+     * @throws Exception
+     */
+    public function testASubGroupHeadingIsResolvedAndFallsBackToItsName(): void
+    {
+        [$groupLayout] = $this->layoutFromBothPaths($this->createTaggedRelations());
+        $this->assertSame(self::SUB_GROUP_NAME, $groupLayout->getSubGroups()[0]->getTitle());
+
+        [$groupLayout] = $this->layoutFromBothPaths(
+            $this->createTaggedRelations(),
+            [LabelEntityType::SubGroup->value => [self::SUB_GROUP_ID => [self::LANGUAGE => self::SUB_GROUP_TITLE_DE]]]
+        );
+        $this->assertSame(self::SUB_GROUP_TITLE_DE, $groupLayout->getSubGroups()[0]->getTitle());
+        $this->assertSame(self::SUB_GROUP_NAME, $groupLayout->getSubGroups()[0]->getName());
+    }
+
+    /**
      * The one group, laid out by the endpoint and by the enricher, off the same relations, the same
      * key configurations and the same vocabulary.
      *
      * @param KeyGroupRelation[] $relations keyed by key id, in relation order
+     * @param array<string, array<int, array<string, string>>> $labelsByEntityType entity type value
+     *        => entity id => language => stored label
      *
      * @return array{0: GroupLayout, 1: Classificationstore}
      *
      * @throws Exception
      */
-    private function layoutFromBothPaths(array $relations): array
+    private function layoutFromBothPaths(array $relations, array $labelsByEntityType = []): array
     {
         $keyConfigs = $this->createKeyConfigs($relations);
         $keyRelationResolver = $this->createKeyRelationResolver($relations);
-        $subGroupLayoutResolver = new SubGroupLayoutResolver($this->createSubGroupRepository());
+        $subGroupLayoutResolver = $this->createSubGroupLayoutResolver(
+            $this->createSubGroupRepository(),
+            $labelsByEntityType
+        );
         $keyGroupLayoutService = $this->createKeyGroupLayoutService($keyConfigs, $keyRelationResolver);
 
         $groupLayout = $this
-            ->createGroupService($keyRelationResolver, $keyGroupLayoutService, $subGroupLayoutResolver)
+            ->createGroupService(
+                $keyRelationResolver,
+                $keyGroupLayoutService,
+                $subGroupLayoutResolver,
+                $labelsByEntityType
+            )
             ->getLayoutDefinition(self::GROUP_ID, new LayoutParameter(self::FIELD_NAME));
 
         $fieldDefinition = $this->createFieldDefinition($relations);
         $enricher = new ActiveGroupTitleEnricher(
-            $this->createLabelResolver(),
+            $this->createLabelResolver([], $labelsByEntityType),
             $this->createDefinitionCacheResolver($keyConfigs),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             $keyRelationResolver,
             $keyGroupLayoutService,
-            $subGroupLayoutResolver
+            $subGroupLayoutResolver,
+            $this->createGroupConfigResolver()
         );
         $enricher->enrich($fieldDefinition);
 
@@ -330,22 +393,22 @@ final class GroupLayoutPathAgreementTest extends Unit
     /**
      * @throws Exception
      */
+    /**
+     * @param array<string, array<int, array<string, string>>> $labelsByEntityType
+     *
+     * @throws Exception
+     */
     private function createGroupService(
         KeyRelationResolverInterface $keyRelationResolver,
         KeyGroupLayoutService $keyGroupLayoutService,
-        SubGroupLayoutResolver $subGroupLayoutResolver
+        SubGroupLayoutResolver $subGroupLayoutResolver,
+        array $labelsByEntityType = []
     ): GroupService {
-        $group = new GroupConfig();
-        $group->setId(self::GROUP_ID);
-        $group->setName(self::GROUP_NAME);
-        $group->setDescription('Technical attributes');
-        $group->setStoreId(self::STORE_ID);
-
         $groupConfigRepository = $this->createMock(GroupConfigRepositoryInterface::class);
         $groupConfigRepository
             ->method('getById')
             ->with(self::GROUP_ID)
-            ->willReturn($group);
+            ->willReturn($this->createGroupConfig());
 
         return new GroupService(
             new ConcreteObjectResolver(),
@@ -354,11 +417,40 @@ final class GroupLayoutPathAgreementTest extends Unit
             $this->createMock(GroupHydratorInterface::class),
             $keyRelationResolver,
             $keyGroupLayoutService,
-            new GroupLayoutHydrator(),
+            new GroupLayoutHydrator(
+                $this->createLabelResolver([], $labelsByEntityType),
+                $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE)
+            ),
             $this->createMock(ClassDefinitionResolverInterface::class),
             $subGroupLayoutResolver,
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE)
         );
+    }
+
+    private function createGroupConfig(): GroupConfig
+    {
+        $group = new GroupConfig();
+        $group->setId(self::GROUP_ID);
+        $group->setName(self::GROUP_NAME);
+        $group->setDescription('Technical attributes');
+        $group->setStoreId(self::STORE_ID);
+
+        return $group;
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function createGroupConfigResolver(): GroupConfigResolverInterface
+    {
+        $groupConfigResolver = $this->createMock(GroupConfigResolverInterface::class);
+        $groupConfigResolver
+            ->method('getById')
+            ->willReturnCallback(
+                fn (int $groupId): ?GroupConfig => $groupId === self::GROUP_ID ? $this->createGroupConfig() : null
+            );
+
+        return $groupConfigResolver;
     }
 
     /**
@@ -425,8 +517,9 @@ final class GroupLayoutPathAgreementTest extends Unit
     private function createSubGroupRepository(): SubGroupRepositoryInterface
     {
         $config = new SubGroupConfig();
+        $config->setId(self::SUB_GROUP_ID);
         $config->setIdentifier(self::SUB_GROUP_A);
-        $config->setName('Dimensions');
+        $config->setName(self::SUB_GROUP_NAME);
         $config->setDescription('Dimensions of the product');
 
         $subGroupRepository = $this->createMock(SubGroupRepositoryInterface::class);

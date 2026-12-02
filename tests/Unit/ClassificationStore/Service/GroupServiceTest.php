@@ -647,9 +647,11 @@ final class GroupServiceTest extends Unit
             $this->createMock(GroupHydratorInterface::class),
             $keyRelationResolver,
             $keyGroupLayoutService,
-            new GroupLayoutHydrator(),
+            $this->createGroupLayoutHydrator(),
             $this->createMock(ClassDefinitionResolverInterface::class),
-            new SubGroupLayoutResolver($subGroupRepository ?? $this->createMock(SubGroupRepositoryInterface::class)),
+            $this->createSubGroupLayoutResolver(
+                $subGroupRepository ?? $this->createMock(SubGroupRepositoryInterface::class)
+            ),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
         );
     }

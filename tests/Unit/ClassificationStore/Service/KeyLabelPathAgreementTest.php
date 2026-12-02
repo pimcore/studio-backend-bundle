@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
@@ -171,7 +172,8 @@ final class KeyLabelPathAgreementTest extends Unit
             $labelLanguageResolver,
             $this->createMock(KeyRelationResolverInterface::class),
             $keyGroupLayoutService,
-            new SubGroupLayoutResolver($this->createMock(SubGroupRepositoryInterface::class))
+            $this->createSubGroupLayoutResolver($this->createMock(SubGroupRepositoryInterface::class)),
+            $this->createMock(GroupConfigResolverInterface::class)
         );
     }
 

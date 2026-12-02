@@ -15,6 +15,11 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service;
 
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\SubGroupLayout;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
+use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
+use function array_filter;
+use function array_map;
 use function array_values;
 
 /**
@@ -24,6 +29,8 @@ final readonly class SubGroupLayoutResolver implements SubGroupLayoutResolverInt
 {
     public function __construct(
         private SubGroupRepositoryInterface $subGroupConfigurationRepository,
+        private LabelResolverInterface $labelResolver,
+        private LabelLanguageResolverInterface $labelLanguageResolver,
     ) {
     }
 
@@ -52,6 +59,14 @@ final readonly class SubGroupLayoutResolver implements SubGroupLayoutResolverInt
             array_values($identifiers)
         );
 
+        $language = $this->labelLanguageResolver->getLabelLanguage();
+        // one statement for the whole vocabulary of the group, instead of a label query per entry
+        $this->labelResolver->preload(
+            LabelEntityType::SubGroup,
+            array_filter(array_map(static fn (SubGroupConfig $config): ?int => $config->getId(), $configs)),
+            $language
+        );
+
         $subGroups = [];
         foreach ($identifiers as $identifier) {
             $config = $configs[$identifier] ?? null;
@@ -63,6 +78,8 @@ final readonly class SubGroupLayoutResolver implements SubGroupLayoutResolverInt
                 identifier: $identifier,
                 name: $config->getName(),
                 description: $config->getDescription(),
+                // the entry's own label row, falling back to its name, which is what it rendered before
+                title: $this->labelResolver->getTitle($config, $language),
             );
         }
 

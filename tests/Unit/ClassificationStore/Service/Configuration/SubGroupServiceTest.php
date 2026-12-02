@@ -37,8 +37,12 @@ use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterf
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Repository\ListingDatabaseStubTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
+use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
+use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig\Listing;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -208,6 +212,17 @@ final class SubGroupServiceTest extends Unit
             ->with(self::GROUP_ID)
             ->willReturn($group);
 
+        // nothing is labelled in this fixture, so every level keeps rendering its name
+        $labelResolver = $this->createMock(LabelResolverInterface::class);
+        $labelResolver
+            ->method('getTitle')
+            ->willReturnCallback(
+                static fn (
+                    StoreConfig|CollectionConfig|GroupConfig|SubGroupConfig|KeyConfig $entity
+                ): ?string => $entity->getName()
+            );
+        $labelLanguageResolver = $this->createMock(LabelLanguageResolverInterface::class);
+
         return new GroupService(
             $this->createMock(ConcreteObjectResolverInterface::class),
             $groupConfigRepository,
@@ -215,10 +230,10 @@ final class SubGroupServiceTest extends Unit
             $this->createMock(GroupHydratorInterface::class),
             $keyRelationResolver,
             $keyGroupLayoutService,
-            new GroupLayoutHydrator(),
+            new GroupLayoutHydrator($labelResolver, $labelLanguageResolver),
             $this->createMock(ClassDefinitionResolverInterface::class),
-            new SubGroupLayoutResolver($subGroupRepository),
-            $this->createMock(LabelLanguageResolverInterface::class),
+            new SubGroupLayoutResolver($subGroupRepository, $labelResolver, $labelLanguageResolver),
+            $labelLanguageResolver,
         );
     }
 
