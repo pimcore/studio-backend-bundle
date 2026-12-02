@@ -56,6 +56,9 @@ services:
   Pimcore\Bundle\StudioBackendBundle\DataObject\Service\PathFormatterServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\PathFormatterService
 
+  Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService
+
   Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataService
 

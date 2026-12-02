@@ -18,9 +18,11 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SearchPreviewDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\AssetPreviewDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidDataTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -53,11 +55,13 @@ final readonly class HotspotImageAdapter implements
 {
     use AssetPreviewDataTrait;
     use ElementProviderTrait;
+    use TargetIdTrait;
 
     public function __construct(
         private DataServiceInterface $dataService,
         private ServiceResolverInterface $serviceResolver,
-        private ElementDataServiceInterface $elementDataService
+        private ElementDataServiceInterface $elementDataService,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -72,19 +76,32 @@ final readonly class HotspotImageAdapter implements
     ): ?Hotspotimage {
 
         $data = $data[$key];
-        $imageId = !empty($data['image']['id']) && $data['image']['id'] > 0 ? $data['image']['id'] : null;
-        if ($imageId === null) {
+        $imageData = is_array($data) ? ($data['image'] ?? null) : $data;
+        if ($this->namesNoTarget($imageData)) {
             return null;
+        }
+
+        $imageId = is_array($data) && is_array($imageData) ? $this->toTargetId($imageData['id']) : null;
+        $image = $imageId === null
+            ? null
+            : $this->serviceResolver->getElementById(ElementTypes::TYPE_ASSET, $imageId);
+        if (!$image instanceof Image) {
+            $this->targetRefusalService->refuse($key, $imageData);
+            if ($imageId === null) {
+                return null;
+            }
+
+            $image = null;
         }
 
         $data['marker'] = $this->processData($data['marker'] ?? []);
         $data['hotspots'] = $this->processData($data['hotspots'] ?? []);
 
         return new Hotspotimage(
-            $imageId,
+            $image,
             $data['hotspots'],
             $data['marker'],
-            $data['crop']
+            $data['crop'] ?? []
         );
     }
 

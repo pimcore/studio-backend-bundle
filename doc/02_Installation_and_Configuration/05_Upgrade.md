@@ -9,6 +9,16 @@ The following steps are necessary during updating to newer versions.
   Without it, `403` is returned and no export job is created. The folder export now asks for the permission of the
   exported type instead of always `assets`: an object folder needs `objects`, a document folder `documents`. An unknown
   element type returns `422`. Deleting an auto-save version stays restricted to its owner.
+- [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
+  object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
+  image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
+  object relations. It applies to every caller of the data adapters, including Change Control review amendments. Before,
+  the request succeeded and the stored value was removed or shortened. `PUT /data-objects/{id}` and
+  `PATCH /data-objects` with one object return `422` with `errorKey` `error_element_validation_failed` and a message
+  naming the field and the ID; patching several objects or a folder runs as a job, which reports the refused object as
+  failed. This includes a target which was deleted while an editor still holds it. Clearing a field (`null`, `[]`), the
+  `remove` action and the select options lookup behave as before. Reverse relation owners of the same request may
+  already have been written when a later field is refused.
 - [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
   wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
   asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The

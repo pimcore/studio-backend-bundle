@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\SelectOptionHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\MappedParameter\SelectOptionsParameter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\SelectOption;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\SelectOptionsService;
@@ -155,6 +156,40 @@ final class SelectOptionsServiceTest extends Unit
                 fieldName: self::FIELD_NAME,
                 context: [],
                 changedData: ['owners' => []],
+            )
+        );
+
+        $this->assertCount(1, $options);
+    }
+
+    /**
+     * An editor can still hold a target which was deleted meanwhile. The lookup stores nothing, so the refusal
+     * of the data adapters must not fail it.
+     */
+    public function testUnstorableTargetInChangedDataDoesNotFailTheLookup(): void
+    {
+        $targetRefusalService = new TargetRefusalService();
+        $dataService = $this->makeEmpty(DataServiceInterface::class, [
+            'updateEditableData' => Expected::once(
+                static function () use ($targetRefusalService): void {
+                    $targetRefusalService->refuse('relation', ['id' => 404]);
+                }
+            ),
+        ]);
+
+        $service = $this->createService(
+            $this->createObject(),
+            $dataService,
+            $this->makeEmpty(UserInterface::class),
+            targetRefusalService: $targetRefusalService,
+        );
+
+        $options = $service->getSelectOptions(
+            new SelectOptionsParameter(
+                objectId: 42,
+                fieldName: self::FIELD_NAME,
+                context: [],
+                changedData: ['relation' => [['id' => 404, 'type' => 'object']]],
             )
         );
 
@@ -376,6 +411,7 @@ final class SelectOptionsServiceTest extends Unit
         ?DotNotationParserInterface $dotNotationParser = null,
         ?SelectOptionsProviderInterface $provider = null,
         bool $denyView = false,
+        ?TargetRefusalService $targetRefusalService = null,
     ): SelectOptionsService {
         $provider ??= $this->makeEmpty(SelectOptionsProviderInterface::class, [
             'getOptions' => [['key' => 'Scheduled', 'value' => 'Scheduled']],
@@ -384,6 +420,7 @@ final class SelectOptionsServiceTest extends Unit
         return new SelectOptionsService(
             $this->makeEmpty(ConcreteObjectResolverInterface::class, ['getById' => $object]),
             $dataService,
+            $targetRefusalService ?? new TargetRefusalService(),
             $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $user,
                 'hasElementPermission' => function (

@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\HotspotImageAdapt
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ImageAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\LinkAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\VideoAdapter;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
@@ -123,7 +124,8 @@ final class HiddenElementReadBackTest extends Unit
         $adapter = new VideoAdapter(
             $this->makeEmpty(AssetResolverInterface::class),
             $this->makeEmpty(DataServiceInterface::class),
-            $this->makeAccess([1 => false, 2 => true])
+            $this->makeAccess([1 => false, 2 => true]),
+            new TargetRefusalService()
         );
 
         $data = $adapter->normalize($video, $field);
@@ -189,7 +191,8 @@ final class HiddenElementReadBackTest extends Unit
         $adapter = new ImageAdapter(
             $this->makeEmpty(AssetResolverInterface::class),
             $this->makeEmpty(DataServiceInterface::class, ['getPreviewFieldName' => 'preview']),
-            $this->makeAccess([4 => false])
+            $this->makeAccess([4 => false]),
+            new TargetRefusalService()
         );
 
         $result = $adapter->getPreviewFieldData($image, $this->makeEmpty(ImageData::class), []);
@@ -211,7 +214,8 @@ final class HiddenElementReadBackTest extends Unit
             $this->makeEmpty(ServiceResolverInterface::class, [
                 'getElementById' => static fn (string $type, int $id) => $elements[$id] ?? null,
             ]),
-            $this->makeAccess($access)
+            $this->makeAccess($access),
+            new TargetRefusalService()
         );
     }
 
