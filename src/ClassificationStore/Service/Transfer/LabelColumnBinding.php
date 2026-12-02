@@ -27,6 +27,11 @@ final readonly class LabelColumnBinding
 {
     private const string COLUMN = 'label column "%s"';
 
+    private const string NOT_CONFIRMED = 'no system language is confirmed for it, and none is proposed';
+
+    private const string NOT_DECLARED = 'the document carries labels under it but does not name it'
+        . ' among its label columns, so nothing was decided for it and its labels are skipped';
+
     /**
      * @param list<LabelColumnCandidate> $candidates
      */
@@ -35,6 +40,7 @@ final readonly class LabelColumnBinding
         private ApplyOutcome $outcome,
         private ?string $language,
         private array $candidates,
+        private ?string $reason = null,
     ) {
     }
 
@@ -53,7 +59,17 @@ final readonly class LabelColumnBinding
 
     public static function unmapped(string $sourceColumn): self
     {
-        return new self($sourceColumn, ApplyOutcome::LABEL_UNMAPPED, null, []);
+        return new self($sourceColumn, ApplyOutcome::LABEL_UNMAPPED, null, [], self::NOT_CONFIRMED);
+    }
+
+    /**
+     * A column the entries carry that the document never declared: unmapped like any other column
+     * nothing writes labels under, and named as the structural miss it is rather than as a name no
+     * language could be read from.
+     */
+    public static function undiscovered(string $sourceColumn): self
+    {
+        return new self($sourceColumn, ApplyOutcome::LABEL_UNMAPPED, null, [], self::NOT_DECLARED);
     }
 
     public function getSourceColumn(): string
@@ -90,8 +106,8 @@ final readonly class LabelColumnBinding
             return sprintf('%s -> language "%s"', $column, (string) $this->language);
         }
 
-        if ($this->outcome === ApplyOutcome::LABEL_UNMAPPED) {
-            return sprintf('%s: no system language is confirmed for it, and none is proposed', $column);
+        if ($this->reason !== null) {
+            return sprintf('%s: %s', $column, $this->reason);
         }
 
         return sprintf(

@@ -42,7 +42,9 @@ final readonly class LabelColumnBinder implements LabelColumnBinderInterface
         foreach ($sourceColumns as $sourceColumn) {
             $canonical = $this->inference->canonicalize($sourceColumn);
 
-            if ($canonical === '' || isset($bindings[$canonical])) {
+            // a column of nothing but whitespace canonicalises away; it is decided like any other,
+            // which answers unmapped, rather than dropped out of the report without a word
+            if (isset($bindings[$canonical])) {
                 continue;
             }
 

@@ -34,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyTypeEngine
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyDiagnostics;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyRefusals;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactAssignmentEntry;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactBuilderInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDocument;
@@ -49,6 +50,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGeneratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinder;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinderInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinding;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBindings;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface;
@@ -59,6 +61,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Stor
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\StoreTransferService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ConflictException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\InMemoryKeyLocalizationResolver;
@@ -1806,7 +1809,127 @@ final class ReconcilerTest extends Unit
         );
     }
 
-    private function importWithLabels(bool $dryRun): ImportReport
+    /**
+     * A file whose store identifier is not the target's is duplicated before it is applied. The
+     * duplicate used to carry neither the label columns nor the store entry, so the apply bound
+     * nothing, wrote no label and named no column: every translation in the file was dropped and
+     * the report read like a file that carried none.
+     */
+    public function testADuplicateReportsEveryLabelColumnOfTheFile(): void
+    {
+        $report = $this->importWithLabels(dryRun: true, store: $this->createStore(self::FOREIGN_STORE_IDENTIFIER));
+
+        $this->assertTrue($report->isReplaced());
+        $this->assertSame(
+            ['label column "DESCRIPTION_DE" -> language "de"'],
+            $report->getLabelColumnsBound()
+        );
+        $this->assertSame(
+            3,
+            $report->getLabelBound() + $report->getLabelAmbiguous() + $report->getLabelUnmapped()
+        );
+    }
+
+    /**
+     * And writes them: the group the duplicate creates carries the German title the file gives it.
+     */
+    public function testADuplicateWritesTheLabelsOfItsMembers(): void
+    {
+        $this->importWithLabels(dryRun: false, store: $this->createStore(self::FOREIGN_STORE_IDENTIFIER));
+
+        $this->assertContains(
+            'group:' . self::GROUP_ID . ':de:' . self::GERMAN_GROUP_TITLE,
+            $this->labelWrites
+        );
+    }
+
+    /**
+     * The target of a duplicate keeps its own name and description, so the file's store labels -
+     * translations of the source store's - are not written over the target's own.
+     */
+    public function testADuplicateDoesNotWriteTheFilesStoreLabels(): void
+    {
+        $this->importWithLabels(dryRun: false, store: $this->createStore(self::FOREIGN_STORE_IDENTIFIER));
+
+        foreach ($this->labelWrites as $write) {
+            $this->assertStringStartsNotWith('store:', $write);
+        }
+    }
+
+    /**
+     * A document whose entries carry a column it does not declare binds nothing for it and writes
+     * none of its labels. That is reported as the unmapped column it is rather than left out of the
+     * report, which is the one way a file's labels could go missing without a word.
+     */
+    public function testALabelColumnTheDocumentDoesNotDeclareIsReportedUnmapped(): void
+    {
+        $report = $this->applyWithoutDeclaredLabelColumns();
+
+        $this->assertSame(1, $report->getCount(ApplyOutcome::LABEL_UNMAPPED));
+        $this->assertSame(
+            [
+                'label column "DESCRIPTION_DE": the document carries labels under it but does not name'
+                . ' it among its label columns, so nothing was decided for it and its labels are skipped',
+            ],
+            $report->getNamed(ApplyOutcome::LABEL_UNMAPPED)
+        );
+        $this->assertSame(
+            [self::BOUND_LABEL_COLUMN],
+            array_map(
+                static fn (LabelColumnBinding $binding): string => $binding->getSourceColumn(),
+                $report->getLabelColumns()
+            )
+        );
+    }
+
+    /**
+     * The report is the whole of it: an undeclared column is named, never quietly bound behind the
+     * document's back, so nothing is written under a language nothing confirmed.
+     */
+    public function testAnUndeclaredLabelColumnIsReportedAndStillWritesNoLabel(): void
+    {
+        $this->applyWithoutDeclaredLabelColumns();
+
+        $this->assertSame([], $this->labelWrites);
+    }
+
+    /**
+     * The labelled fixture as a document that declares no label column at all, which is the shape a
+     * transform that rebuilds a document can leave behind.
+     */
+    private function applyWithoutDeclaredLabelColumns(): ApplyReport
+    {
+        $this->labelWrites = [];
+        $artifact = $this->createArtifact();
+        $artifact['groups'][0]['labels'] = [
+            self::BOUND_LABEL_COLUMN => ['title' => self::GERMAN_GROUP_TITLE],
+        ];
+        $parsed = (new ArtifactParser())->parse((string) json_encode($artifact, JSON_THROW_ON_ERROR));
+
+        $sections = [];
+        foreach (ArtifactSection::cases() as $section) {
+            if ($section !== ArtifactSection::STORE) {
+                $sections[$section->value] = $parsed->getEntries($section);
+            }
+        }
+
+        return $this->createReconciler(
+            groups: [$this->createGroup(self::GROUP_IDENTIFIER, self::GROUP_NAME, id: self::GROUP_ID)],
+            labelColumnBinder: $this->createLabelColumnBinder(),
+            labelWriter: new ArtifactLabelWriter(new ArtifactParser(), $this->createLabelPersister())
+        )->apply(
+            new ArtifactDocument(
+                $parsed->getStoreIdentifier(),
+                $parsed->getStoreName(),
+                $parsed->getStoreDescription(),
+                $sections
+            ),
+            $this->createStore(),
+            false
+        );
+    }
+
+    private function importWithLabels(bool $dryRun, ?StoreConfig $store = null): ImportReport
     {
         $this->labelWrites = [];
         $json = (string) json_encode($this->createArtifactWithLabels(), JSON_THROW_ON_ERROR);
@@ -1816,7 +1939,8 @@ final class ReconcilerTest extends Unit
                 groups: [$this->createGroup(self::GROUP_IDENTIFIER, self::GROUP_NAME, id: self::GROUP_ID)],
                 labelColumnBinder: $this->createLabelColumnBinder(),
                 labelWriter: new ArtifactLabelWriter(new ArtifactParser(), $this->createLabelPersister())
-            )
+            ),
+            $store
         );
 
         return $service->importStore(self::STORE_ID, $json, $dryRun);

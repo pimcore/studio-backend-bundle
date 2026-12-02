@@ -47,6 +47,8 @@ final class LabelColumnBinderTest extends Unit
 
     private const string FOREIGN_COLUMN = 'Spalte 4';
 
+    private const string BLANK_COLUMN = '   ';
+
     public function testAConfirmedColumnIsBoundToTheLanguageTheMapNames(): void
     {
         $binder = $this->createBinder(['description_de' => self::GERMAN]);
@@ -187,6 +189,24 @@ final class LabelColumnBinderTest extends Unit
 
         $this->assertSame(ApplyOutcome::LABEL_AMBIGUOUS, $binding->getOutcome());
         $this->assertNull($binding->getLanguage());
+    }
+
+    /**
+     * A column of nothing but whitespace canonicalises away, so nothing can confirm it. It is
+     * decided like any other and reported unmapped; what it must not do is drop out of the report,
+     * which is where a reader finds out its labels were skipped.
+     */
+    public function testAColumnThatCanonicalisesAwayIsStillReported(): void
+    {
+        $bindings = $this->createBinder()->bind(self::STORE_ID, [self::BLANK_COLUMN]);
+        $binding = $bindings->all()[0];
+
+        $this->assertSame(ApplyOutcome::LABEL_UNMAPPED, $binding->getOutcome());
+        $this->assertNull($bindings->languageOf(self::BLANK_COLUMN));
+        $this->assertSame(
+            'label column "   ": no system language is confirmed for it, and none is proposed',
+            $binding->describe()
+        );
     }
 
     public function testTheSameColumnSpelledTwoWaysIsOneDecision(): void

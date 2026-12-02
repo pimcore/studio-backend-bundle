@@ -110,7 +110,7 @@ final readonly class Reconciler implements ReconcilerInterface
                 return $this->finish($context, $ownTransaction, $mark);
             }
 
-            $this->bindLabelColumns($context, $document);
+            $this->bindLabelColumns($context, $document, $replace);
             $this->holdTheGroupsOfTheStore($context);
 
             // after the hold, so the removals take the group rows in the order every writer here does.
@@ -161,8 +161,18 @@ final readonly class Reconciler implements ReconcilerInterface
 
     /**
      * Decides and reports every label column, then writes the store's own labels; nothing is guessed.
+     *
+     * A column the entries carry that the document does not declare is bound by nothing and written
+     * nowhere, which is the one way a file's labels can be dropped without a refusal. It is reported
+     * as the unmapped column it is ({@see LabelColumnBinding::undiscovered()}) rather than left out
+     * of the report, so that a document whose two lists have come apart says so instead of reading
+     * like a file that carried no labels at all.
+     *
+     * The store's own labels are written only where the apply takes the file's store entry. A
+     * duplicate does not ({@see self::applyStore()}): the target keeps its name and its description,
+     * and the file's labels are translations of the source store's.
      */
-    private function bindLabelColumns(ApplyContext $context, ArtifactDocument $document): void
+    private function bindLabelColumns(ApplyContext $context, ArtifactDocument $document, bool $replace): void
     {
         $bindings = $this->labelColumnBinder->bind($context->getStoreId(), $document->getLabelColumns());
         $context->setLabelBindings($bindings);
@@ -171,9 +181,13 @@ final readonly class Reconciler implements ReconcilerInterface
             $context->recordLabelColumn($binding);
         }
 
+        foreach ($document->findUndeclaredLabelColumns() as $sourceColumn) {
+            $context->recordLabelColumn(LabelColumnBinding::undiscovered($sourceColumn));
+        }
+
         $storeId = $context->getStoreId();
 
-        if ($storeId !== null) {
+        if ($storeId !== null && !$replace) {
             $this->labelWriter->writeLabels(
                 $context,
                 ArtifactSection::STORE,

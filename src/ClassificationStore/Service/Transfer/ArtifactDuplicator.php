@@ -92,7 +92,9 @@ final readonly class ArtifactDuplicator implements ArtifactDuplicatorInterface
             $document->getStoreIdentifier(),
             $document->getStoreName(),
             $document->getStoreDescription(),
-            $sections
+            $sections,
+            $document->getLabelColumns(),
+            $document->getStoreEntry()
         );
     }
 

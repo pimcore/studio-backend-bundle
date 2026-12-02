@@ -35,8 +35,14 @@ interface ArtifactDuplicatorInterface
      * apply refuses it for the endpoint it has always been missing rather than for one this rewrite
      * renamed away.
      *
-     * The store entry is handed through untouched: the target keeps its own identity and name, and
-     * nothing reads the entry in this mode ({@see ReconcilerInterface::apply()}).
+     * Only the identifiers are this method's to rewrite. The label columns and the store entry are
+     * handed through as the file writes them, because the labels of every entry are handed through
+     * with the entry and a document that reported neither would have the apply bind nothing, write
+     * nothing and say nothing about any of them.
+     *
+     * Whether the store entry's own labels are written is the apply's decision, not this one's: in
+     * this mode the target keeps its identity, its name and its description
+     * ({@see ReconcilerInterface::apply()}).
      */
     public function duplicate(ArtifactDocument $document): ArtifactDocument;
 }
