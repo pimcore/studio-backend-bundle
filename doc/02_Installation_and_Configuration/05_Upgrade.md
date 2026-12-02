@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Workflows] Changed: `GET /workflows/details` and `POST /workflows/action` need the user permission of the element's
+  type (`objects`, `assets` or `documents`) in addition to the workspace permissions on the element and return `403`
+  otherwise. Tools that apply workflow actions through these services (for example the agent and collaboration tools)
+  report a permission error for such users.
 - [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
   object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
   image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many

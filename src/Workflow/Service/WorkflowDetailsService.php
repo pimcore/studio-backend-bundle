@@ -63,6 +63,7 @@ final readonly class WorkflowDetailsService implements WorkflowDetailsServiceInt
      */
     public function getElementWorkflows(ElementInterface $element, UserInterface $user): array
     {
+        $this->securityService->hasElementModulePermission($element, $user);
         $this->securityService->hasElementPermission(
             $element,
             $user,

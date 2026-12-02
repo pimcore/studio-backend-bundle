@@ -65,6 +65,7 @@ final class DetailsCollectionController extends AbstractApiController
     )]
     #[DefaultResponses([
         HttpResponseCodes::UNAUTHORIZED,
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::NOT_FOUND,
     ])]
     public function getDetails(#[MapQueryString] WorkflowDetailsParameters $parameters): JsonResponse
