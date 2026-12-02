@@ -202,7 +202,9 @@ final readonly class FieldCollectionsAdapter implements
         $storedItems = array_values($stored->getItems());
         $storedTypes = array_map(static fn (AbstractData $item) => $item->getType(), $storedItems);
         $sentTypes = array_map(
-            static fn (mixed $collectionRaw) => is_array($collectionRaw) ? $collectionRaw[self::TYPE_KEY] ?? null : null,
+            static fn (mixed $collectionRaw) => is_array($collectionRaw)
+                ? $collectionRaw[self::TYPE_KEY] ?? null
+                : null,
             array_values($fcData)
         );
 

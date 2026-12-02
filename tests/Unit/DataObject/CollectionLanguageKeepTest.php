@@ -77,7 +77,11 @@ final class CollectionLanguageKeepTest extends Unit
      */
     public function testAC1ALanguageSubsetSaveKeepsTheStoredValuesOfTheOtherLanguages(): void
     {
-        $stored = $this->makeItem('nested', $this->makeElement(), ['en' => ['title' => 'Old'], 'de' => ['title' => 'Titel']]);
+        $stored = $this->makeItem(
+            'nested',
+            $this->makeElement(),
+            ['en' => ['title' => 'Old'], 'de' => ['title' => 'Titel']]
+        );
 
         $items = $this->save($this->makeElement([$stored]), [['type' => 'nested', 'en' => 'New', 'de' => 'Hack']]);
 
@@ -97,7 +101,11 @@ final class CollectionLanguageKeepTest extends Unit
      */
     public function testAC2AValueInAnEditableLanguageIsWritten(): void
     {
-        $stored = $this->makeItem('nested', $this->makeElement(), ['en' => ['title' => 'Old'], 'de' => ['title' => 'Titel']]);
+        $stored = $this->makeItem(
+            'nested',
+            $this->makeElement(),
+            ['en' => ['title' => 'Old'], 'de' => ['title' => 'Titel']]
+        );
 
         $items = $this->save($this->makeElement([$stored]), [['type' => 'nested', 'en' => 'New']]);
 
@@ -136,7 +144,11 @@ final class CollectionLanguageKeepTest extends Unit
      */
     public function testAC3AnInsertedItemKeepsNoLanguageOfAnotherItem(): void
     {
-        $stored = $this->makeItem('nested', $this->makeElement(), ['en' => ['title' => 'One'], 'de' => ['title' => 'Eins']]);
+        $stored = $this->makeItem(
+            'nested',
+            $this->makeElement(),
+            ['en' => ['title' => 'One'], 'de' => ['title' => 'Eins']]
+        );
 
         $items = $this->save(
             $this->makeElement([$stored]),

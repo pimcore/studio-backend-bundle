@@ -156,7 +156,10 @@ final class MultiValueAdvancedRelationAdapterTest extends Unit
 
                     return $value;
                 },
-                'getExportFieldValue' => static function (Concrete $object, Data $fieldDefinition) use (&$seen): string {
+                'getExportFieldValue' => static function (
+                    Concrete $object,
+                    Data $fieldDefinition
+                ) use (&$seen): string {
                     $seen[] = $fieldDefinition->getName();
 
                     return '230';

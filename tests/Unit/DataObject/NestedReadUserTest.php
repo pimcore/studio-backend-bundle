@@ -17,8 +17,7 @@ use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\FieldCollection\DefinitionResolverInterface as CollectionDefinitionResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\Objectbrick\DefinitionResolverInterface as BrickDefinitionResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject as StaticResolverDataObject;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\BlockAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\FieldCollectionsAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\LocalizedFieldsAdapter;
@@ -88,7 +87,7 @@ final class NestedReadUserTest extends Unit
         $adapter = new ObjectBricksAdapter(
             $this->makeEmpty(DataAdapterServiceInterface::class),
             $dataService,
-            $this->makeEmpty(BrickDefinitionResolverInterface::class, [
+            $this->makeEmpty(StaticResolverDataObject\Objectbrick\DefinitionResolverInterface::class, [
                 'getByKey' => $this->makeEmpty(BrickDefinition::class, [
                     'getFieldDefinitions' => ['localizedfields' => $this->makeLocalizedDefinition()],
                 ]),
@@ -172,7 +171,7 @@ final class NestedReadUserTest extends Unit
         $adapter = new ObjectBricksAdapter(
             $this->makeEmpty(DataAdapterServiceInterface::class),
             $dataService,
-            $this->makeEmpty(BrickDefinitionResolverInterface::class, [
+            $this->makeEmpty(StaticResolverDataObject\Objectbrick\DefinitionResolverInterface::class, [
                 'getByKey' => $this->makeEmpty(BrickDefinition::class, [
                     'getFieldDefinitions' => ['name' => (new Input())->setName('name')],
                 ]),
@@ -227,7 +226,7 @@ final class NestedReadUserTest extends Unit
         return new FieldCollectionsAdapter(
             $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $localizedAdapter]),
             $this->makeEmpty(DataServiceInterface::class, ['getNormalizedValue' => 'normalized']),
-            $this->makeEmpty(CollectionDefinitionResolverInterface::class, [
+            $this->makeEmpty(StaticResolverDataObject\FieldCollection\DefinitionResolverInterface::class, [
                 'getByKey' => $this->makeEmpty(FieldCollectionDefinition::class, [
                     'getFieldDefinitions' => ['localizedfields' => $this->makeLocalizedDefinition()],
                 ]),
@@ -284,7 +283,9 @@ final class NestedReadUserTest extends Unit
 
     private function makeBlockValue(): array
     {
-        return [['localizedfields' => new BlockElement('localizedfields', 'localizedfields', $this->makeLocalizedField())]];
+        return [[
+            'localizedfields' => new BlockElement('localizedfields', 'localizedfields', $this->makeLocalizedField()),
+        ]];
     }
 
     private function makeBlockDefinition(): Block
