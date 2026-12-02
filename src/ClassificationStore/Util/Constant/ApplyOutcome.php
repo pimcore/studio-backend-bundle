@@ -22,10 +22,6 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Trait\EnumToValueArrayTrait;
  * another row's in the target, under another identifier. `REMOVED` is a row a replacing apply takes
  * out of the target, which is the one apply that deletes anything.
  *
- * The `LABEL_*` cases decide a label column rather than an entry: bound by the store's confirmed
- * locale map, ambiguous where only inference proposes a reading, unmapped where nothing does. Only
- * a bound column is written.
- *
  * @internal
  */
 enum ApplyOutcome: string
@@ -40,7 +36,4 @@ enum ApplyOutcome: string
     case REMOVED = 'removed';
     case SKIPPED = 'skipped';
     case CONFLICT = 'conflicts';
-    case LABEL_BOUND = 'labelBound';
-    case LABEL_AMBIGUOUS = 'labelAmbiguous';
-    case LABEL_UNMAPPED = 'labelUnmapped';
 }

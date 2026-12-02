@@ -50,8 +50,21 @@ interface ArtifactParserInterface
     public function readAssignmentEntry(array $entry): ArtifactAssignmentEntry;
 
     /**
-     * The label columns one entry carries, each with the title and description it holds for that
-     * entry, in the order the file writes them. An entry that carries none reads as none.
+     * The entry's free metadata with the reserved label pairs taken out: what the row's own
+     * `customMetadata` column is written from, so that a per-language import cannot replace the
+     * map and lose the languages it says nothing about.
+     *
+     * @param array<string, mixed> $entry
+     *
+     * @return array<string, mixed>|null
+     *
+     * @throws InvalidArgumentException
+     */
+    public function readCustomMetadata(array $entry, ArtifactSection $section): ?array;
+
+    /**
+     * The other half of the same map: one label text per language the reserved pairs name, in the
+     * order the map carries them. An entry that carries none reads as none.
      *
      * @param array<string, mixed> $entry
      *
@@ -59,7 +72,18 @@ interface ArtifactParserInterface
      *
      * @throws InvalidArgumentException
      */
-    public function readLabels(array $entry): array;
+    public function readMetadataLabels(array $entry, ArtifactSection $section): array;
+
+    /**
+     * The translated labels of a key entry's options, keyed by option value and then by language.
+     *
+     * @param array<string, mixed> $entry
+     *
+     * @return array<string, array<string, string>>
+     *
+     * @throws InvalidArgumentException
+     */
+    public function readOptionLabels(array $entry): array;
 
     /**
      * The sorter of a relation entry, zero when the entry leaves it out.

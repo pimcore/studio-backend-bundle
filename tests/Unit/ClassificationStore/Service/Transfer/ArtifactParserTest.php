@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use const JSON_THROW_ON_ERROR;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use function array_keys;
@@ -34,6 +35,10 @@ final class ArtifactParserTest extends Unit
     private const string GROUP_IDENTIFIER = '01JBQ8X9Z0TUVWXYZ23456789';
 
     private const string KEY_IDENTIFIER = '01JBQ8X9Z0KEYKEYKEYKEYKEY';
+
+    private const string OPTION_LABELS = 'optionLabels';
+
+    private const string OPTION_VALUE = 'alloy';
 
     public function testTheSixSectionsAreKeyedByWhatMatchesAnEntry(): void
     {
@@ -458,6 +463,107 @@ final class ArtifactParserTest extends Unit
             'type' => 'input',
             'localized' => 'true',
         ]);
+    }
+
+    /**
+     * The whole file is refused rather than one entry dropped: an unparseable locale segment is a
+     * converter's mistake, and an import that half succeeded would write a store whose translated
+     * text is silently incomplete.
+     */
+    public function testAnUnparseableLocaleSegmentIsRefused(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['keys'][0]['customMetadata'] = [
+            MetadataLabelCodecInterface::DESCRIPTION_PREFIX . 'DESCRIPTION_DE' => 'Gewicht',
+        ];
+
+        $this->expectException(InvalidArgumentException::class);
+
+        (new ArtifactParser())->parse($this->encode($artifact));
+    }
+
+    /**
+     * The refusal names the key and its segment, because the fix is in the file.
+     */
+    public function testTheRefusalNamesTheOffendingKey(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['groups'][0]['customMetadata'] = [
+            MetadataLabelCodecInterface::TITLE_PREFIX . 'Spalte 4' => 'Masse',
+        ];
+
+        $this->expectExceptionMessageMatches('/Spalte 4/');
+
+        (new ArtifactParser())->parse($this->encode($artifact));
+    }
+
+    /**
+     * A locale the installation has not enabled is accepted verbatim; nothing but the shape of the
+     * segment is asked.
+     */
+    public function testALocaleTheInstallationHasNotEnabledIsAccepted(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['keys'][0]['customMetadata'] = [
+            MetadataLabelCodecInterface::TITLE_PREFIX . 'vc' => 'Luxmeter',
+        ];
+
+        $entries = (new ArtifactParser())->parse($this->encode($artifact))->getEntries(ArtifactSection::KEYS);
+        $labels = (new ArtifactParser())->readMetadataLabels($entries[self::KEY_IDENTIFIER], ArtifactSection::KEYS);
+
+        $this->assertSame('vc', $labels[0]->getLanguage());
+        $this->assertSame('Luxmeter', $labels[0]->getTitle());
+    }
+
+    /**
+     * A bare `title.<x>` is free-form metadata and stays in the map the row is written from.
+     */
+    public function testAFreeFormTitleKeyStaysInTheMetadataMap(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['keys'][0]['customMetadata'] = ['title.de' => 'saddsa', 'title.vc' => 'eferwrerw'];
+
+        $entries = (new ArtifactParser())->parse($this->encode($artifact))->getEntries(ArtifactSection::KEYS);
+        $parser = new ArtifactParser();
+
+        $this->assertSame(
+            ['title.de' => 'saddsa', 'title.vc' => 'eferwrerw'],
+            $parser->readCustomMetadata($entries[self::KEY_IDENTIFIER], ArtifactSection::KEYS)
+        );
+        $this->assertSame([], $parser->readMetadataLabels($entries[self::KEY_IDENTIFIER], ArtifactSection::KEYS));
+    }
+
+    public function testOptionLabelsAreReadPerOptionValueAndLanguage(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['keys'][0][self::OPTION_LABELS] = ['0.001 Ix' => ['de' => '0,001 Lux'], self::OPTION_VALUE => ['fr' => 'Métal']];
+
+        $entries = (new ArtifactParser())->parse($this->encode($artifact))->getEntries(ArtifactSection::KEYS);
+
+        $this->assertSame(
+            ['0.001 Ix' => ['de' => '0,001 Lux'], self::OPTION_VALUE => ['fr' => 'Métal']],
+            (new ArtifactParser())->readOptionLabels($entries[self::KEY_IDENTIFIER])
+        );
+    }
+
+    public function testAnOptionLabelUnderAnUnparseableLocaleIsRefused(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['keys'][0][self::OPTION_LABELS] = [self::OPTION_VALUE => ['DESCRIPTION_DE' => 'Leichtmetall']];
+
+        $this->expectException(InvalidArgumentException::class);
+
+        (new ArtifactParser())->parse($this->encode($artifact));
+    }
+
+    public function testAnOptionLabelThatIsNotAnObjectIsRefused(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['keys'][0][self::OPTION_LABELS] = [self::OPTION_VALUE => 'Leichtmetall'];
+
+        $this->expectException(InvalidArgumentException::class);
+
+        (new ArtifactParser())->parse($this->encode($artifact));
     }
 
     /**

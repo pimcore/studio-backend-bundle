@@ -38,9 +38,6 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParserInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinderInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBindings;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Reconciler;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedCollectionRelation;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedKeyAssignment;
@@ -129,9 +126,12 @@ final class ArtifactRoundTripTest extends Unit
      */
     private array $appliedCollectionRelations = [];
 
+    private InMemoryTransferLabelReader $labelReader;
+
     public function _before(): void
     {
         $this->keyLocalizationResolver = new InMemoryKeyLocalizationResolver();
+        $this->labelReader = new InMemoryTransferLabelReader();
     }
 
     /**
@@ -405,6 +405,7 @@ final class ArtifactRoundTripTest extends Unit
 
         $builder = new ArtifactBuilder(
             new ArtifactEntryMapper($this->keyLocalizationResolver),
+            $this->labelReader,
             $collectionRepository,
             $collectionRelationRepository,
             $groupRepository,
@@ -614,10 +615,6 @@ final class ArtifactRoundTripTest extends Unit
                 $this->makeEmpty(SearchIndexRemapTriggerInterface::class)
             ),
             $diagnostics,
-            $this->makeEmpty(ArtifactLabelWriterInterface::class),
-            $this->makeEmpty(LabelColumnBinderInterface::class, [
-                'bind' => new LabelColumnBindings(new LabelColumnInference()),
-            ]),
             $collectionRepository,
             $this->makeEmpty(Connection::class),
             $groupRepository,

@@ -16,19 +16,15 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use const JSON_THROW_ON_ERROR;
 use Codeception\Test\Unit;
 use Doctrine\DBAL\Connection;
-use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\CollectionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\CollRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\GroupRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyGroupRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyWriteResult;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\LabelLocaleMapRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\StoreRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReport;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReportLabelColumn;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReportLabelProposal;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyTypeEngineFitResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
@@ -48,12 +44,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGeneratorInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinder;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinderInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinding;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBindings;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersisterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Reconciler;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedCollectionRelation;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedKeyAssignment;
@@ -139,9 +132,10 @@ final class ReconcilerTest extends Unit
 
     private const string KEY_DEFINITION = '{"fieldtype":"input","title":"Weight"}';
 
-    private const string BOUND_LABEL_COLUMN = 'DESCRIPTION_DE';
+    private const string FREE_FORM_METADATA_KEY = 'title.de';
 
-    private const string FOREIGN_LABEL_COLUMN = 'Spalte 4';
+    private const string FREE_FORM_METADATA_VALUE = 'nicht der Titel';
+
 
     private const string GERMAN_GROUP_TITLE = 'Abmessungen';
 
@@ -162,6 +156,13 @@ final class ReconcilerTest extends Unit
      * @var list<string>
      */
     private array $labelWrites = [];
+
+    /**
+     * The free metadata the group save was handed, which is where routing out is observable.
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $appliedGroupMetadata = null;
 
     /**
      * @var list<KeyGroupRelation>
@@ -1703,135 +1704,46 @@ final class ReconcilerTest extends Unit
     }
 
     /**
-     * The dry run names every label column of the file before anything is written: the confirmed
-     * one by the language it writes, the ambiguous one by the readings a person is choosing
-     * between, and the unreadable one as unmapped. It writes no label.
+     * The reserved pairs of an entry become label rows, one per language the entry names, and the
+     * store is not among the levels any more: it carries no `customMetadata` to name one in.
      */
-    public function testADryRunReportsEveryLabelColumnAndWritesNone(): void
-    {
-        $report = $this->importWithLabels(dryRun: true);
-
-        $this->assertSame(1, $report->getLabelBound());
-        $this->assertSame(
-            ['label column "DESCRIPTION_DE" -> language "de"'],
-            $report->getLabelColumnsBound()
-        );
-        $this->assertSame(1, $report->getLabelAmbiguous());
-        $this->assertSame(
-            [
-                'label column "BE": proposes language "be" (language subtag), language "nl_BE" (region code);'
-                . ' none is confirmed, so the column is skipped',
-            ],
-            $report->getLabelColumnsAmbiguous()
-        );
-        $this->assertSame(1, $report->getLabelUnmapped());
-        $this->assertSame(
-            ['label column "Spalte 4": no system language is confirmed for it, and none is proposed'],
-            $report->getLabelColumnsUnmapped()
-        );
-        $this->assertSame([], $this->labelWrites);
-    }
-
-    /**
-     * The same three decisions as fields, which is what a screen reads: the column as the file
-     * spells it, the state, the language a bound column writes, and the readings a proposal offers.
-     * Nothing here has to be taken back out of a sentence.
-     */
-    public function testTheDryRunReportsEveryLabelColumnAsFieldsBesideTheSentences(): void
-    {
-        $report = $this->importWithLabels(dryRun: true);
-
-        $this->assertSame(
-            [
-                [self::BOUND_LABEL_COLUMN, 'bound', 'de', []],
-                [self::FOREIGN_LABEL_COLUMN, 'unmapped', null, []],
-                ['BE', 'ambiguous', null, [['be', 'language subtag'], ['nl_BE', 'region code']]],
-            ],
-            $this->readLabelColumns($report)
-        );
-    }
-
-    /**
-     * The structured member is additive: the lists the report already published say exactly what
-     * they said before it.
-     */
-    public function testTheSentenceListsAreUnchangedByTheStructuredMember(): void
-    {
-        $report = $this->importWithLabels(dryRun: true);
-
-        $this->assertSame(
-            ['label column "DESCRIPTION_DE" -> language "de"'],
-            $report->getLabelColumnsBound()
-        );
-        $this->assertSame(
-            ['label column "Spalte 4": no system language is confirmed for it, and none is proposed'],
-            $report->getLabelColumnsUnmapped()
-        );
-        $this->assertSame(3, $report->getLabelBound() + $report->getLabelAmbiguous() + $report->getLabelUnmapped());
-    }
-
-    /**
-     * @return list<array{0: string, 1: string, 2: string|null, 3: list<array{0: string, 1: string}>}>
-     */
-    private function readLabelColumns(ImportReport $report): array
-    {
-        return array_map(
-            static fn (ImportReportLabelColumn $column): array => [
-                $column->getSourceColumn(),
-                $column->getState(),
-                $column->getLanguage(),
-                array_map(
-                    static fn (ImportReportLabelProposal $proposal): array => [
-                        $proposal->getLanguage(),
-                        $proposal->getReading(),
-                    ],
-                    $column->getProposals()
-                ),
-            ],
-            $report->getLabelColumns() ?? []
-        );
-    }
-
-    /**
-     * The apply writes the column the map binds, at the levels the file carries it, and leaves the
-     * two it does not bind alone.
-     */
-    public function testAnApplyWritesTheBoundColumnAndNoOther(): void
+    public function testAnApplyWritesTheReservedPairsAsLabelRows(): void
     {
         $this->importWithLabels(dryRun: false);
 
         $this->assertSame(
-            [
-                'store:' . self::STORE_ID . ':de:ETIM DE',
-                'group:' . self::GROUP_ID . ':de:' . self::GERMAN_GROUP_TITLE,
-            ],
+            ['group:' . self::GROUP_ID . ':de:' . self::GERMAN_GROUP_TITLE],
             $this->labelWrites
         );
     }
 
     /**
-     * A file whose store identifier is not the target's is duplicated before it is applied. The
-     * duplicate used to carry neither the label columns nor the store entry, so the apply bound
-     * nothing, wrote no label and named no column: every translation in the file was dropped and
-     * the report read like a file that carried none.
+     * A dry run decides the same and writes no label.
      */
-    public function testADuplicateReportsEveryLabelColumnOfTheFile(): void
+    public function testADryRunWritesNoLabel(): void
     {
-        $report = $this->importWithLabels(dryRun: true, store: $this->createStore(self::FOREIGN_STORE_IDENTIFIER));
+        $this->importWithLabels(dryRun: true);
 
-        $this->assertTrue($report->isReplaced());
+        $this->assertSame([], $this->labelWrites);
+    }
+
+    /**
+     * The whole point of routing the pairs out: the row's `customMetadata` is written wholesale, so
+     * a file carrying one language must not hand the column a map that is only that language's.
+     */
+    public function testTheReservedPairsDoNotReachTheMetadataColumn(): void
+    {
+        $this->importWithLabels(dryRun: false);
+
         $this->assertSame(
-            ['label column "DESCRIPTION_DE" -> language "de"'],
-            $report->getLabelColumnsBound()
-        );
-        $this->assertSame(
-            3,
-            $report->getLabelBound() + $report->getLabelAmbiguous() + $report->getLabelUnmapped()
+            [self::FREE_FORM_METADATA_KEY => self::FREE_FORM_METADATA_VALUE],
+            $this->appliedGroupMetadata
         );
     }
 
     /**
-     * And writes them: the group the duplicate creates carries the German title the file gives it.
+     * A file whose store identifier is not the target's is duplicated before it is applied, and the
+     * labels ride along with the entries: the group the duplicate creates carries the German title.
      */
     public function testADuplicateWritesTheLabelsOfItsMembers(): void
     {
@@ -1844,89 +1756,15 @@ final class ReconcilerTest extends Unit
     }
 
     /**
-     * The target of a duplicate keeps its own name and description, so the file's store labels -
-     * translations of the source store's - are not written over the target's own.
+     * No apply writes a store label, duplicate or not: the store stopped being a localized level.
      */
-    public function testADuplicateDoesNotWriteTheFilesStoreLabels(): void
+    public function testNoApplyWritesAStoreLabel(): void
     {
         $this->importWithLabels(dryRun: false, store: $this->createStore(self::FOREIGN_STORE_IDENTIFIER));
 
         foreach ($this->labelWrites as $write) {
             $this->assertStringStartsNotWith('store:', $write);
         }
-    }
-
-    /**
-     * A document whose entries carry a column it does not declare binds nothing for it and writes
-     * none of its labels. That is reported as the unmapped column it is rather than left out of the
-     * report, which is the one way a file's labels could go missing without a word.
-     */
-    public function testALabelColumnTheDocumentDoesNotDeclareIsReportedUnmapped(): void
-    {
-        $report = $this->applyWithoutDeclaredLabelColumns();
-
-        $this->assertSame(1, $report->getCount(ApplyOutcome::LABEL_UNMAPPED));
-        $this->assertSame(
-            [
-                'label column "DESCRIPTION_DE": the document carries labels under it but does not name'
-                . ' it among its label columns, so nothing was decided for it and its labels are skipped',
-            ],
-            $report->getNamed(ApplyOutcome::LABEL_UNMAPPED)
-        );
-        $this->assertSame(
-            [self::BOUND_LABEL_COLUMN],
-            array_map(
-                static fn (LabelColumnBinding $binding): string => $binding->getSourceColumn(),
-                $report->getLabelColumns()
-            )
-        );
-    }
-
-    /**
-     * The report is the whole of it: an undeclared column is named, never quietly bound behind the
-     * document's back, so nothing is written under a language nothing confirmed.
-     */
-    public function testAnUndeclaredLabelColumnIsReportedAndStillWritesNoLabel(): void
-    {
-        $this->applyWithoutDeclaredLabelColumns();
-
-        $this->assertSame([], $this->labelWrites);
-    }
-
-    /**
-     * The labelled fixture as a document that declares no label column at all, which is the shape a
-     * transform that rebuilds a document can leave behind.
-     */
-    private function applyWithoutDeclaredLabelColumns(): ApplyReport
-    {
-        $this->labelWrites = [];
-        $artifact = $this->createArtifact();
-        $artifact['groups'][0]['labels'] = [
-            self::BOUND_LABEL_COLUMN => ['title' => self::GERMAN_GROUP_TITLE],
-        ];
-        $parsed = (new ArtifactParser())->parse((string) json_encode($artifact, JSON_THROW_ON_ERROR));
-
-        $sections = [];
-        foreach (ArtifactSection::cases() as $section) {
-            if ($section !== ArtifactSection::STORE) {
-                $sections[$section->value] = $parsed->getEntries($section);
-            }
-        }
-
-        return $this->createReconciler(
-            groups: [$this->createGroup(self::GROUP_IDENTIFIER, self::GROUP_NAME, id: self::GROUP_ID)],
-            labelColumnBinder: $this->createLabelColumnBinder(),
-            labelWriter: new ArtifactLabelWriter(new ArtifactParser(), $this->createLabelPersister())
-        )->apply(
-            new ArtifactDocument(
-                $parsed->getStoreIdentifier(),
-                $parsed->getStoreName(),
-                $parsed->getStoreDescription(),
-                $sections
-            ),
-            $this->createStore(),
-            false
-        );
     }
 
     private function importWithLabels(bool $dryRun, ?StoreConfig $store = null): ImportReport
@@ -1937,8 +1775,11 @@ final class ReconcilerTest extends Unit
         $service = $this->createTransferService(
             $this->createReconciler(
                 groups: [$this->createGroup(self::GROUP_IDENTIFIER, self::GROUP_NAME, id: self::GROUP_ID)],
-                labelColumnBinder: $this->createLabelColumnBinder(),
-                labelWriter: new ArtifactLabelWriter(new ArtifactParser(), $this->createLabelPersister())
+                labelWriter: new ArtifactLabelWriter(
+                    new ArtifactParser(),
+                    $this->createLabelPersister(),
+                    $this->makeEmpty(OptionLabelPersisterInterface::class)
+                )
             ),
             $store
         );
@@ -1947,37 +1788,20 @@ final class ReconcilerTest extends Unit
     }
 
     /**
-     * One store of three label columns: one the map binds, one two letter column that is a language
-     * and a region at once, and one nothing reads.
+     * One group whose free metadata carries a German title pair beside a key the prefixes do not
+     * claim; the store entry carries nothing, because it cannot.
      *
      * @return array<string, mixed>
      */
     private function createArtifactWithLabels(): array
     {
         $artifact = $this->createArtifact();
-        $artifact['store']['labels'] = [
-            self::BOUND_LABEL_COLUMN => ['title' => 'ETIM DE'],
-            self::FOREIGN_LABEL_COLUMN => ['title' => 'ETIM ??'],
-        ];
-        $artifact['groups'][0]['labels'] = [
-            self::BOUND_LABEL_COLUMN => ['title' => self::GERMAN_GROUP_TITLE],
-            'BE' => ['title' => 'Belarusian or Belgian'],
+        $artifact['groups'][0][ArtifactField::CUSTOM_METADATA->value] = [
+            self::FREE_FORM_METADATA_KEY => self::FREE_FORM_METADATA_VALUE,
+            MetadataLabelCodecInterface::TITLE_PREFIX . 'de' => self::GERMAN_GROUP_TITLE,
         ];
 
         return $artifact;
-    }
-
-    private function createLabelColumnBinder(): LabelColumnBinderInterface
-    {
-        return new LabelColumnBinder(
-            new LabelColumnInference(),
-            $this->makeEmpty(LabelLocaleMapRepositoryInterface::class, [
-                'getMap' => ['description_de' => 'de'],
-            ]),
-            $this->makeEmpty(ToolResolverInterface::class, [
-                'getValidLanguages' => ['en', 'de', 'be', 'nl_BE'],
-            ])
-        );
     }
 
     private function createLabelPersister(): LabelPersisterInterface
@@ -2105,7 +1929,6 @@ final class ReconcilerTest extends Unit
         bool $subGroupNameIsTaken = false,
         bool $failingSubGroupWrite = false,
         ?KeyTypeEngineFitResolverInterface $keyTypeEngineFit = null,
-        ?LabelColumnBinderInterface $labelColumnBinder = null,
         ?ArtifactLabelWriterInterface $labelWriter = null,
     ): Reconciler {
         $storeRepository = $this->createMock(StoreRepositoryInterface::class);
@@ -2200,8 +2023,17 @@ final class ReconcilerTest extends Unit
             }
         );
         $groupRepository->method('saveFromArtifact')->willReturnCallback(
-            function (?GroupConfig $config, int $storeId, string $identifier, string $name): GroupConfig {
+            function (
+                ?GroupConfig $config,
+                int $storeId,
+                string $identifier,
+                string $name,
+                ?string $description = null,
+                bool $customMetadataSupplied = false,
+                ?array $customMetadata = null,
+            ): GroupConfig {
                 $this->recordWrite(sprintf('group:%s:%s', $identifier, $name));
+                $this->appliedGroupMetadata = $customMetadata;
                 $saved = $config ?? new GroupConfig();
                 $saved->setId(self::GROUP_ID);
 
@@ -2313,8 +2145,6 @@ final class ReconcilerTest extends Unit
                 $remapTrigger
             ),
             $diagnostics,
-            $labelWriter,
-            $labelColumnBinder ?? $this->stubLabelColumnBinder(),
             $collectionRepository,
             $connection ?? $this->makeEmpty(Connection::class),
             $groupRepository,
@@ -2333,17 +2163,6 @@ final class ReconcilerTest extends Unit
             $storeRepository,
             $subGroupRepository
         );
-    }
-
-    /**
-     * A binder that answers every file with no bindings at all, which is what a store with no
-     * confirmed locale map has and what the apply tests here are about.
-     */
-    private function stubLabelColumnBinder(): LabelColumnBinderInterface
-    {
-        return $this->makeEmpty(LabelColumnBinderInterface::class, [
-            'bind' => new LabelColumnBindings(new LabelColumnInference()),
-        ]);
     }
 
     /**

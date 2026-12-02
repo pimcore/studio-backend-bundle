@@ -14,25 +14,27 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
 /**
- * One label column of the file, and the translated title and description it carries for one entry.
+ * One language of one entry, and the translated title and description it carries there - the same
+ * value both directions use: import reads it out of the reserved metadata pairs, export writes it
+ * back into them.
  *
  * @internal
  */
 final readonly class ArtifactLabelText
 {
     public function __construct(
-        private string $sourceColumn,
+        private string $language,
         private ?string $title,
         private ?string $description,
     ) {
     }
 
     /**
-     * The column exactly as the file spells it, which is what the map is asked with and reported.
+     * The locale exactly as the file spells it, which is what the label row is written under.
      */
-    public function getSourceColumn(): string
+    public function getLanguage(): string
     {
-        return $this->sourceColumn;
+        return $this->language;
     }
 
     public function getTitle(): ?string
@@ -43,13 +45,5 @@ final readonly class ArtifactLabelText
     public function getDescription(): ?string
     {
         return $this->description;
-    }
-
-    /**
-     * Whether the column says nothing about this entry, in which case no row is written.
-     */
-    public function isEmpty(): bool
-    {
-        return $this->title === null && $this->description === null;
     }
 }

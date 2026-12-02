@@ -22,7 +22,9 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 interface ArtifactLabelWriterInterface
 {
     /**
-     * Writes an entry's labels in the languages the apply's bindings confirm; a dry run writes none.
+     * Writes an entry's labels - the languages its reserved metadata pairs name, and, on a key, the
+     * labels of its options. Each one is an upsert of its own, so a file carrying one language
+     * leaves the other languages of the same entity where they are. A dry run writes none.
      *
      * @param array<string, mixed> $entry
      *

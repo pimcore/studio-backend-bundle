@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfe
 /**
  * @internal
  */
+// PARKED with LabelColumnInference: nothing reads it since labels travel as metadata pairs.
 interface LabelColumnInferenceInterface
 {
     /**

@@ -34,6 +34,11 @@ final readonly class ArtifactParser implements ArtifactParserInterface
 {
     use JsonObjectShapeTrait;
 
+    public function __construct(
+        private MetadataLabelCodecInterface $metadataLabelCodec = new MetadataLabelCodec(),
+    ) {
+    }
+
     /**
      * The endpoints a relation section names its two sides by, per section.
      */
@@ -59,20 +64,10 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     private const string OPTIONAL_OBJECT = 'an object or null';
 
     /**
-     * Not OPTIONAL_OBJECT: a numeric column index decodes as a JSON list, so the check is per column.
+     * Not OPTIONAL_OBJECT: an option value that reads as a number decodes as a JSON list key, so
+     * the shape is checked per option rather than on the member as a whole.
      */
-    private const string OPTIONAL_LABEL_MAP = 'an object of label columns or null';
-
-    /**
-     * The sections whose entries may carry label columns: every level a label row addresses.
-     */
-    private const array LABELLED_SECTIONS = [
-        ArtifactSection::STORE->value,
-        ArtifactSection::SUB_GROUPS->value,
-        ArtifactSection::COLLECTIONS->value,
-        ArtifactSection::GROUPS->value,
-        ArtifactSection::KEYS->value,
-    ];
+    private const string OPTIONAL_OPTION_LABELS = 'an object of option labels or null';
 
     /**
      * Every field an entry of each section may carry, and the shape it has to arrive in. The whole
@@ -91,28 +86,24 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             ArtifactField::IDENTIFIER->value => self::REQUIRED_STRING,
             ArtifactField::NAME->value => self::REQUIRED_STRING,
             ArtifactField::DESCRIPTION->value => self::OPTIONAL_STRING,
-            ArtifactField::LABELS->value => self::OPTIONAL_LABEL_MAP,
         ],
         ArtifactSection::SUB_GROUPS->value => [
             ArtifactField::IDENTIFIER->value => self::REQUIRED_STRING,
             ArtifactField::NAME->value => self::REQUIRED_STRING,
             ArtifactField::DESCRIPTION->value => self::OPTIONAL_STRING,
             ArtifactField::CUSTOM_METADATA->value => self::OPTIONAL_OBJECT,
-            ArtifactField::LABELS->value => self::OPTIONAL_LABEL_MAP,
         ],
         ArtifactSection::COLLECTIONS->value => [
             ArtifactField::IDENTIFIER->value => self::REQUIRED_STRING,
             ArtifactField::NAME->value => self::REQUIRED_STRING,
             ArtifactField::DESCRIPTION->value => self::OPTIONAL_STRING,
             ArtifactField::CUSTOM_METADATA->value => self::OPTIONAL_OBJECT,
-            ArtifactField::LABELS->value => self::OPTIONAL_LABEL_MAP,
         ],
         ArtifactSection::GROUPS->value => [
             ArtifactField::IDENTIFIER->value => self::REQUIRED_STRING,
             ArtifactField::NAME->value => self::REQUIRED_STRING,
             ArtifactField::DESCRIPTION->value => self::OPTIONAL_STRING,
             ArtifactField::CUSTOM_METADATA->value => self::OPTIONAL_OBJECT,
-            ArtifactField::LABELS->value => self::OPTIONAL_LABEL_MAP,
         ],
         ArtifactSection::KEYS->value => [
             ArtifactField::IDENTIFIER->value => self::REQUIRED_STRING,
@@ -124,7 +115,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             ArtifactField::ENABLED->value => self::OPTIONAL_BOOL,
             ArtifactField::LOCALIZED->value => self::OPTIONAL_BOOL,
             ArtifactField::CUSTOM_METADATA->value => self::OPTIONAL_OBJECT,
-            ArtifactField::LABELS->value => self::OPTIONAL_LABEL_MAP,
+            ArtifactField::OPTION_LABELS->value => self::OPTIONAL_OPTION_LABELS,
         ],
         ArtifactSection::COLLECTION_GROUP_RELATIONS->value => [
             ArtifactField::COLLECTION->value => self::REQUIRED_STRING,
@@ -172,9 +163,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             $this->requireString($store, ArtifactField::IDENTIFIER->value, ArtifactSection::STORE->value),
             $this->requireString($store, ArtifactField::NAME->value, ArtifactSection::STORE->value),
             $this->readNullableString($store, ArtifactField::DESCRIPTION->value),
-            $sections,
-            $this->collectLabelColumns($store, $sections),
-            $store
+            $sections
         );
     }
 
@@ -201,7 +190,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             is_bool($enabled) ? $enabled : false,
             // the one optional column whose own NULL is a state: a key that states no flag
             is_bool($localized) ? $localized : null,
-            $this->readNullableArray($entry, ArtifactField::CUSTOM_METADATA->value, $section),
+            $this->readCustomMetadata($entry, ArtifactSection::KEYS),
             array_key_exists(ArtifactField::CUSTOM_METADATA->value, $entry)
         );
     }
@@ -325,7 +314,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
                 self::OPTIONAL_STRING => $value === null || is_string($value),
                 self::OPTIONAL_INT => $value === null || is_int($value),
                 self::OPTIONAL_BOOL => $value === null || is_bool($value),
-                self::OPTIONAL_LABEL_MAP => $value === null || is_array($value),
+                self::OPTIONAL_OPTION_LABELS => $value === null || is_array($value),
                 // OPTIONAL_OBJECT: an object, not merely an array, which a JSON list is too
                 default => $value === null || $this->isJsonObject($value),
             };
@@ -333,6 +322,61 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             if (!$valid) {
                 throw $this->invalidField($section->value, $field, $shape);
             }
+        }
+
+        $this->metadataLabelCodec->assertReservedPairs(
+            $this->readNullableArray($entry, ArtifactField::CUSTOM_METADATA->value, $section->value),
+            $section->value
+        );
+        $this->assertOptionLabelShape($entry, $section);
+    }
+
+    /**
+     * Every option label of a key entry: an object per option value, a string per language inside
+     * it. The option is addressed by the value it writes onto the object, which is why it is a
+     * member of its own rather than a reserved metadata prefix - `0.001 Ix` and `Automatic cut off`
+     * carry the dots and spaces a prefixed key would have to be parsed back out of.
+     *
+     * @param array<string, mixed> $entry
+     *
+     * @throws InvalidArgumentException
+     */
+    private function assertOptionLabelShape(array $entry, ArtifactSection $section): void
+    {
+        $optionLabels = $entry[ArtifactField::OPTION_LABELS->value] ?? null;
+
+        if (!is_array($optionLabels)) {
+            return;
+        }
+
+        foreach ($optionLabels as $optionValue => $texts) {
+            if (!$this->isJsonObject($texts)) {
+                throw $this->invalidOptionLabels(
+                    sprintf('carries something other than an object under "%s"', (string) $optionValue)
+                );
+            }
+
+            foreach ($texts as $language => $label) {
+                if (!$this->metadataLabelCodec->isLocale((string) $language)) {
+                    throw $this->invalidOptionLabels(sprintf(
+                        'names "%s" under "%s", which is not a locale',
+                        (string) $language,
+                        (string) $optionValue
+                    ));
+                }
+
+                if (!is_string($label)) {
+                    throw $this->invalidOptionLabels(sprintf(
+                        'needs a string in "%s" under "%s"',
+                        (string) $language,
+                        (string) $optionValue
+                    ));
+                }
+            }
+        }
+
+        if ($section !== ArtifactSection::KEYS && $optionLabels !== []) {
+            throw $this->invalidOptionLabels('is carried by an entry that is not a key');
         }
     }
 
@@ -405,87 +449,49 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     /**
      * {@inheritdoc}
      */
-    public function readLabels(array $entry): array
+    public function readCustomMetadata(array $entry, ArtifactSection $section): ?array
     {
-        $labels = $entry[ArtifactField::LABELS->value] ?? null;
+        return $this->metadataLabelCodec->stripReservedPairs(
+            $this->readNullableArray($entry, ArtifactField::CUSTOM_METADATA->value, $section->value)
+        );
+    }
 
-        if (!is_array($labels)) {
+    /**
+     * {@inheritdoc}
+     */
+    public function readMetadataLabels(array $entry, ArtifactSection $section): array
+    {
+        return $this->metadataLabelCodec->readReservedPairs(
+            $this->readNullableArray($entry, ArtifactField::CUSTOM_METADATA->value, $section->value)
+        );
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function readOptionLabels(array $entry): array
+    {
+        $this->assertOptionLabelShape($entry, ArtifactSection::KEYS);
+        $optionLabels = $entry[ArtifactField::OPTION_LABELS->value] ?? null;
+
+        if (!is_array($optionLabels)) {
             return [];
         }
 
-        $texts = [];
-        foreach ($labels as $sourceColumn => $text) {
-            $column = (string) $sourceColumn;
-
-            if (!$this->isJsonObject($text)) {
-                throw $this->invalidLabels(sprintf('carries something other than an object under "%s"', $column));
-            }
-
-            $texts[] = new ArtifactLabelText(
-                $column,
-                $this->readLabelText($text, ArtifactField::TITLE->value, $column),
-                $this->readLabelText($text, ArtifactField::DESCRIPTION->value, $column)
-            );
-        }
-
-        return $texts;
-    }
-
-    /**
-     * Every label column the file uses, collected while it is read so the map is asked once.
-     *
-     * @param array<string, mixed> $store
-     * @param array<string, array<string, array<string, mixed>>> $sections
-     *
-     * @return list<string>
-     *
-     * @throws InvalidArgumentException
-     */
-    private function collectLabelColumns(array $store, array $sections): array
-    {
-        $columns = [];
-        $seen = [];
-
-        foreach (self::LABELLED_SECTIONS as $section) {
-            $entries = $section === ArtifactSection::STORE->value ? [$store] : ($sections[$section] ?? []);
-
-            foreach ($entries as $entry) {
-                foreach ($this->readLabels($entry) as $text) {
-                    $column = $text->getSourceColumn();
-
-                    if (!array_key_exists($column, $seen)) {
-                        $seen[$column] = true;
-                        $columns[] = $column;
-                    }
-                }
+        $read = [];
+        foreach ($optionLabels as $optionValue => $texts) {
+            foreach ($texts as $language => $label) {
+                $read[(string) $optionValue][(string) $language] = (string) $label;
             }
         }
 
-        return $columns;
+        return $read;
     }
 
-    /**
-     * @param array<string, mixed> $text
-     *
-     * @throws InvalidArgumentException
-     */
-    private function readLabelText(array $text, string $field, string $sourceColumn): ?string
-    {
-        $value = $text[$field] ?? null;
-
-        if ($value !== null && !is_string($value)) {
-            throw $this->invalidLabels(
-                sprintf('needs a string or null in "%s" under "%s"', $field, $sourceColumn)
-            );
-        }
-
-        return $value;
-    }
-
-    private function invalidLabels(string $problem): InvalidArgumentException
+    private function invalidOptionLabels(string $problem): InvalidArgumentException
     {
         return new InvalidArgumentException(
-            sprintf('The "%s" of an entry %s.', ArtifactField::LABELS->value, $problem)
+            sprintf('The "%s" of a key entry %s.', ArtifactField::OPTION_LABELS->value, $problem)
         );
     }
 

@@ -315,24 +315,24 @@ services:
       $engineResolver: '@?Pimcore\Model\DataObject\Classificationstore\Engine\EngineResolver'
 
   #
-  # Label localization: the per store locale map
+  # Label transport: the reserved metadata pairs and the option label member
   #
 
-  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\LabelLocaleMapRepositoryInterface:
-    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\LabelLocaleMapRepository
-
+  # unused: parked with LabelColumnInference, which nothing reads any more (see that class)
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInferenceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference
 
-  # the deciding side of the map: it canonicalises through the same inference the binder reads it with
-  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelLocaleMapServiceInterface:
-    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelLocaleMapService
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodec
 
-  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinderInterface:
-    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinder
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\TransferLabelReaderInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\TransferLabelReader
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersister
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersisterInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersister
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter

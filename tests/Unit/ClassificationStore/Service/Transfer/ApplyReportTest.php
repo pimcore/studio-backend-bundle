@@ -15,7 +15,6 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinding;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use function array_keys;
 use function count;
@@ -30,8 +29,6 @@ use function sprintf;
  */
 final class ApplyReportTest extends Unit
 {
-    private const string UNREADABLE_COLUMN = 'Spalte 4';
-
     public function testTheCountsCoverEveryOutcome(): void
     {
         $report = new ApplyReport();
@@ -49,9 +46,6 @@ final class ApplyReportTest extends Unit
                 'removed',
                 'skipped',
                 'conflicts',
-                'labelBound',
-                'labelAmbiguous',
-                'labelUnmapped',
             ],
             array_keys($report->getCounts())
         );
@@ -94,36 +88,6 @@ final class ApplyReportTest extends Unit
         $report->record(ApplyOutcome::UPDATED, 'key "weight"');
 
         $this->assertSame(['key "weight"'], $report->getNamed(ApplyOutcome::UPDATED));
-    }
-
-    /**
-     * The label columns are kept as records beside the sentences, in the order they were recorded,
-     * and the cap is taken per state: a file of mostly bound columns cannot push the ones a person
-     * has to act on out of the list.
-     */
-    public function testTheKeptLabelColumnsAreCappedPerStateAndNotOverTheList(): void
-    {
-        $report = new ApplyReport();
-        $recorded = 500;
-
-        for ($i = 0; $i < $recorded; $i++) {
-            $report->keepLabelColumn(LabelColumnBinding::bound(sprintf('DESCRIPTION_%d', $i), 'de'));
-        }
-
-        $report->keepLabelColumn(LabelColumnBinding::unmapped(self::UNREADABLE_COLUMN));
-
-        $kept = $report->getLabelColumns();
-        $last = $kept[count($kept) - 1];
-
-        $this->assertLessThan($recorded, count($kept));
-        $this->assertSame('DESCRIPTION_0', $kept[0]->getSourceColumn());
-        $this->assertSame(self::UNREADABLE_COLUMN, $last->getSourceColumn());
-        $this->assertSame(ApplyOutcome::LABEL_UNMAPPED, $last->getOutcome());
-    }
-
-    public function testAReportDecidingNoLabelColumnKeepsNone(): void
-    {
-        $this->assertSame([], (new ApplyReport())->getLabelColumns());
     }
 
     public function testARecordedConflictMakesTheReportRefuse(): void

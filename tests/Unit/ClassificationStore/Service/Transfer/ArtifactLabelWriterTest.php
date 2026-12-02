@@ -18,16 +18,16 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Appl
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBinding;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnBindings;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersisterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use function sprintf;
 
 /**
- * Only a bound column is written, and a dry run writes nothing at all.
+ * What the reserved metadata pairs and the option label member become once an entry is written.
  *
  * @internal
  */
@@ -37,36 +37,77 @@ final class ArtifactLabelWriterTest extends Unit
 
     private const string GERMAN = 'de';
 
-    private const string BOUND_COLUMN = 'DESCRIPTION_DE';
-
-    private const string UNBOUND_COLUMN = 'BE';
-
     private const string TITLE = 'Gewicht';
+
+    private const string DESCRIPTION = 'Gewicht in kg';
+
+    /**
+     * The free-form key the reserved prefixes must not claim.
+     */
+    private const string FREE_FORM_KEY = 'title.de';
+
+    private const string FREE_FORM_VALUE = 'nicht der Titel';
+
+    private const string OPTION_VALUE = 'alloy';
 
     /**
      * @var list<string>
      */
     private array $written = [];
 
-    public function testOnlyABoundColumnIsWritten(): void
+    /**
+     * @var list<string>
+     */
+    private array $optionsWritten = [];
+
+    public function testAReservedPairBecomesALabelRow(): void
     {
-        $writer = $this->createWriter();
-
-        $writer->writeLabels($this->createContext(), ArtifactSection::KEYS, self::ENTITY_ID, $this->createEntry());
-
-        $this->assertSame(
-            [sprintf('key:%d:%s:%s:Weight in kg', self::ENTITY_ID, self::GERMAN, self::TITLE)],
-            $this->written
+        $this->createWriter()->writeLabels(
+            $this->createContext(),
+            ArtifactSection::KEYS,
+            self::ENTITY_ID,
+            $this->createEntry()
         );
+
+        $this->assertSame([$this->expect(LabelEntityType::Key)], $this->written);
+    }
+
+    /**
+     * A bare `title.de` is somebody else's free metadata; consuming it would be data loss.
+     */
+    public function testAFreeFormMetadataKeyIsNotReadAsALabel(): void
+    {
+        $this->createWriter()->writeLabels(
+            $this->createContext(),
+            ArtifactSection::KEYS,
+            self::ENTITY_ID,
+            [ArtifactField::CUSTOM_METADATA->value => [self::FREE_FORM_KEY => self::FREE_FORM_VALUE]]
+        );
+
+        $this->assertSame([], $this->written);
     }
 
     public function testADryRunWritesNoLabel(): void
     {
-        $writer = $this->createWriter();
-
-        $writer->writeLabels(
+        $this->createWriter()->writeLabels(
             $this->createContext(dryRun: true),
             ArtifactSection::KEYS,
+            self::ENTITY_ID,
+            $this->createEntry()
+        );
+
+        $this->assertSame([], $this->written);
+        $this->assertSame([], $this->optionsWritten);
+    }
+
+    /**
+     * The store carries no `customMetadata`, so it is no longer a level a label travels at.
+     */
+    public function testTheStoreIsNotALocalizedLevel(): void
+    {
+        $this->createWriter()->writeLabels(
+            $this->createContext(),
+            ArtifactSection::STORE,
             self::ENTITY_ID,
             $this->createEntry()
         );
@@ -81,7 +122,6 @@ final class ArtifactLabelWriterTest extends Unit
     public function testEachSectionIsWrittenUnderItsOwnEntityType(): void
     {
         $sections = [
-            ArtifactSection::STORE->value => LabelEntityType::Store,
             ArtifactSection::SUB_GROUPS->value => LabelEntityType::SubGroup,
             ArtifactSection::COLLECTIONS->value => LabelEntityType::Collection,
             ArtifactSection::GROUPS->value => LabelEntityType::Group,
@@ -97,33 +137,77 @@ final class ArtifactLabelWriterTest extends Unit
                 $this->createEntry()
             );
 
-            $this->assertSame(
-                [sprintf('%s:%d:%s:%s:Weight in kg', $entityType->value, self::ENTITY_ID, self::GERMAN, self::TITLE)],
-                $this->written
-            );
+            $this->assertSame([$this->expect($entityType)], $this->written);
         }
     }
 
     /**
-     * A bound column that says nothing about this entry leaves no empty row behind.
+     * A map that names no language leaves no empty row behind.
      */
-    public function testABoundColumnCarryingNothingWritesNoRow(): void
+    public function testAMapWithNoReservedPairWritesNoRow(): void
     {
-        $writer = $this->createWriter();
-
-        $writer->writeLabels(
+        $this->createWriter()->writeLabels(
             $this->createContext(),
             ArtifactSection::KEYS,
             self::ENTITY_ID,
-            ['labels' => [self::BOUND_COLUMN => []]]
+            [ArtifactField::CUSTOM_METADATA->value => ['erp' => 'SAP']]
         );
 
         $this->assertSame([], $this->written);
     }
 
+    public function testOptionLabelsAreWrittenPerOptionAndLanguage(): void
+    {
+        $this->createWriter()->writeLabels(
+            $this->createContext(),
+            ArtifactSection::KEYS,
+            self::ENTITY_ID,
+            $this->createEntry()
+        );
+
+        $this->assertSame(
+            [
+                sprintf('%d:%s:de:Leichtmetall', self::ENTITY_ID, self::OPTION_VALUE),
+                sprintf('%d:%s:fr:Métal léger', self::ENTITY_ID, self::OPTION_VALUE),
+            ],
+            $this->optionsWritten
+        );
+    }
+
+    /**
+     * Only a key has options, so no other level may write one.
+     */
+    public function testOnlyAKeyWritesOptionLabels(): void
+    {
+        $this->createWriter()->writeLabels(
+            $this->createContext(),
+            ArtifactSection::GROUPS,
+            self::ENTITY_ID,
+            $this->createEntry()
+        );
+
+        $this->assertSame([], $this->optionsWritten);
+    }
+
     private function createWriter(): ArtifactLabelWriter
     {
-        return new ArtifactLabelWriter(new ArtifactParser(), $this->createPersister());
+        return new ArtifactLabelWriter(
+            new ArtifactParser(),
+            $this->createPersister(),
+            $this->createOptionPersister()
+        );
+    }
+
+    private function expect(LabelEntityType $entityType): string
+    {
+        return sprintf(
+            '%s:%d:%s:%s:%s',
+            $entityType->value,
+            self::ENTITY_ID,
+            self::GERMAN,
+            self::TITLE,
+            self::DESCRIPTION
+        );
     }
 
     /**
@@ -132,26 +216,21 @@ final class ArtifactLabelWriterTest extends Unit
     private function createEntry(): array
     {
         return [
-            'labels' => [
-                self::BOUND_COLUMN => ['title' => self::TITLE, 'description' => 'Weight in kg'],
-                self::UNBOUND_COLUMN => ['title' => 'Вага'],
+            ArtifactField::CUSTOM_METADATA->value => [
+                'erp' => 'SAP',
+                self::FREE_FORM_KEY => self::FREE_FORM_VALUE,
+                MetadataLabelCodecInterface::TITLE_PREFIX . self::GERMAN => self::TITLE,
+                MetadataLabelCodecInterface::DESCRIPTION_PREFIX . self::GERMAN => self::DESCRIPTION,
+            ],
+            ArtifactField::OPTION_LABELS->value => [
+                self::OPTION_VALUE => ['de' => 'Leichtmetall', 'fr' => 'Métal léger'],
             ],
         ];
     }
 
     private function createContext(bool $dryRun = false): ApplyContext
     {
-        $inference = new LabelColumnInference();
-        $context = new ApplyContext($dryRun, new ApplyReport());
-        $context->setLabelBindings(new LabelColumnBindings($inference, [
-            $inference->canonicalize(self::BOUND_COLUMN) => LabelColumnBinding::bound(
-                self::BOUND_COLUMN,
-                self::GERMAN
-            ),
-            $inference->canonicalize(self::UNBOUND_COLUMN) => LabelColumnBinding::unmapped(self::UNBOUND_COLUMN),
-        ]));
-
-        return $context;
+        return new ApplyContext($dryRun, new ApplyReport());
     }
 
     private function createPersister(): LabelPersisterInterface
@@ -172,6 +251,15 @@ final class ArtifactLabelWriterTest extends Unit
                     (string) $title,
                     (string) $description
                 );
+            },
+        ]);
+    }
+
+    private function createOptionPersister(): OptionLabelPersisterInterface
+    {
+        return $this->makeEmpty(OptionLabelPersisterInterface::class, [
+            'persist' => function (int $keyId, string $optionValue, string $language, string $label): void {
+                $this->optionsWritten[] = sprintf('%d:%s:%s:%s', $keyId, $optionValue, $language, $label);
             },
         ]);
     }

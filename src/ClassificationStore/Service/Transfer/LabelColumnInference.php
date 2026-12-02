@@ -29,6 +29,8 @@ use function trim;
  *
  * @internal
  */
+// PARKED: unused since labels travel as reserved metadata pairs; the only code that knows 81 of
+// 248 region codes also parse as languages, which a human-authored spreadsheet importer would need.
 final readonly class LabelColumnInference implements LabelColumnInferenceInterface
 {
     private const string SEPARATOR = '_';

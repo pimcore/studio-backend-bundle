@@ -22,10 +22,11 @@ use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 final readonly class ArtifactLabelWriter implements ArtifactLabelWriterInterface
 {
     /**
-     * The label entity each section's entries are addressed as.
+     * The label entity each section's entries are addressed as. The store is not among them: it
+     * carries no `customMetadata` and so cannot carry a label pair, and its translated name is
+     * only ever seen in the configuration list.
      */
     private const array SECTION_ENTITY_TYPES = [
-        ArtifactSection::STORE->value => LabelEntityType::Store,
         ArtifactSection::SUB_GROUPS->value => LabelEntityType::SubGroup,
         ArtifactSection::COLLECTIONS->value => LabelEntityType::Collection,
         ArtifactSection::GROUPS->value => LabelEntityType::Group,
@@ -35,6 +36,7 @@ final readonly class ArtifactLabelWriter implements ArtifactLabelWriterInterface
     public function __construct(
         private ArtifactParserInterface $artifactParser,
         private LabelPersisterInterface $labelPersister,
+        private OptionLabelPersisterInterface $optionLabelPersister,
     ) {
     }
 
@@ -49,22 +51,25 @@ final readonly class ArtifactLabelWriter implements ArtifactLabelWriterInterface
             return;
         }
 
-        $bindings = $context->getLabelBindings();
-
-        foreach ($this->artifactParser->readLabels($entry) as $text) {
-            $language = $bindings->languageOf($text->getSourceColumn());
-
-            if ($language === null || $text->isEmpty()) {
-                continue;
-            }
-
+        foreach ($this->artifactParser->readMetadataLabels($entry, $section) as $text) {
+            // an upsert on (entityType, entityId, language), which is what lets per language imports compose
             $this->labelPersister->persist(
                 $entityType,
                 $entityId,
-                $language,
+                $text->getLanguage(),
                 $text->getTitle(),
                 $text->getDescription()
             );
+        }
+
+        if ($section !== ArtifactSection::KEYS) {
+            return;
+        }
+
+        foreach ($this->artifactParser->readOptionLabels($entry) as $optionValue => $texts) {
+            foreach ($texts as $language => $label) {
+                $this->optionLabelPersister->persist($entityId, (string) $optionValue, (string) $language, $label);
+            }
         }
     }
 }

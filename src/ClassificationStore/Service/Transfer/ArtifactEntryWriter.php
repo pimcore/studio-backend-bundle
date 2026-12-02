@@ -283,7 +283,9 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         $name = (string) $entry[ArtifactField::NAME->value];
         $description = $this->matcher->readNullableString($entry, ArtifactField::DESCRIPTION->value);
         $customMetadataSupplied = array_key_exists(ArtifactField::CUSTOM_METADATA->value, $entry);
-        $customMetadata = $entry[ArtifactField::CUSTOM_METADATA->value] ?? null;
+        // the reserved label pairs are routed out here: the column is written wholesale, so leaving
+        // them in would make a one language file replace the map and drop the other languages
+        $customMetadata = $this->artifactParser->readCustomMetadata($entry, $section);
         $label = $this->diagnostics->label($section, $name);
 
         // the file declares it, which is what a reference to it from a later section asks about

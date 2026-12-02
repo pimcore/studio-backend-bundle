@@ -110,8 +110,6 @@ final class ApplyContext
 
     private ?int $storeId = null;
 
-    private ?LabelColumnBindings $labelBindings = null;
-
     public function __construct(
         private readonly bool $dryRun,
         private readonly ApplyReport $report,
@@ -137,19 +135,6 @@ final class ApplyContext
     public function setStoreId(?int $storeId): void
     {
         $this->storeId = $storeId;
-    }
-
-    /**
-     * What this apply decided about the label columns; a run that set none binds and writes none.
-     */
-    public function getLabelBindings(): LabelColumnBindings
-    {
-        return $this->labelBindings ??= new LabelColumnBindings(new LabelColumnInference());
-    }
-
-    public function setLabelBindings(LabelColumnBindings $labelBindings): void
-    {
-        $this->labelBindings = $labelBindings;
     }
 
     /**
@@ -205,16 +190,6 @@ final class ApplyContext
         if ($this->onDecision !== null) {
             ($this->onDecision)(sprintf('%s: %s', $outcome->value, $entry));
         }
-    }
-
-    /**
-     * Records one label column both ways: as the sentence every caller of this report renders, and
-     * as the record a caller reads fields off ({@see ApplyReport::keepLabelColumn()}).
-     */
-    public function recordLabelColumn(LabelColumnBinding $binding): void
-    {
-        $this->record($binding->getOutcome(), $binding->describe());
-        $this->report->keepLabelColumn($binding);
     }
 
     public function register(ArtifactSection $section, string $identifier, int $id): void

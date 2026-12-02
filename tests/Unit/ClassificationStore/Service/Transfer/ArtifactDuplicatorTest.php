@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParserInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGeneratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use function array_keys;
@@ -59,11 +60,7 @@ final class ArtifactDuplicatorTest extends Unit
 
     private const string KEY_FRESH = '01GENERATED4';
 
-    private const string STORE_LABEL_COLUMN = 'DESCRIPTION_DE';
-
-    private const string GROUP_LABEL_COLUMN = 'fr-FR';
-
-    private const string GERMAN_STORE_TITLE = 'ETIM DE';
+    private const string FRENCH = 'fr';
 
     private const string FRENCH_GROUP_TITLE = 'Mesures';
 
@@ -169,58 +166,17 @@ final class ArtifactDuplicatorTest extends Unit
     }
 
     /**
-     * The label columns are the file's, not the identifiers', so the duplicate reports the same
-     * ones the file does. A duplicate that reported none had the apply bind none, write none and
-     * name none - every translation in the file gone without a line about it.
-     */
-    public function testTheLabelColumnsOfTheFileAreCarriedIntoTheDuplicate(): void
-    {
-        $duplicated = $this->duplicate($this->createArtifactWithLabels());
-
-        $this->assertSame(
-            [self::STORE_LABEL_COLUMN, self::GROUP_LABEL_COLUMN],
-            $duplicated->getLabelColumns()
-        );
-    }
-
-    /**
-     * The store entry is carried with its labels; whether a duplicate writes them is the apply's
-     * decision, not this one's.
-     */
-    public function testTheStoreEntryIsCarriedWithItsLabels(): void
-    {
-        $duplicated = $this->duplicate($this->createArtifactWithLabels());
-
-        $this->assertSame(
-            [self::STORE_LABEL_COLUMN => [ArtifactField::TITLE->value => self::GERMAN_STORE_TITLE]],
-            $duplicated->getStoreEntry()[ArtifactField::LABELS->value]
-        );
-    }
-
-    /**
-     * The per entry labels ride along with the entry the rekeying copies - asserted rather than
-     * assumed, because a duplicate that lost them would lose them under a report that says the
-     * columns were bound.
+     * The reserved label pairs ride along with the entry the rekeying copies - asserted rather than
+     * assumed, because a label is a translation of the entry, not of the identifier it is held under.
      */
     public function testAnEntryKeepsItsLabelsUnderTheFreshIdentifier(): void
     {
         $entries = $this->duplicate($this->createArtifactWithLabels())->getEntries(ArtifactSection::GROUPS);
 
         $this->assertSame(
-            [self::GROUP_LABEL_COLUMN => [ArtifactField::TITLE->value => self::FRENCH_GROUP_TITLE]],
-            $entries[self::GROUP_FRESH][ArtifactField::LABELS->value]
+            [MetadataLabelCodecInterface::TITLE_PREFIX . self::FRENCH => self::FRENCH_GROUP_TITLE],
+            $entries[self::GROUP_FRESH][ArtifactField::CUSTOM_METADATA->value]
         );
-    }
-
-    /**
-     * The two halves agree: nothing the duplicate's entries carry is missing from what it declares,
-     * which is the state the apply reports a label column out of.
-     */
-    public function testTheDuplicateDeclaresEveryLabelColumnItsEntriesCarry(): void
-    {
-        $duplicated = $this->duplicate($this->createArtifactWithLabels());
-
-        $this->assertSame([], $duplicated->findUndeclaredLabelColumns());
     }
 
     /**
@@ -245,18 +201,15 @@ final class ArtifactDuplicatorTest extends Unit
     }
 
     /**
-     * The same file with one label column on the store and another on the group.
+     * The same file with one reserved label pair on the group.
      *
      * @return array<string, mixed>
      */
     private function createArtifactWithLabels(): array
     {
         $artifact = $this->createArtifact();
-        $artifact[ArtifactSection::STORE->value][ArtifactField::LABELS->value] = [
-            self::STORE_LABEL_COLUMN => [ArtifactField::TITLE->value => self::GERMAN_STORE_TITLE],
-        ];
-        $artifact[ArtifactSection::GROUPS->value][0][ArtifactField::LABELS->value] = [
-            self::GROUP_LABEL_COLUMN => [ArtifactField::TITLE->value => self::FRENCH_GROUP_TITLE],
+        $artifact[ArtifactSection::GROUPS->value][0][ArtifactField::CUSTOM_METADATA->value] = [
+            MetadataLabelCodecInterface::TITLE_PREFIX . self::FRENCH => self::FRENCH_GROUP_TITLE,
         ];
 
         return $artifact;
