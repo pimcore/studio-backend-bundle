@@ -125,8 +125,16 @@ final class ElementTreeWidgetConfig extends WidgetConfig
         return $this->contextPermissions;
     }
 
-    public function isWriteable(): bool
+    public function getIsWriteable(): bool
     {
         return $this->isWriteable;
+    }
+
+    /**
+     * Kept beside getIsWriteable(): it serializes as `writeable`, which existing API clients read.
+     */
+    public function isWriteable(): bool
+    {
+        return $this->getIsWriteable();
     }
 }

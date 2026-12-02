@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Mcp\Controller;
 
 use Mcp\Server\Transport\Http\Middleware\CorsMiddleware;
-use Mcp\Server\Transport\Http\Middleware\ProtocolVersionMiddleware;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Dto\McpServerDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Exception\InsufficientMcpScopeException;
@@ -78,12 +77,9 @@ final readonly class McpServerController
     public function __invoke(Request $request, string $server): Response
     {
         $definition = $this->resolveServer($server);
+        $user = $this->securityService->getCurrentUser();
 
-        $mayConnect = $this->accessResolver->isAllowed(
-            $definition,
-            McpServerCapability::Access,
-            $this->securityService->getCurrentUser()
-        );
+        $mayConnect = $this->accessResolver->isAllowed($definition, McpServerCapability::Access, $user);
         if (!$mayConnect) {
             throw new AccessDeniedHttpException(
                 sprintf('You are not allowed to use the MCP server "%s".', $server)
@@ -100,20 +96,22 @@ final readonly class McpServerController
             throw new AccessDeniedHttpException($exception->getMessage(), $exception);
         }
 
+        // A session serves the principal that opened it. The user id stays the same when a token is renewed.
+        $psrRequest = $this->httpMessageFactory->createRequest($request)
+            ->withAttribute(StreamableHttpTransport::PRINCIPAL_ATTRIBUTE, (string) $user->getId());
+
         // An explicit middleware stack is passed because the SDK's default also installs
         // DnsRebindingProtectionMiddleware, which literally matches Host/Origin against
         // {localhost, 127.0.0.1, [::1]} and 403s anything else — incompatible with a
         // reverse-proxy topology. Host validation is Pimcore's TRUSTED_HOSTS instead,
-        // enforced in kernel.request before this controller runs.
+        // enforced in kernel.request before this controller runs. The MCP-Protocol-Version check
+        // is not listed: the transport applies it itself.
         $transport = new StreamableHttpTransport(
-            request: $this->httpMessageFactory->createRequest($request),
+            request: $psrRequest,
             responseFactory: $this->responseFactory,
             streamFactory: $this->streamFactory,
             logger: $this->logger,
-            middleware: [
-                new CorsMiddleware(),
-                new ProtocolVersionMiddleware(),
-            ],
+            middleware: [new CorsMiddleware()],
         );
 
         $response = $this->serverFactory->createServer($definition)->run($transport);

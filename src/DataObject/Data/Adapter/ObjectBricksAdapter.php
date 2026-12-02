@@ -49,6 +49,12 @@ final readonly class ObjectBricksAdapter implements
 {
     use ValidateObjectDataTrait;
 
+    /**
+     * Nested reads (bricks, field collections, blocks) carry the user of the context into their children,
+     * so a caller without a Studio session can read them. Probed by the portal with defined().
+     */
+    public const bool PORTAL_NESTED_READ_USER = true;
+
     public function __construct(
         private DataAdapterServiceInterface $dataAdapterService,
         private DataServiceInterface $dataService,
@@ -121,7 +127,7 @@ final readonly class ObjectBricksAdapter implements
                 $object,
                 $val,
                 $fd,
-                new FieldContextData($brick),
+                new FieldContextData($brick, user: $contextData?->getUser()),
             ),
         );
     }
@@ -150,10 +156,11 @@ final readonly class ObjectBricksAdapter implements
                 continue;
             }
 
-            $contextData = new FieldContextData(
+            $brickContextData = new FieldContextData(
                 $brick,
                 $contextData?->getLanguage(),
-                resolveInheritedValue: $contextData?->shouldResolveInheritedValue() ?? false
+                resolveInheritedValue: $contextData?->shouldResolveInheritedValue() ?? false,
+                user: $contextData?->getUser(),
             );
             foreach ($brickDefinition->getFieldDefinitions() as $definition) {
                 $fieldName = $definition->getName();
@@ -161,7 +168,7 @@ final readonly class ObjectBricksAdapter implements
                     $object,
                     $definition,
                     $fieldName,
-                    $contextData
+                    $brickContextData
                 );
             }
         }

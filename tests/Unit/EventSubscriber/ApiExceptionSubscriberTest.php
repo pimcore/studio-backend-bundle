@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ValidationErrorPath;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ValidationFailedError;
 use Pimcore\Bundle\StudioBackendBundle\EventSubscriber\ApiExceptionSubscriber;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\RateLimitException;
 use Pimcore\Model\Element\StructuredValidationException;
 use Pimcore\Model\Element\ValidationMessageKey;
@@ -54,6 +55,22 @@ final class ApiExceptionSubscriberTest extends Unit
 
         $this->assertNotNull($event->getResponse());
         $this->assertSame(404, $event->getResponse()->getStatusCode());
+    }
+
+    public function testInvalidArgumentOnAStudioPathIsAnsweredAsUnprocessable(): void
+    {
+        $event = $this->createEvent(
+            '/pimcore-studio/api/assets',
+            new InvalidArgumentException('Date metadata must be a timestamp')
+        );
+
+        $this->createSubscriber()->onKernelException($event);
+
+        $response = $event->getResponse();
+        $this->assertInstanceOf(JsonResponse::class, $response);
+        $this->assertSame(422, $response->getStatusCode());
+        $payload = json_decode((string)$response->getContent(), true);
+        $this->assertSame('Date metadata must be a timestamp', $payload['message']);
     }
 
     /**

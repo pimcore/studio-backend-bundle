@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ManyToOneRelationAdapter;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Model\Asset\Image;
@@ -151,7 +152,8 @@ final class ManyToOneRelationAdapterTest extends Unit
                     null,
                     $hasViewAccess
                 ),
-            ])
+            ]),
+            new TargetRefusalService()
         );
 
         return $adapter->normalize(

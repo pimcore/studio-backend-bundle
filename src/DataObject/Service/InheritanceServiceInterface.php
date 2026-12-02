@@ -18,21 +18,26 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\InheritanceData;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\UserInterface;
 
 /**
- * @internal
+ * Resolves where a data object field's value comes from (the object itself or a parent) and the inherited value.
+ * Supported for other bundles, see doc/03_Extending/06_Data_Objects/03_Using_Data_Services_in_Bundles.md.
  */
 interface InheritanceServiceInterface
 {
     /**
      * @param bool $resolveInheritedValues also resolve InheritanceData::getInheritedValue() for every field
+     * @param UserInterface|null $user whose permissions apply (e.g. the allowed languages); null uses the current
+     *                                 Studio user
      *
      * @throws NotFoundException
      */
     public function getInheritanceData(
         Concrete $object,
         array $fieldDefinitions,
-        bool $resolveInheritedValues = false
+        bool $resolveInheritedValues = false,
+        ?UserInterface $user = null
     ): array;
 
     /**

@@ -18,9 +18,11 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SearchPreviewDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\AssetPreviewDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
@@ -43,11 +45,13 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
 {
     use AssetPreviewDataTrait;
     use ElementProviderTrait;
+    use TargetIdTrait;
 
     public function __construct(
         private AssetResolverInterface $assetResolver,
         private DataServiceInterface $dataService,
-        private ElementDataServiceInterface $elementDataService
+        private ElementDataServiceInterface $elementDataService,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -62,14 +66,16 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
     ): ?Video {
         $adapterData = $data[$key] ?? null;
         if (!is_array($adapterData)) {
+            if (!empty($adapterData)) {
+                $this->targetRefusalService->refuse($key, $adapterData);
+            }
+
             return null;
         }
 
-        $type = $adapterData['type'] ?? null;
-        $poster = $adapterData['poster'] ?? null;
-        if ($type === ElementTypes::TYPE_ASSET) {
-            $adapterData['data'] = $this->resolveAssetIfNeeded($type, $adapterData['data']['id'] ?? null);
-            $adapterData['poster'] = $this->getAssetById($poster ? $poster['id'] : null);
+        if (($adapterData['type'] ?? null) === ElementTypes::TYPE_ASSET && !empty($adapterData['data'])) {
+            $adapterData['data'] = $this->resolveAsset($key, $adapterData['data']);
+            $adapterData['poster'] = $this->resolveAsset($key, $adapterData['poster'] ?? null);
         }
 
         // Mirror Video::getDataFromEditmode(): without an actual video there is no value, so that a
@@ -101,11 +107,6 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
         return $data;
     }
 
-    private function resolveAssetIfNeeded(?string $type, ?int $id): ?Asset
-    {
-        return ($type === ElementTypes::TYPE_ASSET) ? $this->getAssetById($id) : null;
-    }
-
     private function createVideoObject(array $adapterData): Video
     {
         $video = new Video();
@@ -118,9 +119,19 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
         return $video;
     }
 
-    private function getAssetById(?int $id): ?Asset
+    private function resolveAsset(string $key, mixed $assetData): ?Asset
     {
-        return $id ? $this->assetResolver->getById($id) : null;
+        if ($this->namesNoTarget($assetData)) {
+            return null;
+        }
+
+        $id = is_array($assetData) ? $this->toTargetId($assetData['id']) : null;
+        $asset = $id === null ? null : $this->assetResolver->getById($id);
+        if ($asset === null) {
+            $this->targetRefusalService->refuse($key, $assetData);
+        }
+
+        return $asset;
     }
 
     public function normalize(mixed $value, Data $fieldDefinition): mixed

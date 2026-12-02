@@ -113,7 +113,12 @@ final readonly class DataService implements DataServiceInterface
         mixed $value,
         Data $fieldDefinition,
         ?FieldContextData $contextData = null,
+        ?UserInterface $user = null,
     ): mixed {
+        if ($user !== null) {
+            $contextData = ($contextData ?? new FieldContextData())->withUser($user);
+        }
+
         return $this->resolveDetailValue($this->dataAdapterService, $object, $value, $fieldDefinition, $contextData);
     }
 

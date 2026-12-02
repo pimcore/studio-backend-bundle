@@ -23,9 +23,11 @@ use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as FieldCollectio
 use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\DataObject\Objectbrick;
 use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData;
+use Pimcore\Model\UserInterface;
 
 /**
- * @internal
+ * Where a field value lives (container, language, classification store key) and how it is read.
+ * Part of the signatures of DataServiceInterface and InheritanceServiceInterface.
  */
 final readonly class FieldContextData
 {
@@ -40,6 +42,7 @@ final readonly class FieldContextData
         private ?string $containerBrickType = null,
         private bool $historicalVersion = false,
         private ?QualifiedValue $classificationStoreValue = null,
+        private ?UserInterface $user = null,
     ) {
     }
 
@@ -79,6 +82,32 @@ final readonly class FieldContextData
     public function isHistoricalVersion(): bool
     {
         return $this->historicalVersion;
+    }
+
+    /**
+     * The user whose permissions apply, for callers without a Studio session (e.g. the portal).
+     * Null means the adapters use the current user.
+     */
+    public function getUser(): ?UserInterface
+    {
+        return $this->user;
+    }
+
+    public function withUser(?UserInterface $user): self
+    {
+        return new self(
+            $this->contextObject,
+            $this->language,
+            $this->classificationStoreGroupId,
+            $this->classificationStoreKeyId,
+            $this->legacyParameters,
+            $this->resolveInheritedValue,
+            $this->containerFieldName,
+            $this->containerBrickType,
+            $this->historicalVersion,
+            $this->classificationStoreValue,
+            $user,
+        );
     }
 
     /**
@@ -183,6 +212,7 @@ final readonly class FieldContextData
             containerFieldName: $containerFieldName,
             containerBrickType: $containerBrickType,
             historicalVersion: $this->historicalVersion,
+            user: $this->user,
         );
     }
 
