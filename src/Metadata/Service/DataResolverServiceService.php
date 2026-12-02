@@ -96,12 +96,13 @@ final readonly class DataResolverServiceService implements DataResolverServiceIn
 
         try {
             $value = $definition === null ? $data : $definition->denormalize($data);
+            $stored = $this->convertForStorage($definition, $value, $customMetadata);
         } catch (TypeError $exception) {
             // e.g. the user data definition declares an int as result
             throw $this->createRefusal($customMetadata, $exception);
         }
 
-        if (!is_scalar($this->convertForStorage($definition, $value, $customMetadata))) {
+        if (!is_scalar($stored)) {
             throw $this->createRefusal($customMetadata);
         }
 

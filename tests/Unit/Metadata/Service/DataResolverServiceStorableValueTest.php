@@ -139,6 +139,24 @@ final class DataResolverServiceStorableValueTest extends Unit
         $this->denormalize($definition, ['id' => 5]);
     }
 
+    /**
+     * @throws Exception
+     */
+    public function testRefusesAListTheStorageConversionCannotTake(): void
+    {
+        $definition = new class() extends Data {
+            public function getDataForResource(mixed $data, array $params = []): ?int
+            {
+                return $data;
+            }
+        };
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('of metadata "title" cannot be stored');
+
+        $this->denormalize($definition, ['x']);
+    }
+
     private static function integerDefinition(): Data
     {
         return new class() extends Data {
