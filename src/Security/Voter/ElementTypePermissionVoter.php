@@ -31,13 +31,6 @@ final class ElementTypePermissionVoter extends Voter
 {
     use RequestTrait;
 
-    private const array TYPE_TO_PERMISSION = [
-        ElementTypes::TYPE_ASSET => UserPermissions::ASSETS->value,
-        ElementTypes::TYPE_DOCUMENT => UserPermissions::DOCUMENTS->value,
-        ElementTypes::TYPE_DATA_OBJECT => UserPermissions::DATA_OBJECTS->value,
-        ElementTypes::TYPE_OBJECT => UserPermissions::DATA_OBJECTS->value,
-    ];
-
     public function __construct(
         private readonly RequestStack $requestStack,
         private readonly SecurityServiceInterface $securityService
@@ -60,11 +53,11 @@ final class ElementTypePermissionVoter extends Voter
     {
         $elementType = $this->getElementTypeFromRequest();
 
-        if (!$elementType || !array_key_exists($elementType, self::TYPE_TO_PERMISSION)) {
+        if (!$elementType || !array_key_exists($elementType, ElementTypes::TYPE_TO_USER_PERMISSION)) {
             return false;
         }
 
-        return $this->securityService->getCurrentUser()->isAllowed(self::TYPE_TO_PERMISSION[$elementType]);
+        return $this->securityService->getCurrentUser()->isAllowed(ElementTypes::TYPE_TO_USER_PERMISSION[$elementType]);
     }
 
     private function getElementTypeFromRequest(): string
