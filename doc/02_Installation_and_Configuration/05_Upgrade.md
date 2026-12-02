@@ -3,18 +3,65 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
+  `^0.7 || ^0.8 || ^0.9`).
+  - Update with `composer update -W`, so that a locked older SDK is replaced.
+  - mcp/sdk 0.10 moved its classes without aliases. Change the imports in your own tools and servers:
+
+    | Before | After |
+    |---|---|
+    | `Mcp\Capability\Attribute\McpTool` | `Mcp\Server\Capability\Attribute\McpTool` |
+    | `Mcp\Capability\Attribute\Schema` | `Mcp\Server\Capability\Attribute\Schema` |
+    | `Mcp\Capability\*` | `Mcp\Server\Capability\*` |
+    | `Mcp\Server` (the class) | `Mcp\Server\Server` |
+    | `Mcp\Event\*` | `Mcp\Server\Event\*` |
+    | `Mcp\JsonRpc\MessageFactory` | `Mcp\Schema\MessageFactory` |
+    | `Mcp\Exception\ToolCallException` | `Mcp\Server\Exception\ToolCallException` |
+    | `Mcp\Exception\*` | `Mcp\Server\Exception\*`, `Mcp\Client\Exception\*` or `Mcp\Schema\Exception\*` |
+
+    The result and content classes under `Mcp\Schema\` (`CallToolResult`, `TextContent`, `ToolAnnotations`, ...) keep
+    their names. The [mcp/sdk changelog](https://github.com/modelcontextprotocol/php-sdk/blob/main/CHANGELOG.md)
+    has the full list.
+  - A tagged tool whose method still uses `Mcp\Capability\Attribute\McpTool`, or that has the old
+    `Mcp\Capability\Attribute\Schema` on the method or a parameter, stops the container compile: 0.10 would ignore the
+    old `Schema` silently and the parameter would lose its schema.
+  - Behaviour changes of mcp/sdk 0.10 your tools may meet:
+    - A parameter typed `mixed`, `object` or not at all receives `\stdClass` for a JSON object. A parameter typed
+      `array` receives arrays at every level, as before.
+    - A nullable parameter with a default receives `null` when the client sends `null`.
+    - `CallToolResult` sends an explicit `structuredContent: null`. Leave the argument out when there is none.
+    - A session saved by the earlier SDK is not accepted: the client reconnects. JSON-RPC batches are refused.
+  - On the Studio MCP servers, an object parameter no longer accepts an array: a client sends `{}`, `null` or leaves
+    the parameter out, not `[]`.
+  - On the Studio MCP servers, arguments that do not fit a tool are answered as a tool error (`isError: true`)
+    instead of the JSON-RPC error `-32602`.
+  - On the Studio MCP servers, the `arguments` of a `tools/call` request are an object or left out. `"arguments": []`
+    and `"arguments": null` are refused with `-32602`, also for tools without parameters; send `{}` or leave
+    `arguments` out.
+- [MCP] On the configured Studio MCP servers, an MCP session belongs to the user who initialized it. A request with
+  that `Mcp-Session-Id` from another user is answered with `404`, like an unknown session. A session initialized before
+  the update is answered with `404` as well; the client initializes a new one.
+- [MCP] Deprecated: `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer` and
+  `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer`. mcp/sdk 0.10 keeps `{}` and `[]` apart,
+  so declare an object parameter with `#[Schema(type: 'object')]` instead. Both keep working on 2026.x, raise a
+  deprecation and are removed in 2027.1.
+- [Tags] Changed: the element tag endpoints (list `GET /pimcore-studio/api/tags/{elementType}/{id}`, assign,
+  unassign and batch) require the permission of the element type (`assets`, `documents` or `objects`) in addition to
+  the tag permission, as the other element endpoints do. A user without it receives `403`. These endpoints also
+  answer `403` (before: `422`) for an element type they do not know.
 - [Perspectives] Changed: creating, updating or deleting a perspective or element tree widget that cannot be written
   now fails with `NotWriteableException` (HTTP 500) and stores nothing. This covers definitions from configuration
   files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
   answered `200`, mostly without effect. With `symfony-config` outside debug mode they wrote a file to `var/config`.
   Deleting a built-in ID, or an unknown ID while the write target is read-only, answers `500` instead of `404`.
-  - Affects API clients and custom code that write these configurations, and users of the Studio widget editor:
-    for a read-only element tree widget it still offers Save and Delete, and Save now shows an error instead of a
-    success message. The perspective editor already disables both buttons.
-  - Check the writeability flag before updating or deleting (`isWriteable` on a perspective, `writeable` on an
-    element tree widget). To change such configurations through the API, use a writeable write target
+  - Affects API clients and custom code that write these configurations.
+  - Check `isWriteable` before updating or deleting. An element tree widget now answers `isWriteable` as its schema
+    documents and keeps `writeable` beside it, so the widget editor disables Save and Delete as the perspective editor
+    does. To change such configurations through the API, use a writeable write target
     (`config_location.studio_perspectives` and `config_location.element_tree_widgets`). A definition from a
     configuration file is changed in that file.
+  - A custom widget config that exposes its flag only as `isWriteable()` is serialized as `writeable`, which the
+    widget editor does not read: add a `getIsWriteable()` getter (see [Custom Widget Types](../03_Extending/11_Perspectives/01_Extending_Widgets.md)).
 - [Mercure] Changed: Studio works with Mercure 0.x and 1.x hubs (with or without `protocol_version_compatibility 8`)
   and detects the hub's protocol (`mercure_settings.protocol_version`, default `auto`).
   See [Mercure Setup](./01_Mercure_Setup.md).
@@ -231,6 +278,35 @@ The following steps are necessary during updating to newer versions.
 > the login. The login token (`POST /login/token`) still skips the code. While a code is pending, other endpoints
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
+## Upgrade to 2026.3.9
+- [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
+  object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
+  image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
+  object relations. It applies to every caller of the data adapters, including Change Control review amendments. Before,
+  the request succeeded and the stored value was removed or shortened. `PUT /data-objects/{id}` and
+  `PATCH /data-objects` with one object return `422` with `errorKey` `error_element_validation_failed` and a message
+  naming the field and the ID; patching several objects or a folder runs as a job, which reports the refused object as
+  failed. This includes a target which was deleted while an editor still holds it. Clearing a field (`null`, `[]`), the
+  `remove` action and the select options lookup behave as before. Reverse relation owners of the same request may
+  already have been written when a later field is refused.
+- [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
+  wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
+  asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The
+  message names the metadata and the value. `null`, `""` and `[]` clear the relation. A `type` naming the subtype of the
+  target is compared with it only if the user may view the target. Patching a single asset with a metadata without a
+  name or one which does not exist returns `422` as well instead of `500`.
+- [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
+  applied on a save without `task` or with `task: save`; before, it was ignored. With any other `task`, the task
+  decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data, unless
+  `settingsData.published` of a document sets it. A value
+  that is not a boolean is rejected. Publishing validates mandatory fields.
+- [Documents, Data Objects] A save without `task` or with `task: save` that changes the published state requires the
+  `publish` or `unpublish` workspace permission, whether the state comes from `published`, from
+  `settingsData.published` of a document or from the draft (`useDraftData`). Without it, `403` is returned and nothing
+  of the request is saved. A published draft of an unpublished element is still stored as a version without the
+  `publish` permission.
+- [Documents] On such a save a boolean `published` takes precedence over `settingsData.published`, which is then
+  neither applied nor permission-checked.
 
 ## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
@@ -253,7 +329,13 @@ The following steps are necessary during updating to newer versions.
   permissions on the folder and returns `403` otherwise.
 - [Documents] Changed: `settingsData` of a document update applies only the settings of the document type, other names
   are ignored. A project's own setters on document classes are no longer reached through it. For custom document type
-  adapters, `id`, `key`, `parentId` and `values` are removed from `settingsData` before the adapter receives it.
+  adapters, `id`, `key`, `parentId`, `locked`, `index` and `values` are removed from `settingsData` before the adapter
+  receives it.
+- [Elements] Changed: updating and patching assets, data objects and documents with `locked`, and data objects and
+  documents with `index`, `childrenSortBy` or `childrenSortOrder`, needs the `settings` permission on the element and
+  returns `403` otherwise, also when the value equals the stored one. For assets, `publish` stays required as well. For
+  data objects, `childrenSortBy` still requires the `objects_sort_method` user permission too. A patch of several
+  elements or of a folder runs as a job, where the refusal is a job error.
 - [Documents] Changed: a `published` value in `settingsData` which differs from the current state needs the `publish` or
   `unpublish` permission and returns `403` otherwise. A value which is not a boolean is ignored.
 

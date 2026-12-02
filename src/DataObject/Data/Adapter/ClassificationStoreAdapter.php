@@ -169,9 +169,10 @@ final readonly class ClassificationStoreAdapter implements
 
     public function normalize(
         mixed $value,
-        Data $fieldDefinition
+        Data $fieldDefinition,
+        ?UserInterface $user = null
     ): ?array {
-        return $this->handleNormalize($value, $fieldDefinition, useComputedValues: true);
+        return $this->handleNormalize($value, $fieldDefinition, $user, useComputedValues: true);
     }
 
     public function getDetailData(
@@ -180,7 +181,7 @@ final readonly class ClassificationStoreAdapter implements
         Data $fieldDefinition,
         ?FieldContextData $contextData = null,
     ): ?array {
-        return $this->handleNormalize($value, $fieldDefinition);
+        return $this->handleNormalize($value, $fieldDefinition, $contextData?->getUser());
     }
 
     public function getFieldInheritance(
@@ -193,7 +194,11 @@ final readonly class ClassificationStoreAdapter implements
         if (!$fieldDefinition instanceof ClassificationstoreDefinition) {
             return [];
         }
-        $keyLanguages = $this->createKeyLanguageResolver($object, $fieldDefinition->isLocalized());
+        $keyLanguages = $this->createKeyLanguageResolver(
+            $object,
+            $fieldDefinition->isLocalized(),
+            user: $contextData?->getUser()
+        );
         $collection = $this->getStoreDefinitions($object, $fieldDefinition);
         if (empty($collection)) {
             return [
@@ -217,7 +222,8 @@ final readonly class ClassificationStoreAdapter implements
                         $language,
                         $groupId,
                         $groupKeyId,
-                        resolveInheritedValue: $resolveKeyValue
+                        resolveInheritedValue: $resolveKeyValue,
+                        user: $contextData?->getUser()
                     );
                     $inheritedData[$groupId][$language][$groupKeyId] = $this->inheritanceService
                         ->getFieldInheritanceData($object, $definition, $key, $fieldContextData);
@@ -231,7 +237,8 @@ final readonly class ClassificationStoreAdapter implements
     public function getPreviewFieldData(
         mixed $value,
         Data $fieldDefinition,
-        array $data
+        array $data,
+        ?UserInterface $user = null
     ): array {
         if (!$value instanceof ClassificationstoreModel ||
             !$fieldDefinition instanceof ClassificationstoreDefinition
@@ -240,7 +247,11 @@ final readonly class ClassificationStoreAdapter implements
         }
 
         $fieldName =$this->dataService->getPreviewFieldName($fieldDefinition);
-        $keyLanguages = $this->createKeyLanguageResolver($value->getObject(), $fieldDefinition->isLocalized());
+        $keyLanguages = $this->createKeyLanguageResolver(
+            $value->getObject(),
+            $fieldDefinition->isLocalized(),
+            user: $user
+        );
         $activeGroups = $this->getActiveGroupsConfig($value->getActiveGroups());
         $keysByGroup = $this->keyRelationResolver->getByGroups(array_keys($activeGroups));
         foreach ($activeGroups as $groupId => $groupConfig) {
@@ -642,6 +653,7 @@ final readonly class ClassificationStoreAdapter implements
                     $language,
                     $groupId,
                     $keyId,
+                    user: $user,
                     classificationStoreValue: $current
                 ),
                 $patch

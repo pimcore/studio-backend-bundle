@@ -412,7 +412,8 @@ final class UpdateServiceTest extends Unit
     private function createService(
         callable $onSave,
         ?DataObjectDataService $objectDataService = null,
-        ?object $element = null
+        ?object $element = null,
+        ?SecurityServiceInterface $securityService = null
     ): UpdateService {
         $element ??= $this->element;
 
@@ -422,7 +423,7 @@ final class UpdateServiceTest extends Unit
             ]),
             objectDataService: $objectDataService ?? $this->makeEmpty(DataObjectDataService::class),
             documentDataService: $this->makeEmpty(DocumentDataService::class),
-            securityService: $this->makeEmpty(SecurityServiceInterface::class, [
+            securityService: $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $this->makeEmpty(UserInterface::class),
             ]),
             serviceResolver: $this->makeEmpty(ServiceResolverInterface::class, [
@@ -511,6 +512,54 @@ final class UpdateServiceTest extends Unit
             'no view' => [ElementPermissions::VIEW_PERMISSION, null],
             'no save' => [ElementPermissions::SAVE_PERMISSION, null],
             'publish task does not skip the save check' => [ElementPermissions::SAVE_PERMISSION, 'publish'],
+        ];
+    }
+
+    /**
+     * @dataProvider folderWriteFieldProvider
+     */
+    public function testDataObjectFolderWriteFieldsNeedSavePermission(array $data): void
+    {
+        $folder = $this->elementMock(DataObjectFolder::class, 2, 1, 'old');
+        $this->resolve([2 => $folder]);
+        $this->denyPermissions([ElementPermissions::SAVE_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('data-object', 2, $data);
+    }
+
+    public static function folderWriteFieldProvider(): array
+    {
+        return [
+            'index' => [['index' => 3]],
+            'childrenSortBy' => [['childrenSortBy' => 'index']],
+            'childrenSortOrder' => [['childrenSortOrder' => 'DESC']],
+            'index with publish task' => [['index' => 3, 'task' => 'publish']],
+        ];
+    }
+
+    /**
+     * @dataProvider documentKeyChangeTaskProvider
+     */
+    public function testDocumentKeyChangeNeedsRenameWithEveryTask(?string $task): void
+    {
+        $document = $this->documentMock(2, 1);
+        $this->resolve([2 => $document]);
+        $this->denyPermissions([ElementPermissions::RENAME_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update('document', 2, ['key' => 'new-name', 'task' => $task]);
+    }
+
+    public static function documentKeyChangeTaskProvider(): array
+    {
+        return [
+            'save' => ['save'],
+            'publish' => ['publish'],
         ];
     }
 
@@ -807,6 +856,257 @@ final class UpdateServiceTest extends Unit
         return [
             'with properties' => [[self::PROPERTIES => []], ['publish', self::PROPERTIES]],
             'without properties' => [[], ['publish']],
+        ];
+    }
+
+    /**
+     * A plain save writes the live element, so a change of its published state is refused up front,
+     * whether it comes from the `published` field or from the draft the save is based on.
+     *
+     * @dataProvider refusedStateChanges
+     */
+    public function testRefusesAPublishedStateChangeBeforeAnythingIsWritten(
+        bool $live,
+        ?bool $draft,
+        array $data,
+        string $permission
+    ): void {
+        $element = $this->pageWithDraft($live, $draft);
+        $this->resolve([6 => $element]);
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(function ($checkedOn, $user, string $checked) use ($element, $permission): void {
+                $this->assertSame($this->user, $user);
+                if ($checked === $permission) {
+                    $this->assertSame($element, $checkedOn);
+
+                    throw new ForbiddenException('denied');
+                }
+            });
+
+        $this->documentDataService->expects($this->never())->method('updateDocumentData');
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->update('document', 6, $data);
+    }
+
+    /**
+     * @return array<string, array{0: bool, 1: ?bool, 2: array<string, mixed>, 3: string}>
+     */
+    public static function refusedStateChanges(): array
+    {
+        return [
+            'publish by field' => [false, null, ['published' => true], 'publish'],
+            'unpublish by field' => [true, null, ['published' => false], 'unpublish'],
+            'unpublish by field, save task' => [true, null, ['published' => false, 'task' => 'save'], 'unpublish'],
+            'unpublish by draft' => [true, false, ['useDraftData' => true], 'unpublish'],
+            'unpublish by draft, save task' => [true, false, ['useDraftData' => true, 'task' => 'save'], 'unpublish'],
+            'unpublish by draft and field' => [
+                true, false, ['useDraftData' => true, 'published' => false], 'unpublish',
+            ],
+            'publish by field over a published draft' => [
+                false, true, ['useDraftData' => true, 'published' => true], 'publish',
+            ],
+            'unpublish by field against the settings value' => [
+                true, null, ['published' => false, 'settingsData' => ['published' => true]], 'unpublish',
+            ],
+            'unpublish by settings value over an unpublished draft' => [
+                true, false, ['useDraftData' => true, 'settingsData' => ['published' => false]], 'unpublish',
+            ],
+            'unpublish by settings value, field null' => [
+                true, null, ['published' => null, 'settingsData' => ['published' => false]], 'unpublish',
+            ],
+            'unpublish by settings value, task ignores the field' => [
+                true, null, ['published' => true, 'task' => 'version', 'settingsData' => ['published' => false]],
+                'unpublish',
+            ],
+        ];
+    }
+
+    public function testRefusesADataObjectStateChangeBeforeItsEditableDataIsWritten(): void
+    {
+        $object = $this->createMock(Concrete::class);
+        $object->method('isPublished')->willReturn(true);
+        $objectDataService = $this->createMock(DataObjectDataService::class);
+        $objectDataService->expects($this->never())->method('updateEditableData');
+        $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => $this->user,
+            'hasElementPermission' => static function ($element, $user, string $permission): void {
+                if ($permission === 'unpublish') {
+                    throw new ForbiddenException('denied');
+                }
+            },
+        ]);
+        $service = $this->createService(
+            fn () => $this->fail('Nothing must be saved'),
+            $objectDataService,
+            $object,
+            $securityService
+        );
+
+        $this->expectException(ForbiddenException::class);
+
+        $service->update(ElementTypes::TYPE_OBJECT, self::ELEMENT_ID, [
+            'published' => false,
+            'editableData' => ['owners' => [['id' => 7]]],
+        ]);
+    }
+
+    /**
+     * @dataProvider unaffectedStates
+     */
+    public function testNeedsNoPublishingPermissionWithoutAStateChange(bool $live, ?bool $draft, array $data): void
+    {
+        $element = $this->pageWithDraft($live, $draft);
+        $this->resolve([6 => $element]);
+        $permissions = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use (&$permissions): void {
+                $permissions[] = $permission;
+            });
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('document', 6, $data);
+
+        $this->assertNotContains('publish', $permissions);
+        $this->assertNotContains('unpublish', $permissions);
+    }
+
+    /**
+     * @return array<string, array{0: bool, 1: ?bool, 2: array<string, mixed>}>
+     */
+    public static function unaffectedStates(): array
+    {
+        return [
+            'field missing' => [true, null, []],
+            'field null' => [true, null, ['published' => null]],
+            'current state, published' => [true, null, ['published' => true]],
+            'current state, unpublished' => [false, null, ['published' => false]],
+            'field keeps the live state over an unpublished draft' => [
+                true, false, ['useDraftData' => true, 'published' => true],
+            ],
+            // the save service stores this as a version without the publish permission
+            'published draft of an unpublished element' => [false, true, ['useDraftData' => true]],
+            'version task ignores the field' => [true, null, ['published' => false, 'task' => 'version']],
+            'autosave ignores the field' => [false, null, ['published' => true, 'task' => 'autoSave']],
+            'publish task ignores the field' => [true, null, ['published' => false, 'task' => 'publish']],
+            'unpublish task ignores the field' => [false, null, ['published' => true, 'task' => 'unpublish']],
+            'version task of an unpublished draft' => [true, false, ['useDraftData' => true, 'task' => 'version']],
+        ];
+    }
+
+    public function testSettingsValueKeepingTheLiveStateOverADraftNeedsNoUnpublishPermission(): void
+    {
+        $element = $this->pageWithDraft(true, false);
+        $this->resolve([6 => $element]);
+        $permissions = [];
+        $this->securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use (&$permissions): void {
+                $permissions[] = $permission;
+            });
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('document', 6, ['useDraftData' => true, 'settingsData' => ['published' => true]]);
+
+        $this->assertContains('publish', $permissions);
+        $this->assertNotContains('unpublish', $permissions);
+    }
+
+    /**
+     * @dataProvider overriddenSettingsValues
+     */
+    public function testIgnoresTheSettingsValueWhenTheFieldDecidesTheState(bool $live, array $data): void
+    {
+        $page = $this->pageWithDraft($live, null);
+        $page->expects($this->never())->method('setPublished');
+        $this->resolve([6 => $page]);
+        $this->denyPermissions(['publish', 'unpublish']);
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->update('document', 6, $data);
+    }
+
+    /**
+     * @return array<string, array{0: bool, 1: array<string, mixed>}>
+     */
+    public static function overriddenSettingsValues(): array
+    {
+        return [
+            'published field' => [true, ['published' => true, 'settingsData' => ['published' => false]]],
+            'unpublished field, save task' => [
+                false, ['published' => false, 'task' => 'save', 'settingsData' => ['published' => true]],
+            ],
+        ];
+    }
+
+    private function pageWithDraft(bool $live, ?bool $draft): MockObject&Page
+    {
+        $page = $this->createMock(Page::class);
+        $page->method('isPublished')->willReturn($live);
+        if ($draft === null) {
+            return $page;
+        }
+
+        $draftPage = $this->createMock(Page::class);
+        $draftPage->method('isPublished')->willReturn($draft);
+        // the constructor needs a booted kernel
+        $version = (new ReflectionClass(Version::class))->newInstanceWithoutConstructor();
+        $version->setData($draftPage);
+        // getLatestVersion() is a DAO method, reached through the magic call
+        $page->method('__call')->willReturn($version);
+
+        return $page;
+    }
+
+    /**
+     * The publish tasks skip the `save` check and unlocking a subtree writes at once, so the settings permission is
+     * checked before any adapter runs.
+     *
+     * @dataProvider deniedTreeSettingProvider
+     */
+    public function testTreeSettingWithoutSettingsPermissionIsDeniedBeforeAnyWrite(
+        string $class,
+        string $type,
+        array $data
+    ): void {
+        $element = $this->elementMock($class, 2, 1, 'old');
+        $this->resolve([2 => $element]);
+        $this->denyPermissions([ElementPermissions::SETTINGS_PERMISSION]);
+        $this->adapterLoader->expects($this->never())->method('loadAdapters');
+        $this->saveService->expects($this->never())->method('save');
+
+        $this->expectException(ForbiddenException::class);
+        $this->service->update($type, 2, $data);
+    }
+
+    public static function deniedTreeSettingProvider(): array
+    {
+        return [
+            'data object: lock' => [Concrete::class, ElementTypes::TYPE_OBJECT, ['locked' => 'self']],
+            'data object: unlock the subtree with a publish task' => [
+                Concrete::class,
+                ElementTypes::TYPE_OBJECT,
+                ['task' => 'publish', 'locked' => 'unlockPropagate'],
+            ],
+            'data object: children sort' => [
+                Concrete::class,
+                ElementTypes::TYPE_OBJECT,
+                ['childrenSortBy' => 'key'],
+            ],
+            'data object folder: children sort' => [
+                DataObjectFolder::class,
+                ElementTypes::TYPE_OBJECT,
+                ['childrenSortBy' => 'index', 'childrenSortOrder' => 'DESC'],
+            ],
+            'document: lock' => [Page::class, ElementTypes::TYPE_DOCUMENT, ['locked' => 'propagate']],
+            'document: position' => [Page::class, ElementTypes::TYPE_DOCUMENT, ['index' => 2]],
+            'asset: lock' => [Asset::class, ElementTypes::TYPE_ASSET, ['locked' => 'self']],
+            'asset: unlock the subtree' => [Asset::class, ElementTypes::TYPE_ASSET, ['locked' => 'unlockPropagate']],
         ];
     }
 

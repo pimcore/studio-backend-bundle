@@ -30,6 +30,14 @@ enum ElementSaveTasks: string
     case VERSION = 'version';
 
     /**
+     * A save without another task writes the element itself, in the state it is given.
+     */
+    public static function isPlainSave(?string $task): bool
+    {
+        return $task === null || $task === self::SAVE->value;
+    }
+
+    /**
      * Only an explicit save may change other, live elements (e.g. the owners of a reverse relation).
      * Auto-save and unknown tasks must not, as they store nothing explicit or nothing at all.
      */

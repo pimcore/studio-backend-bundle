@@ -21,7 +21,9 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\InheritanceData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
@@ -39,9 +41,12 @@ final readonly class ManyToManyObjectRelationAdapter implements
     LightweightDetailDataInterface,
     LightweightInheritanceDataInterface
 {
+    use TargetIdTrait;
+
     public function __construct(
         private RelationDataServiceInterface $relationDataService,
-        private ConcreteObjectResolverInterface $concreteObjectResolver
+        private ConcreteObjectResolverInterface $concreteObjectResolver,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -66,7 +71,7 @@ final readonly class ManyToManyObjectRelationAdapter implements
             return null;
         }
 
-        return $this->getRelationObjects($relationData);
+        return $this->getRelationObjects($relationData, $key);
     }
 
     /**
@@ -103,14 +108,19 @@ final readonly class ManyToManyObjectRelationAdapter implements
         return $this->relationDataService->getRelationElementsData($value);
     }
 
-    private function getRelationObjects(array $relationData): array
+    private function getRelationObjects(array $relationData, string $fieldName): array
     {
         $objects = [];
         foreach ($relationData as $relation) {
-            $object = $this->concreteObjectResolver->getById($relation['id']);
-            if ($object) {
-                $objects[] = $object;
+            $id = $this->toTargetId($relation['id'] ?? null);
+            $object = $id === null ? null : $this->concreteObjectResolver->getById($id);
+            if ($object === null) {
+                $this->targetRefusalService->refuse($fieldName, $relation);
+
+                continue;
             }
+
+            $objects[] = $object;
         }
 
         return $objects;

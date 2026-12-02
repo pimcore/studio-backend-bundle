@@ -94,6 +94,11 @@ interface SetterDataInterface
 The return value is passed directly to the field's setter on the data object. Return `null`
 when the field should be cleared.
 
+The built-in relation, image and video adapters throw a `ValidationException` for a sent target
+they cannot store, instead of returning `null`. The method also runs on unsaved editor data in the
+select options lookup, where only the built-in adapters leave such a target out: an exception
+thrown by a custom adapter fails the lookup.
+
 ---
 
 ### DataNormalizerInterface

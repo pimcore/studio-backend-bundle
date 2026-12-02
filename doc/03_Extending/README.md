@@ -33,6 +33,7 @@ pimcore_studio_backend:
 
 - [Asset Metadata Adapters](./05_Assets/01_Extending_Metadata_Adapters.md)
 - [Field Definition Adapters](./06_Data_Objects/01_Field_Definition_Adapters.md)
+- [Using Data Services in Bundles](./06_Data_Objects/03_Using_Data_Services_in_Bundles.md)
 - [Custom Document Types](./07_Documents/01_Custom_Document_Types.md)
 
 ### Cross-Cutting Concerns

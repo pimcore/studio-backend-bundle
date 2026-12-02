@@ -20,7 +20,8 @@ use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 
 /**
- * @internal
+ * Saves an element on behalf of a user (draft or publish, versions, coauthors).
+ * Supported for other bundles, see doc/03_Extending/06_Data_Objects/03_Using_Data_Services_in_Bundles.md.
  */
 interface ElementSaveServiceInterface
 {

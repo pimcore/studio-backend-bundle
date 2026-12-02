@@ -21,12 +21,15 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\InheritanceData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function is_array;
@@ -42,10 +45,12 @@ final readonly class ManyToManyRelationAdapter implements
     LightweightInheritanceDataInterface
 {
     use ElementProviderTrait;
+    use TargetIdTrait;
 
     public function __construct(
         private RelationDataServiceInterface $relationDataService,
-        private ServiceResolverInterface $serviceResolver
+        private ServiceResolverInterface $serviceResolver,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -70,7 +75,7 @@ final readonly class ManyToManyRelationAdapter implements
             return null;
         }
 
-        return $this->getRelationElements($relationData);
+        return $this->getRelationElements($relationData, $key);
     }
 
     /**
@@ -107,13 +112,14 @@ final readonly class ManyToManyRelationAdapter implements
         return $this->relationDataService->getRelationElementsData($value);
     }
 
-    private function getRelationElements(array $relationData): array
+    private function getRelationElements(array $relationData, string $fieldName): array
     {
         $relations = [];
         foreach ($relationData as $relation) {
-            try {
-                $element = $this->getElement($this->serviceResolver, $relation['type'], $relation['id']);
-            } catch (NotFoundException) {
+            $element = $this->findTarget($relation);
+            if ($element === null) {
+                $this->targetRefusalService->refuse($fieldName, $relation);
+
                 continue;
             }
 
@@ -121,5 +127,19 @@ final readonly class ManyToManyRelationAdapter implements
         }
 
         return $relations;
+    }
+
+    private function findTarget(mixed $relation): ?ElementInterface
+    {
+        $id = $this->toTargetId($relation['id'] ?? null);
+        if ($id === null || empty($relation['type'])) {
+            return null;
+        }
+
+        try {
+            return $this->getElement($this->serviceResolver, $relation['type'], $id);
+        } catch (NotFoundException) {
+            return null;
+        }
     }
 }

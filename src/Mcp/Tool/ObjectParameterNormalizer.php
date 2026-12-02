@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Mcp\Tool;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Exception\InvalidMcpToolArgumentException;
 use function array_is_list;
 use function sprintf;
+use function trigger_deprecation;
 
 /**
  * Guards an object-shaped MCP tool parameter.
@@ -36,7 +37,7 @@ use function sprintf;
  * ## Known limitation: object keys must not be sequential integers from zero
  *
  * `{"0":"a","1":"b"}` is rejected, even though the advertised schema says `object`. That is not a
- * choice this class can make differently. `Mcp\JsonRpc\MessageFactory` decodes the payload with
+ * choice this class can make differently. `Mcp\Schema\MessageFactory` decodes the payload with
  * `json_decode($input, true)` before any tool is reached, and PHP casts numeric string keys to
  * integers, so `{"0":"a","1":"b"}` and `["a","b"]` decode to *identical* values — `===` returns
  * true. No inspection downstream can tell them apart, so a guard that rejects populated lists
@@ -47,6 +48,9 @@ use function sprintf;
  * them. A map with any non-integer key, or with integer keys that are not sequential from zero
  * (`{"0":"a","2":"b"}`), passes normally. Do not use this guard for a parameter whose keys are
  * genuinely arbitrary integers; give that parameter an `array` schema and validate it in the tool.
+ *
+ * @deprecated since 2026.4, will be removed in 2027.1. mcp/sdk 0.10 keeps `{}` and `[]` apart:
+ *             declare the parameter with #[Schema(type: 'object')] and the server rejects a list.
  */
 final class ObjectParameterNormalizer
 {
@@ -64,6 +68,13 @@ final class ObjectParameterNormalizer
      */
     public static function normalize(?array $value, string $parameterName): ?array
     {
+        trigger_deprecation(
+            'pimcore/studio-backend-bundle',
+            '2026.4',
+            'The class "%s" is deprecated and will be removed in 2027.1; declare #[Schema(type: \'object\')].',
+            self::class
+        );
+
         if ($value === null || $value === []) {
             return $value;
         }

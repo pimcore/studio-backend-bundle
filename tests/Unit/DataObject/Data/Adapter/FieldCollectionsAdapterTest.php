@@ -147,7 +147,7 @@ final class FieldCollectionsAdapterTest extends Unit
                 'tryDataAdapter' => $subAdapter,
             ]),
             $this->makeEmpty(DataServiceInterface::class),
-            $this->makeEmpty(DefinitionResolverInterface::class),
+            $this->makeEmpty(DefinitionResolverInterface::class, ['getByKey' => $definition]),
             new Factory(),
         );
 

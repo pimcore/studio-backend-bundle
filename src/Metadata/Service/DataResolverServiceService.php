@@ -62,6 +62,8 @@ final readonly class DataResolverServiceService implements DataResolverServiceIn
         bool $isPatch = false
     ): mixed {
         $adapter = $this->dataAdapterService->getDenormalizerAdapter($adapterType);
+        // A patch entry need not carry the type; adapters check the value against the type of the metadata.
+        $customMetadata['type'] = $adapterType;
         $data = $customMetadata['data'];
         if ($adapter === null) {
             return $data;

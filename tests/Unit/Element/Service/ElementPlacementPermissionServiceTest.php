@@ -20,8 +20,10 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Asset;
+use Pimcore\Model\Asset\Folder as AssetFolder;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as DataObjectFolder;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
@@ -90,7 +92,7 @@ final class ElementPlacementPermissionServiceTest extends Unit
             'same key and parent' => [['key' => self::KEY, 'parentId' => self::PARENT_ID]],
             'parent sent as string' => [['parentId' => (string) self::PARENT_ID]],
             'null values' => [['key' => null, 'parentId' => null]],
-            'other fields' => [['locked' => 'self', 'index' => 3]],
+            'other fields' => [['published' => true, 'editableData' => []]],
         ];
     }
 
@@ -129,6 +131,89 @@ final class ElementPlacementPermissionServiceTest extends Unit
         $this->expectException(NotFoundException::class);
 
         $this->check(Asset::class, ['parentId' => 99]);
+    }
+
+    /**
+     * @dataProvider treeSettingsProvider
+     */
+    public function testTreeSettingsRequireTheSettingsPermission(string $class, array $data): void
+    {
+        $this->check($class, $data);
+
+        $this->assertSame([[2, 'settings']], $this->checks);
+    }
+
+    /**
+     * @dataProvider treeSettingsProvider
+     */
+    public function testTreeSettingsAreRefusedWithoutTheSettingsPermission(string $class, array $data): void
+    {
+        $this->expectException(ForbiddenException::class);
+
+        $this->check($class, $data, ['settings']);
+    }
+
+    public static function treeSettingsProvider(): iterable
+    {
+        $locks = [
+            'lock' => ['locked' => 'self'],
+            'unlock' => ['locked' => null],
+            'unlock the subtree' => ['locked' => 'unlockPropagate'],
+        ];
+        $positions = [
+            'position' => ['index' => 0],
+            'sort method' => ['childrenSortBy' => 'index'],
+            'sort order' => ['childrenSortOrder' => 'DESC'],
+        ];
+        $elements = [
+            'data object' => Concrete::class,
+            'data object folder' => DataObjectFolder::class,
+            'document' => Page::class,
+            'document folder' => DocumentFolder::class,
+        ];
+
+        foreach ($elements as $element => $class) {
+            foreach ($locks + $positions as $change => $data) {
+                yield $element . ': ' . $change => [$class, $data];
+            }
+        }
+
+        foreach (['asset' => Asset::class, 'asset folder' => AssetFolder::class] as $element => $class) {
+            foreach ($locks as $change => $data) {
+                yield $element . ': ' . $change => [$class, $data];
+            }
+        }
+    }
+
+    /**
+     * Assets have no position and no children sort, so nothing is written for these names.
+     */
+    public function testPositionAndSortOfAssetsAreNotChecked(): void
+    {
+        $this->check(
+            Asset::class,
+            ['index' => 0, 'childrenSortBy' => 'index', 'childrenSortOrder' => 'DESC'],
+            ['settings']
+        );
+
+        $this->assertSame([], $this->checks);
+    }
+
+    public function testTreeSettingsAreCheckedTogetherWithKeyAndParent(): void
+    {
+        $this->check(Page::class, ['parentId' => self::NEW_PARENT_ID, 'index' => 1]);
+
+        $this->assertSame([[2, 'settings'], [2, 'settings'], [self::NEW_PARENT_ID, 'create']], $this->checks);
+    }
+
+    /**
+     * A move with `rename` alone is allowed, a new position is not.
+     */
+    public function testRenamePermissionIsNotEnoughToSetThePosition(): void
+    {
+        $this->expectException(ForbiddenException::class);
+
+        $this->check(Concrete::class, ['parentId' => self::NEW_PARENT_ID, 'index' => 1], ['settings']);
     }
 
     private function check(string $class, array $data, array $denied = []): void
