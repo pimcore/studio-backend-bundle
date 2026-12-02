@@ -100,7 +100,7 @@ final readonly class CreateService implements CreateServiceInterface
         try {
             $this->elementSaveService->save($document, $user);
         } catch (Exception $e) {
-            // Only a validation refusal or a database error is kept: Symfony may answer by the type of a previous one
+            // Keeps only a validation refusal or the database error: Symfony may answer by the type of a previous one
             throw new ElementSavingFailedException(
                 $document->getId(),
                 $e->getMessage(),

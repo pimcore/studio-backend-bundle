@@ -413,21 +413,27 @@ final class UpdateServiceTest extends Unit
     }
 
     /**
-     * @return array<string, array{Exception, bool}>
+     * @return array<string, array{Exception, ?Exception}>
      */
     public static function saveFailures(): array
     {
+        $databaseError = new PDOException('SQLSTATE[HY000]: General error');
+
         return [
-            'database error' => [new PDOException('SQLSTATE[HY000]: General error'), true],
-            'any other failure' => [new RuntimeException('Disk is full'), false],
-            'access denied' => [new AccessDeniedException('Nope'), false],
+            'database error' => [$databaseError, $databaseError],
+            'access denied around a database error' => [
+                new AccessDeniedException('Record locked', $databaseError),
+                $databaseError,
+            ],
+            'any other failure' => [new RuntimeException('Disk is full'), null],
+            'access denied' => [new AccessDeniedException('Nope'), null],
         ];
     }
 
     /**
      * @dataProvider saveFailures
      */
-    public function testFailedSaveKeepsOnlyADatabaseErrorAsItsCause(Exception $failure, bool $kept): void
+    public function testFailedSaveKeepsOnlyADatabaseErrorAsItsCause(Exception $failure, ?Exception $kept): void
     {
         $service = $this->createService(static fn () => throw $failure);
 
@@ -435,7 +441,7 @@ final class UpdateServiceTest extends Unit
             $service->update(ElementTypes::TYPE_ASSET, self::ELEMENT_ID, []);
             $this->fail('Expected the save to fail');
         } catch (ElementSavingFailedException $exception) {
-            $this->assertSame($kept ? $failure : null, $exception->getPrevious());
+            $this->assertSame($kept, $exception->getPrevious());
             $this->assertStringContainsString($failure->getMessage(), $exception->getMessage());
         }
     }

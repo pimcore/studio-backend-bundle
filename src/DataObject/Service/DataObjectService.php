@@ -346,7 +346,7 @@ final readonly class DataObjectService implements DataObjectServiceInterface
 
             return $object->getId();
         } catch (Exception $exception) {
-            // Only a validation refusal or a database error is kept: Symfony may answer by the type of a previous one
+            // Keeps only a validation refusal or the database error: Symfony may answer by the type of a previous one
             throw new ElementSavingFailedException(
                 null,
                 $exception->getMessage(),

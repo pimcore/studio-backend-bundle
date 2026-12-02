@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ValidationErrorPath;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ValidationFailedError;
 use Pimcore\Bundle\StudioBackendBundle\EventSubscriber\ApiExceptionSubscriber;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementPublishingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
@@ -38,6 +39,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -409,6 +411,31 @@ final class ApiExceptionSubscriberTest extends Unit
         );
     }
 
+    public function testDatabaseErrorWithoutTextLeavesTheMessageAlone(): void
+    {
+        $data = $this->answer(new ElementSavingFailedException(1, 'Disk is full', new PDOException()));
+
+        $this->assertSame('Failed to save element with ID 1: Disk is full', $data['message']);
+    }
+
+    public function testDatabaseErrorTextOfAPlainHttpExceptionIsReplacedWithoutErrorKey(): void
+    {
+        $cause = $this->createDatabaseError();
+
+        $data = $this->answer(new HttpException(500, $cause->getMessage(), $cause));
+
+        $this->assertSame(['message' => self::DATABASE_MESSAGE], $data);
+    }
+
+    public function testReplacedDatabaseErrorTextKeepsTheStatusOfTheException(): void
+    {
+        $cause = $this->createDatabaseError();
+
+        $data = $this->answer(new ElementPublishingFailedException(1, $cause->getMessage(), $cause), status: 400);
+
+        $this->assertSame(self::DATABASE_MESSAGE, $data['message']);
+    }
+
     /**
      * @return list<string>
      */
@@ -424,7 +451,7 @@ final class ApiExceptionSubscriberTest extends Unit
         return new LockWaitTimeoutException(PdoDriverException::new(new PDOException(self::DRIVER_TEXT)), null);
     }
 
-    private function answer(Throwable $exception, string $environment = 'prod'): array
+    private function answer(Throwable $exception, string $environment = 'prod', int $status = 500): array
     {
         $event = $this->createEvent(self::OBJECT_PATH, $exception);
 
@@ -432,7 +459,7 @@ final class ApiExceptionSubscriberTest extends Unit
 
         $response = $event->getResponse();
         $this->assertNotNull($response);
-        $this->assertSame(500, $response->getStatusCode());
+        $this->assertSame($status, $response->getStatusCode());
 
         return json_decode((string) $response->getContent(), true);
     }

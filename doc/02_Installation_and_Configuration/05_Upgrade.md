@@ -206,6 +206,9 @@ The following steps are necessary during updating to newer versions.
   error of a data object in a language the user may not view is reduced to the generic message
   `The value is not valid.`, its `messageKey` and empty `parameters`; the top-level `message` is then
   `Validation failed`. `message` is untrusted text and must be escaped before it is rendered.
+- [API] Changed: when the `message` of a Studio API error response would show the text of a database error, it now
+  says `Database error, see logs for details`. The status code and `errorKey` are unchanged, and the original error is
+  still logged; in the dev environment the original message is also part of `detail`. All other messages are unchanged.
 - [Authorization] Added: `GET /pimcore-studio/api/session` tells whether the request carries a Studio session
   (`{"authenticated": true|false}`, plus the two-factor step of a login that waits for its code). It always answers 200
   and reveals only the state of the caller's own session. With the matching Studio UI the login page no longer shows a

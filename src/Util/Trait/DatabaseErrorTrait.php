@@ -31,14 +31,14 @@ trait DatabaseErrorTrait
     }
 
     /**
-     * Returns the error if it is or wraps a database error, so an API exception can keep it as its previous one.
-     * Any other error gives null: Symfony reads previous exceptions and may answer by their type.
+     * Returns the first database error in the chain of the given error, for an API exception to keep as its previous
+     * one. The errors around it are dropped: Symfony reads previous exceptions and may answer by their type.
      */
     private function databaseCause(Throwable $error): ?Throwable
     {
         for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
             if ($this->isDatabaseError($cause)) {
-                return $error;
+                return $cause;
             }
         }
 

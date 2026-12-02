@@ -69,7 +69,7 @@ final readonly class TransitionActionSubmitter implements TransitionActionSubmit
                 $parameters->getActionType()
             );
         } catch (Exception $e) {
-            // Only a validation refusal or a database error is kept: Symfony may answer by the type of a previous one
+            // Keeps only a validation refusal or the database error: Symfony may answer by the type of a previous one
             throw new WorkflowActionSubmissionException(
                 $transitionName,
                 $e->getMessage(),
