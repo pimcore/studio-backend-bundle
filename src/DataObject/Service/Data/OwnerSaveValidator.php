@@ -132,8 +132,8 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
             $owner,
             $ownerFieldName,
             $planned,
-            function () use ($owner, $ownerFieldName, $action, $planned, $event): array {
-                [$refusals, $fieldOf] = $this->collectFieldRefusals($owner, $ownerFieldName, $action, $planned);
+            function () use ($owner, $ownerFieldName, $planned, $event): array {
+                [$refusals, $fieldOf] = $this->collectFieldRefusals($owner, $ownerFieldName, $planned);
                 $event->setArgument('validationExceptions', $refusals);
                 $this->eventDispatcher->dispatch($event, DataObjectEvents::PRE_UPDATE_VALIDATION_EXCEPTION);
 
@@ -176,12 +176,8 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
      *
      * @return array{0: ValidationException[], 1: array<int, string>} the refusals and the field of each
      */
-    private function collectFieldRefusals(
-        Concrete $owner,
-        string $ownerFieldName,
-        string $action,
-        ?array $planned
-    ): array {
+    private function collectFieldRefusals(Concrete $owner, string $ownerFieldName, ?array $planned): array
+    {
         $omitMandatoryCheck = $owner->getOmitMandatoryCheck();
         $refusals = [];
         $fieldOf = [];
