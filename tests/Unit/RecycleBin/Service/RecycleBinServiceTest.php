@@ -25,7 +25,12 @@ use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Hydrator\RecycleBinHydratorInt
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Repository\RecycleBinRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\JobServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RecycleBinService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin\Item;
+use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -167,10 +172,94 @@ final class RecycleBinServiceTest extends Unit
     /**
      * @throws Exception
      */
+    public function testRestoreItemDeniedWithoutPublishOnParent(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $element = $this->makeEmpty(ElementInterface::class, ['getParent' => $parent]);
+        $item = $this->make(Item::class, [
+            'getElement' => $element,
+            'restore' => Expected::never(),
+        ]);
+        $user = $this->makeEmpty(UserInterface::class);
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => function () {
+                throw new ForbiddenException('denied');
+            },
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
+            securityService: $security,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $service->restoreItem(7, $user);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreItemAllowedWithPublishOnParent(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $element = $this->makeEmpty(ElementInterface::class, ['getParent' => $parent]);
+        $item = $this->make(Item::class, [
+            'getElement' => $element,
+            'restore' => Expected::once(),
+        ]);
+        $user = $this->makeEmpty(UserInterface::class);
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => Expected::once(
+                function ($checked, $checkedUser, $permission) use ($parent, $user) {
+                    $this->assertSame($parent, $checked);
+                    $this->assertSame($user, $checkedUser);
+                    $this->assertSame(ElementPermissions::PUBLISH_PERMISSION, $permission);
+                }
+            ),
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
+            securityService: $security,
+        );
+
+        $service->restoreItem(7, $user);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreSingleItemUsesCurrentUserForPermissionCheck(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $element = $this->makeEmpty(ElementInterface::class, ['getParent' => $parent]);
+        $item = $this->make(Item::class, ['getElement' => $element, 'restore' => null]);
+        $user = $this->makeEmpty(UserInterface::class);
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => $user,
+            'hasElementPermission' => Expected::once(
+                function ($checked, $checkedUser) use ($user) {
+                    $this->assertSame($user, $checkedUser);
+                }
+            ),
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
+            securityService: $security,
+        );
+
+        $this->assertNull($service->restore(new ItemsParameter([7])));
+    }
+
+    /**
+     * @throws Exception
+     */
     private function createService(
         ?RecycleBinRepositoryInterface $repository = null,
         ?JobServiceInterface $jobService = null,
         ?ItemResolverInterface $itemResolver = null,
+        ?SecurityServiceInterface $securityService = null,
     ): RecycleBinService {
         return new RecycleBinService(
             $this->makeEmpty(EventDispatcherInterface::class),
@@ -180,6 +269,7 @@ final class RecycleBinServiceTest extends Unit
             $this->makeEmpty(RecycleBinHydratorInterface::class),
             $repository ?? $this->makeEmpty(RecycleBinRepositoryInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
+            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
         );
     }
 }
