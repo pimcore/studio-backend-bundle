@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\ExecutionEngine\Handler;
 
 use Exception;
+use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\AutomationAction\AbstractHandler;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\StepConfig;
@@ -37,6 +38,7 @@ final class RestoreItemsHandler extends AbstractHandler
         private readonly RecycleBinServiceInterface $recycleBinService,
         private readonly PublishServiceInterface $publishService,
         private readonly UserTopicServiceInterface $userTopicService,
+        private readonly UserResolverInterface $userResolver,
     ) {
         parent::__construct();
     }
@@ -51,7 +53,18 @@ final class RestoreItemsHandler extends AbstractHandler
             return;
         }
 
-        $items = $this->extractConfigFieldFromJobStepConfig(
+        $ownerId = $jobRun->getOwnerId();
+        $user = $ownerId === null ? null : $this->userResolver->getById($ownerId);
+        if ($user === null) {
+            $this->abort($this->getAbortData(
+                Config::USER_NOT_FOUND_MESSAGE->value,
+                [
+                    'userId' => $ownerId,
+                ]
+            ));
+        }
+
+        $items =$this->extractConfigFieldFromJobStepConfig(
             $message,
             StepConfig::ITEMS_TO_RESTORE->value
         );
@@ -60,7 +73,7 @@ final class RestoreItemsHandler extends AbstractHandler
 
         foreach ($items as $id) {
             try {
-                $this->recycleBinService->restoreItem($id);
+                $this->recycleBinService->restoreItem($id, $user);
             } catch (Exception $e) {
                 $this->abort($this->getAbortData(
                     Config::RECYCLE_BIN_RESTORE_FAILED->value,
