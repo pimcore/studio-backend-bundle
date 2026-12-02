@@ -34,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyDetail;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyUpdate;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Configuration\KeyService;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Messenger\SearchIndexRemapHandler;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Messenger\SearchIndexRemapMessage;
@@ -1611,7 +1612,8 @@ final class KeyIndexRemapTriggerTest extends Unit
             $this->makeEmpty(KeyHydratorInterface::class, [
                 'hydrateKeyDetail' => new KeyDetail(self::KEY_ID, self::KEY_NAME, self::STORE_ID, 'input', true),
             ]),
-            $trigger
+            $trigger,
+            $this->makeEmpty(OptionLabelPrunerInterface::class)
         );
     }
 
