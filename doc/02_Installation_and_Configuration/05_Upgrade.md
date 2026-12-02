@@ -22,7 +22,9 @@ The following steps are necessary during updating to newer versions.
     The result and content classes under `Mcp\Schema\` (`CallToolResult`, `TextContent`, `ToolAnnotations`, ...) keep
     their names. The [mcp/sdk changelog](https://github.com/modelcontextprotocol/php-sdk/blob/main/CHANGELOG.md)
     has the full list.
-  - A tagged tool whose method still uses `Mcp\Capability\Attribute\McpTool` stops the container compile.
+  - A tagged tool whose method still uses `Mcp\Capability\Attribute\McpTool`, or that has the old
+    `Mcp\Capability\Attribute\Schema` on the method or a parameter, stops the container compile: 0.10 would ignore the
+    old `Schema` silently and the parameter would lose its schema.
   - Behaviour changes of mcp/sdk 0.10 your tools may meet:
     - A parameter typed `mixed`, `object` or not at all receives `\stdClass` for a JSON object. A parameter typed
       `array` receives arrays at every level, as before.

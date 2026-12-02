@@ -23,8 +23,8 @@ method returns an `Mcp\Schema\Result\CallToolResult`. There is **no bundle-speci
 types directly. Parameters are described with `Mcp\Server\Capability\Attribute\Schema`, and the input JSON Schema is
 inferred from them.
 
-The bundle requires `mcp/sdk` `^0.10`. A tagged tool that still imports the attribute from its place before 0.10
-(`Mcp\Capability\Attribute\McpTool`) stops the container compile, see
+The bundle requires `mcp/sdk` `^0.10`. A tagged tool that still imports an attribute from its place before 0.10
+(`Mcp\Capability\Attribute\McpTool` or `Mcp\Capability\Attribute\Schema`) stops the container compile, see
 [Upgrade to 2026.4.0](../02_Installation_and_Configuration/05_Upgrade.md).
 
 An object parameter is declared with `#[Schema(type: 'object')]` and typed `array`: the server then accepts `{}` and
