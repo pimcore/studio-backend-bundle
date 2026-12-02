@@ -127,6 +127,54 @@ final class VideoAdapterTest extends Unit
     }
 
     /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function valuesWithoutAValidType(): array
+    {
+        return [
+            'type missing' => [['data' => 5]],
+            'type missing, asset reference' => [['data' => ['id' => 5]]],
+            'type null' => [['type' => null, 'data' => 'dQw4w9WgXcQ']],
+            'type unknown' => [['type' => 'peertube', 'data' => 'dQw4w9WgXcQ']],
+            'type not a string' => [['type' => ['youtube'], 'data' => 'dQw4w9WgXcQ']],
+        ];
+    }
+
+    /**
+     * @dataProvider valuesWithoutAValidType
+     *
+     * @throws Exception
+     */
+    public function testValueWithoutAValidTypeIsRefused(array $videoData): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('of field "video" cannot be stored');
+
+        $this->getDataForSetter($videoData);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function externalVideoTypes(): array
+    {
+        return ['youtube' => ['youtube'], 'vimeo' => ['vimeo'], 'dailymotion' => ['dailymotion']];
+    }
+
+    /**
+     * @dataProvider externalVideoTypes
+     *
+     * @throws Exception
+     */
+    public function testValueWithAValidExternalTypeIsMapped(string $type): void
+    {
+        $result = $this->getDataForSetter(['type' => $type, 'data' => 'abc123']);
+
+        $this->assertSame($type, $result?->getType());
+        $this->assertSame('abc123', $result?->getData());
+    }
+
+    /**
      * @throws Exception
      */
     private function getDataForSetter(array $videoData, array $assets = []): ?Video
@@ -142,7 +190,10 @@ final class VideoAdapterTest extends Unit
 
         return $adapter->getDataForSetter(
             $this->makeEmpty(Concrete::class),
-            $this->makeEmpty(VideoDefinition::class, ['getName' => 'video']),
+            $this->makeEmpty(VideoDefinition::class, [
+                'getName' => 'video',
+                'getSupportedTypes' => (new VideoDefinition())->getSupportedTypes(),
+            ]),
             'video',
             ['video' => $videoData],
             $this->makeEmpty(UserInterface::class)
