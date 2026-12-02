@@ -109,11 +109,12 @@ final readonly class ScheduleRepository implements ScheduleRepositoryInterface
         $currentUserId = $this->securityService->getCurrentUser()->getId();
 
         // Everything is checked before the first write, so a rejected request leaves no partial
-        // changes behind: every action has to be valid and every submitted task has to exist and
-        // belong to this element already.
+        // changes behind: every action and date has to be valid and every submitted task has to exist
+        // and belong to this element already.
         $existingTasks = [];
         foreach ($schedules as $index => $schedule) {
             $this->validateAction($elementType, $schedule->getAction());
+            $this->validateDate($schedule);
 
             if ($schedule->getId() === null) {
                 continue;
@@ -201,6 +202,21 @@ final readonly class ScheduleRepository implements ScheduleRepositoryInterface
         } catch (Exception) {
             throw new DatabaseException();
         }
+    }
+
+    /**
+     * A task without a date counts as overdue and runs at the next scheduled tasks run. A stored
+     * inactive one never runs and is re-submitted unchanged with the other tasks, so it passes.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function validateDate(UpdateSchedule $schedule): void
+    {
+        if ($schedule->getDate() > 0 || ($schedule->getId() !== null && !$schedule->isActive())) {
+            return;
+        }
+
+        throw new InvalidArgumentException('A new or active scheduled task requires a date');
     }
 
     /**
