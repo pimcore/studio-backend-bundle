@@ -18,8 +18,10 @@ leak to Studio Backend API routes and vice versa.
 
 All authenticators resolve to a Pimcore `User` object, and all existing Pimcore permissions (workspace ACLs, user/role
 permissions) apply automatically: if a user cannot edit a data object via Pimcore Studio, they cannot edit it via MCP
-tools either. OAuth tokens carry `mcp:read` and `mcp:write`, but nothing compares a granted scope against an operation
-- they are consent labels, and authorization remains the resolved user's own permissions.
+tools either. OAuth tokens carry `mcp:read` and `mcp:write`. A scope never grants more than the user's own permissions,
+but it can limit them: a [Studio-managed MCP server](./09_MCP_Server_Management.md) refuses a tool that is not read-only
+to an OAuth token that carries scopes without `mcp:write`. Studio Backend checks scopes on no other endpoint; another
+application applies its own rules.
 
 ### Credentials at a glance
 
@@ -115,9 +117,9 @@ Both the contribution and `OAuthAccessTokenAuthenticator` read `oauth.issuer`, s
 caller cannot choose, and a reverse proxy changes nothing.
 
 Those scopes are what put `mcp:read` and `mcp:write` in the server's catalogue: a scope exists because a
-resource supports it. Nothing compares a granted scope against an operation, though, so treat them as consent
-labels rather than permissions; MCP authorization is the resolved user's own Pimcore permissions plus
-per-server access.
+resource supports it. They are not permissions: MCP authorization is the resolved user's own Pimcore permissions plus
+per-server access. On top of that, a Studio-managed MCP server refuses a tool that is not read-only (HTTP 403) to an
+OAuth token that carries scopes without `mcp:write`. Studio Backend compares scopes on no other endpoint.
 
 **To override it**, declare the same URI under `oauth.resources`. A configured entry replaces the contributed
 one rather than adding a second:
@@ -173,7 +175,10 @@ registered resource covering the request is what the token is held to, and its U
 issuer, never from the request host. The bundle's own `/pimcore-mcp` resource covers every endpoint under it
 that registers nothing more specific; servers managed through
 [MCP Server Management](./09_MCP_Server_Management.md) each register their own, so a token obtained for one
-server, or for another application, is refused at the others. Scopes are advertised but not yet enforced.
+server, or for another application, is refused at the others. At a Studio-managed server the token's scopes also
+limit which tools it may call: see
+[Annotations and the required scope](../03_Extending/15_Providing_MCP_Tools.md#annotations-and-the-required-scope).
+Studio Backend enforces scopes on no other endpoint.
 
 See [OAuth 2.1 Authorization Server](../02_Installation_and_Configuration/06_OAuth_Server.md) for enabling and
 configuring the server.
