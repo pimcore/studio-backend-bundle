@@ -113,8 +113,8 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
     }
 
     /**
-     * The owner field itself is checked only for an addition (its planned value, never empty): a removal only
-     * drops entries, and its mandatory check is the caller's. As on save, the other fields are checked and
+     * The owner field itself is checked with its planned value, without the mandatory check: an emptied field is
+     * the caller's (assertRemovalAllowed). As on save, the other fields are checked and
      * PRE_UPDATE_VALIDATION_EXCEPTION listeners judge the refusals with the owner field holding its planned value.
      */
     public function assertSaveAllowed(
@@ -190,7 +190,7 @@ final readonly class OwnerSaveValidator implements OwnerSaveValidatorInterface
 
             try {
                 if ($fieldName === $ownerFieldName) {
-                    if ($action === 'add' && $planned !== null) {
+                    if ($planned !== null && $planned['value'] !== null) {
                         $fieldDefinition->checkValidity($planned['value'], true);
                     }
 

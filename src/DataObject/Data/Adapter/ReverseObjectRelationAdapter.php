@@ -267,10 +267,11 @@ final readonly class ReverseObjectRelationAdapter implements
             }
 
             $this->ownerSaveValidator->assertOwnerWritable($remoteObject, $ownerClassName, $user);
-            $additions[] = $remoteObject;
+            // an owner named twice is added once, so its planned value is the one validated and written
+            $additions[$remoteObject->getId()] = $remoteObject;
         }
 
-        return $additions;
+        return array_values($additions);
     }
 
     private function getRemoteOwnerRelations(array $relations, array $newRelations): array

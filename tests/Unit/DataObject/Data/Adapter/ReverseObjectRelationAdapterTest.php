@@ -41,6 +41,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\CalculatedValue;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Link;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyObjectRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToOneRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ReverseObjectRelation;
 use Pimcore\Model\DataObject\Concrete;
@@ -948,6 +949,49 @@ final class ReverseObjectRelationAdapterTest extends Unit
     }
 
     /**
+     * An owner named twice in the payload is added once: one planned value is validated and written.
+     *
+     * @throws Exception
+     */
+    public function testOwnerNamedTwiceIsAddedOnceAndSavedOnce(): void
+    {
+        $element = $this->makeElement(ownerIds: []);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), []);
+
+        $this->callAdapter(
+            $element,
+            $owner,
+            remainingRelations: [['id' => self::OWNER_ID], ['id' => self::OWNER_ID]]
+        );
+
+        $this->assertSame([$element], $owner->getPublisher());
+        $this->assertSame(1, $owner->getSaveCount());
+    }
+
+    /**
+     * Core validates the owner field's remaining value on the owner's save, so a removal that leaves an invalid
+     * value is refused before the edited object is saved.
+     *
+     * @throws Exception
+     */
+    public function testRemovalLeavingAnInvalidOwnerValueIsRefusedBeforeAnySave(): void
+    {
+        $element = $this->makeElement();
+        $other = $this->makeEmpty(Concrete::class, ['getId' => 99]);
+        $owner = $this->makeOwner($this->makeManyToMany(mandatory: false), [$element, $other, $other]);
+
+        try {
+            $this->callAdapter($element, $owner, remainingRelations: [], elementSaved: false);
+            $this->fail('Expected the owner field to refuse the remaining value');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('multiple times', $e->getMessage());
+        }
+
+        $this->assertSame([$element, $other, $other], $owner->getPublisher());
+        $this->assertSame(0, $owner->getSaveCount());
+    }
+
+    /**
      * @throws Exception
      */
     public function testRemovingRepeatedLastEntriesFromMandatoryManyToManyRaisesValidationError(): void
@@ -1048,7 +1092,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
         $element = $this->makeElement();
         $asset = $this->makeEmpty(Asset::class, ['getId' => self::ELEMENT_ID]);
         $other = $this->makeEmpty(Concrete::class, ['getId' => 99]);
-        $owner = $this->makeOwner($this->makeManyToMany(mandatory: true), [$element, $asset, $other]);
+        $owner = $this->makeOwner($this->makeMixedManyToMany(mandatory: true), [$element, $asset, $other]);
 
         $this->callAdapter($element, $owner, remainingRelations: []);
 
@@ -1063,7 +1107,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
     {
         $element = $this->makeElement();
         $asset = $this->makeEmpty(Asset::class, ['getId' => self::ELEMENT_ID]);
-        $owner = $this->makeOwner($this->makeManyToMany(mandatory: true), [$element, $asset]);
+        $owner = $this->makeOwner($this->makeMixedManyToMany(mandatory: true), [$element, $asset]);
 
         $this->callAdapter($element, $owner, remainingRelations: []);
 
@@ -1080,8 +1124,8 @@ final class ReverseObjectRelationAdapterTest extends Unit
     {
         $element = $this->makeElement();
         $removed = new ObjectMetadata(self::OWNER_FIELD, ['note'], $element);
-        $kept = new ObjectMetadata(self::OWNER_FIELD, ['note'], $this->makeEmpty(Concrete::class, ['getId' => 99]));
-        $owner = $this->makeOwner($this->makeManyToMany(mandatory: true), [$removed, $kept]);
+        $kept = new ObjectMetadata(self::OWNER_FIELD, ['note'], $this->makeCachedObject(99));
+        $owner = $this->makeOwner($this->makeAdvancedObjectRelation()->setMandatory(true), [$removed, $kept]);
 
         $this->callAdapter($element, $owner, remainingRelations: []);
 
@@ -1206,7 +1250,7 @@ final class ReverseObjectRelationAdapterTest extends Unit
     {
         $element = $this->makeElement();
         $removed = new ObjectMetadata(self::OWNER_FIELD, ['note'], $element);
-        $kept = new ObjectMetadata(self::OWNER_FIELD, ['note'], $this->makeEmpty(Concrete::class, ['getId' => 99]));
+        $kept = new ObjectMetadata(self::OWNER_FIELD, ['note'], $this->makeCachedObject(99));
         $owner = $this->makeOwner($this->makeAdvancedObjectRelation(), [$removed, $kept]);
 
         $this->callAdapter($element, $owner, remainingRelations: []);
@@ -1499,6 +1543,26 @@ final class ReverseObjectRelationAdapterTest extends Unit
     private function makeManyToMany(bool $mandatory): ManyToManyObjectRelation
     {
         return (new ManyToManyObjectRelation())->setName(self::OWNER_FIELD)->setMandatory($mandatory);
+    }
+
+    private function makeMixedManyToMany(bool $mandatory): ManyToManyRelation
+    {
+        return (new ManyToManyRelation())
+            ->setName(self::OWNER_FIELD)
+            ->setMandatory($mandatory)
+            ->setObjectsAllowed(true)
+            ->setAssetsAllowed(true);
+    }
+
+    /**
+     * The owner field's validation resolves metadata entries through the runtime cache.
+     */
+    private function makeCachedObject(int $id): Concrete
+    {
+        $object = $this->makeEmpty(Concrete::class, ['getId' => $id]);
+        RuntimeCache::set('object_' . $id, $object);
+
+        return $object;
     }
 
     private function makeLazyRelated(): ManyToManyObjectRelation
