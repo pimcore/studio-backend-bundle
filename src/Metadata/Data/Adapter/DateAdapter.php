@@ -30,7 +30,7 @@ final readonly class DateAdapter implements MetaDataAdapterInterface, DataNormal
 {
     public function normalize(mixed $value, string $type): ?int
     {
-        if ($value === null) {
+        if ($value === null || $value === '') {
             return null;
         }
 

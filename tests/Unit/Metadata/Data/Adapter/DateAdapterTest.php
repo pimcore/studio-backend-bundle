@@ -60,10 +60,32 @@ final class DateAdapterTest extends Unit
     }
 
     /**
+     * An empty value read as 0 was written back as 01/01/1970 by the next save of the asset.
+     */
+    public function testNormalizeReadsMissingAndEmptyValuesAsNull(): void
+    {
+        $this->assertNull($this->normalize(null));
+        $this->assertNull($this->normalize(''));
+    }
+
+    public function testNormalizeKeepsTimestampsIncludingZero(): void
+    {
+        $this->assertSame(0, $this->normalize(0));
+        $this->assertSame(0, $this->normalize('0'));
+        $this->assertSame(1700000000, $this->normalize(1700000000));
+        $this->assertSame(1700000000, $this->normalize('1700000000'));
+    }
+
+    /**
      * @throws Exception
      */
     private function denormalize(mixed $value): ?float
     {
         return (new DateAdapter())->denormalize(['data' => $value], $this->makeEmpty(UserInterface::class));
+    }
+
+    private function normalize(mixed $value): ?int
+    {
+        return (new DateAdapter())->normalize($value, 'date');
     }
 }

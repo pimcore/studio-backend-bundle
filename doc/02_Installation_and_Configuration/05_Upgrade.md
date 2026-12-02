@@ -214,6 +214,8 @@ The following steps are necessary during updating to newer versions.
   compiled: `config/packages/security.yaml` needs no change, and this works with a custom `url_prefix` as well. The rule
   has no `ips`, `host` or `channel` restriction, so an IP or https restriction of the application does not apply to this
   one route. `user/current-user-information` keeps answering 401 without a session.
+- [Assets] Fixed: an empty `date` metadata value is read as `null` instead of `0` (asset metadata and asset version
+  reads), so saving the asset no longer stores 01/01/1970 for it. Values already stored as `0` are not changed.
 - [Assets] Added: the maximum size of a text asset that Studio loads for preview and editing (2 MB, HTTP 413 above)
   is configurable with `pimcore_studio_backend.asset_text_settings.max_file_size`. The default is unchanged. The
   `TextEncoder` got the optional constructor argument `$maxFileSize`.
