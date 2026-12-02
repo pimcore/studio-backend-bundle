@@ -125,7 +125,7 @@ final class NestedReadUserTest extends Unit
 
         $this->assertSame($user, $this->languageUser);
         $this->assertSame(
-            [['type' => 'nested', 'data' => ['localizedfields' => ['title' => ['en' => 'Title']]]]],
+            [['type' => 'nested', 'index' => 0, 'data' => ['localizedfields' => ['title' => ['en' => 'Title']]]]],
             $result
         );
     }
@@ -206,7 +206,7 @@ final class NestedReadUserTest extends Unit
             $collectionAdapter->getDetailData($this->makeEmpty(Concrete::class), $collection, new Fieldcollections())
         );
         $this->assertSame(
-            [['type' => 'nested', 'data' => ['localizedfields' => 'normalized']]],
+            [['type' => 'nested', 'index' => 0, 'data' => ['localizedfields' => 'normalized']]],
             $collectionAdapter->getDetailData($this->makeEmpty(Concrete::class), $collection, new Fieldcollections())
         );
         $this->assertSame(

@@ -156,10 +156,11 @@ final readonly class ObjectBricksAdapter implements
                 continue;
             }
 
-            $contextData = new FieldContextData(
+            $brickContextData = new FieldContextData(
                 $brick,
                 $contextData?->getLanguage(),
-                resolveInheritedValue: $contextData?->shouldResolveInheritedValue() ?? false
+                resolveInheritedValue: $contextData?->shouldResolveInheritedValue() ?? false,
+                user: $contextData?->getUser(),
             );
             foreach ($brickDefinition->getFieldDefinitions() as $definition) {
                 $fieldName = $definition->getName();
@@ -167,7 +168,7 @@ final readonly class ObjectBricksAdapter implements
                     $object,
                     $definition,
                     $fieldName,
-                    $contextData
+                    $brickContextData
                 );
             }
         }

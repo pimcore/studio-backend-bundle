@@ -37,8 +37,11 @@ use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function array_key_exists;
 use function array_map;
+use function array_unique;
 use function array_values;
+use function count;
 use function is_array;
+use function is_int;
 
 /**
  * @internal
@@ -62,6 +65,11 @@ final readonly class FieldCollectionsAdapter implements
     private const string TYPE_KEY = 'type';
 
     private const string DATA_KEY = 'data';
+
+    /**
+     * The stored item's position, sent back by callers (e.g. the portal) so a save can tell the items apart
+     */
+    private const string INDEX_KEY = 'index';
 
     public function __construct(
         private DataAdapterServiceInterface $dataAdapterService,
@@ -133,15 +141,15 @@ final readonly class FieldCollectionsAdapter implements
         }
 
         $resultItems = [];
-        $items = $value->getItems();
+        $items = array_values($value->getItems());
 
-        foreach ($items as $item) {
+        foreach ($items as $index => $item) {
             $type = $item->getType();
             $fieldCollectionDefinition = $this->fieldCollectionDefinition->getByKey($item->getType());
             if (!$fieldCollectionDefinition) {
                 continue;
             }
-            $resultItem = [self::TYPE_KEY => $type, self::DATA_KEY => []];
+            $resultItem = [self::TYPE_KEY => $type, self::INDEX_KEY => $index, self::DATA_KEY => []];
 
             foreach ($fieldCollectionDefinition->getFieldDefinitions() as $collectionFieldDefinition) {
                 $getter = 'get' . ucfirst($collectionFieldDefinition->getName());
@@ -187,10 +195,13 @@ final readonly class FieldCollectionsAdapter implements
     }
 
     /**
-     * The stored items, but only while the sent items match them in count and type per position: only then is an
-     * item's identity unambiguous, so no language value moves to another item or outlives a deleted one.
+     * The stored item of each sent item, keyed like the sent items, only where its identity is unambiguous, so no
+     * language value moves to another item or outlives a deleted one: an item sent with its index (see normalize())
+     * gets the stored item at that index; one sent without gets the stored item at its position, but only while the
+     * sent items match the stored ones in count and type per position and no type occurs twice. A stored item is
+     * given to one sent item at most and only to one of its own type.
      *
-     * @return array<int, AbstractData>
+     * @return array<int|string, AbstractData>
      */
     private function getStoredItems(Concrete $element, Fieldcollections $fieldDefinition, array $fcData): array
     {
@@ -207,8 +218,25 @@ final readonly class FieldCollectionsAdapter implements
                 : null,
             array_values($fcData)
         );
+        $matchByPosition = $storedTypes === $sentTypes && count(array_unique($sentTypes)) === count($sentTypes);
 
-        return $storedTypes === $sentTypes ? $storedItems : [];
+        $matched = [];
+        $claimed = [];
+        $position = 0;
+        foreach ($fcData as $key => $collectionRaw) {
+            $sentIndex = is_array($collectionRaw) ? $collectionRaw[self::INDEX_KEY] ?? null : null;
+            $storedIndex = is_int($sentIndex) ? $sentIndex : ($matchByPosition ? $position : null);
+            $type = $sentTypes[$position++];
+            $storedItem = $storedIndex !== null ? $storedItems[$storedIndex] ?? null : null;
+            if ($storedItem === null || isset($claimed[$storedIndex]) || $storedItem->getType() !== $type) {
+                continue;
+            }
+
+            $claimed[$storedIndex] = true;
+            $matched[$key] = $storedItem;
+        }
+
+        return $matched;
     }
 
     /**

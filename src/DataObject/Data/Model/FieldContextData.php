@@ -41,8 +41,8 @@ final readonly class FieldContextData
         private ?string $containerFieldName = null,
         private ?string $containerBrickType = null,
         private bool $historicalVersion = false,
-        private ?UserInterface $user = null,
         private ?QualifiedValue $classificationStoreValue = null,
+        private ?UserInterface $user = null,
     ) {
     }
 
@@ -105,8 +105,8 @@ final readonly class FieldContextData
             $this->containerFieldName,
             $this->containerBrickType,
             $this->historicalVersion,
-            $user,
             $this->classificationStoreValue,
+            $user,
         );
     }
 
