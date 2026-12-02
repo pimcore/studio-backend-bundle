@@ -39,6 +39,7 @@ use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\Factory;
 use Pimcore\Model\UserInterface;
 use ReflectionClass;
+use function defined;
 use function lcfirst;
 use function strrchr;
 use function substr;

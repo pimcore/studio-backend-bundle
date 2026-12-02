@@ -46,6 +46,7 @@ use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData as BrickItem;
 use Pimcore\Model\DataObject\Objectbrick\Definition as BrickDefinition;
 use Pimcore\Model\Factory;
 use Pimcore\Model\UserInterface;
+use function defined;
 
 /**
  * A caller without a Studio session (e.g. the portal) passes the user in the context; the containers

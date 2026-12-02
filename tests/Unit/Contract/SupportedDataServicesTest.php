@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use ReflectionClass;
 use Symfony\Component\Yaml\Yaml;
+use function dirname;
 
 /**
  * @internal
