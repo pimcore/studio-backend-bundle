@@ -19,13 +19,17 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataNormalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\RelationMetadataTrait;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\AdvancedManyToManyRelation;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function array_filter;
@@ -40,10 +44,12 @@ final readonly class AdvancedManyToManyRelationAdapter implements SetterDataInte
 {
     use ElementProviderTrait;
     use RelationMetadataTrait;
+    use TargetIdTrait;
 
     public function __construct(
         private RelationDataServiceInterface $relationDataService,
-        private ServiceResolverInterface $serviceResolver
+        private ServiceResolverInterface $serviceResolver,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -72,7 +78,7 @@ final readonly class AdvancedManyToManyRelationAdapter implements SetterDataInte
             return null;
         }
 
-        return $this->buildRelationsMetadata($relationData, $fieldDefinition);
+        return $this->buildRelationsMetadata($relationData, $fieldDefinition, $key);
     }
 
     public function normalize(
@@ -94,7 +100,7 @@ final readonly class AdvancedManyToManyRelationAdapter implements SetterDataInte
     /**
      * @throws Exception
      */
-    private function buildRelationsMetadata(array $relationData, Data $fieldDefinition): array
+    private function buildRelationsMetadata(array $relationData, Data $fieldDefinition, string $key): array
     {
         if (!$fieldDefinition instanceof AdvancedManyToManyRelation) {
             return [];
@@ -102,12 +108,18 @@ final readonly class AdvancedManyToManyRelationAdapter implements SetterDataInte
 
         $relationsMetadata = [];
         foreach ($relationData as $relation) {
-            $elementData = $relation['element'];
-            if (empty($elementData['id']) || empty($elementData['type'])) {
+            $elementData = is_array($relation) ? ($relation['element'] ?? null) : $relation;
+            if ($this->namesNoTarget($elementData)) {
                 continue;
             }
 
-            $element = $this->getElement($this->serviceResolver, $elementData['type'], $elementData['id']);
+            $element = $this->findTarget($elementData);
+            if ($element === null) {
+                $this->targetRefusalService->refuse($key, $elementData);
+
+                continue;
+            }
+
             $fieldName = $fieldDefinition->getName();
             $relationsMetadata[] = $this->addRelationMetadata(
                 $element,
@@ -117,5 +129,19 @@ final readonly class AdvancedManyToManyRelationAdapter implements SetterDataInte
         }
 
         return $relationsMetadata;
+    }
+
+    private function findTarget(mixed $elementData): ?ElementInterface
+    {
+        $id = $this->toTargetId($elementData['id'] ?? null);
+        if ($id === null || empty($elementData['type'])) {
+            return null;
+        }
+
+        try {
+            return $this->getElement($this->serviceResolver, $elementData['type'], $id);
+        } catch (NotFoundException) {
+            return null;
+        }
     }
 }

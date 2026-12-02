@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Note\Repository;
 
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidFilterException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Note\MappedParameter\NoteElementParameters;
@@ -44,7 +45,7 @@ interface NoteRepositoryInterface
     public function listNotes(NoteElementParameters $noteElement, NoteParameters $parameters): NoteListing;
 
     /**
-     * @throws NotFoundException
+     * @throws ForbiddenException|NotFoundException
      */
     public function deleteNote(int $id): void;
 }

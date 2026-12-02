@@ -44,7 +44,7 @@ final readonly class ElementSaveService implements ElementSaveServiceInterface
         $this->synchronousProcessingService->enable();
         $element->setUserModification($user->getId());
 
-        if ($task === null || $task === ElementSaveTasks::SAVE->value) {
+        if (ElementSaveTasks::isPlainSave($task)) {
             $this->processPlainSave($element, $user);
 
             return;

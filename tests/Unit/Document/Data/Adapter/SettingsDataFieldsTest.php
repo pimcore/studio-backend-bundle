@@ -134,7 +134,10 @@ final class SettingsDataFieldsTest extends Unit
         $this->initDocument($link);
 
         $this->apply(
-            new LinkAdapter($this->makeEmpty(ServiceResolverInterface::class, ['getElementByPath' => null])),
+            new LinkAdapter(
+                $this->makeEmpty(ServiceResolverInterface::class, ['getElementByPath' => null]),
+                $this->makeEmpty(SecurityServiceInterface::class)
+            ),
             $link,
             [...self::NO_SETTINGS, 'linkType' => 'direct', 'path' => 'https://example.com/']
         );

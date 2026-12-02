@@ -3,6 +3,34 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
+  object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
+  image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
+  object relations. It applies to every caller of the data adapters, including Change Control review amendments. Before,
+  the request succeeded and the stored value was removed or shortened. `PUT /data-objects/{id}` and
+  `PATCH /data-objects` with one object return `422` with `errorKey` `error_element_validation_failed` and a message
+  naming the field and the ID; patching several objects or a folder runs as a job, which reports the refused object as
+  failed. This includes a target which was deleted while an editor still holds it. Clearing a field (`null`, `[]`), the
+  `remove` action and the select options lookup behave as before. Reverse relation owners of the same request may
+  already have been written when a later field is refused.
+- [Assets] Changed: a value of an `asset`, `document` or `object` metadata that cannot be stored (target not found,
+  wrong shape or type) is refused, and nothing of that asset is saved. `PUT /assets/{id}` and `PATCH /assets` with one
+  asset return `422`; patching several assets or a folder runs as a job, which reports the refused asset as failed. The
+  message names the metadata and the value. `null`, `""` and `[]` clear the relation. A `type` naming the subtype of the
+  target is compared with it only if the user may view the target. Patching a single asset with a metadata without a
+  name or one which does not exist returns `422` as well instead of `500`.
+- [Documents, Data Objects] Fixed: the `published` field of `PUT /documents/{id}` and `PUT /data-objects/{id}` is now
+  applied on a save without `task` or with `task: save`; before, it was ignored. With any other `task`, the task
+  decides the state and the field is not applied. A missing field or `null` keeps the state of the loaded data, unless
+  `settingsData.published` of a document sets it. A value
+  that is not a boolean is rejected. Publishing validates mandatory fields.
+- [Documents, Data Objects] A save without `task` or with `task: save` that changes the published state requires the
+  `publish` or `unpublish` workspace permission, whether the state comes from `published`, from
+  `settingsData.published` of a document or from the draft (`useDraftData`). Without it, `403` is returned and nothing
+  of the request is saved. A published draft of an unpublished element is still stored as a version without the
+  `publish` permission.
+- [Documents] On such a save a boolean `published` takes precedence over `settingsData.published`, which is then
+  neither applied nor permission-checked.
 - [Properties] Fixed: updating an asset, document or data object keeps the value of a `date` property. Its `data` is
   accepted as date text or timestamp; an empty value or the timestamp `0` stores no date (send 1 January 1970 as date
   text).

@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Note\Repository;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\NoteResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidFilterException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Note\MappedParameter\NoteElementParameters;
@@ -55,7 +56,7 @@ final readonly class NoteRepository implements NoteRepositoryInterface
         try {
             $note->save();
         } catch (Exception $e) {
-            throw new ElementSavingFailedException(0, $e->getTraceAsString());
+            throw new ElementSavingFailedException(null, $e->getMessage(), $e);
         }
 
         return $note;
@@ -103,11 +104,16 @@ final readonly class NoteRepository implements NoteRepositoryInterface
     }
 
     /**
-     * @throws NotFoundException
+     * @throws ForbiddenException|NotFoundException
      */
     public function deleteNote(int $id): void
     {
         $note = $this->getNote($id);
+
+        if ($note->getLocked()) {
+            throw new ForbiddenException('Locked notes cannot be deleted');
+        }
+
         $note->delete();
     }
 }

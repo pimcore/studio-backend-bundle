@@ -22,7 +22,9 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\TargetRefusalServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\TargetIdTrait;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -58,13 +60,16 @@ final readonly class ReverseObjectRelationAdapter implements
     DataNormalizerInterface,
     RemoteStorageDataInterface
 {
+    use TargetIdTrait;
+
     public function __construct(
         private ClassDefinitionResolverInterface $classDefinitionResolver,
         private ConcreteObjectResolverInterface $concreteObjectResolver,
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
         private LoggerInterface $pimcoreLogger,
         private RelationDataServiceInterface $relationDataService,
-        private SecurityServiceInterface $securityService
+        private SecurityServiceInterface $securityService,
+        private TargetRefusalServiceInterface $targetRefusalService
     ) {
     }
 
@@ -105,7 +110,8 @@ final readonly class ReverseObjectRelationAdapter implements
             $relationData,
             $ownerFieldName,
             $fieldDefinition->getOwnerClassName(),
-            $user
+            $user,
+            $key
         );
 
         return null;
@@ -131,7 +137,8 @@ final readonly class ReverseObjectRelationAdapter implements
         array $newRelations,
         string $ownerFieldName,
         string $ownerClassName,
-        UserInterface $user
+        UserInterface $user,
+        string $fieldName
     ): void {
         $getter = 'get' . ucfirst($ownerFieldName);
         $setter = 'set' . ucfirst($ownerFieldName);
@@ -171,6 +178,7 @@ final readonly class ReverseObjectRelationAdapter implements
         // Owners to add are checked before the first write too, so a refused owner leaves every owner unchanged.
         $additions = $this->resolveAdditions(
             array_diff($dataToProcess['changed'], $dataToProcess['originals']),
+            $fieldName,
             $ownerClassName,
             $user
         );
@@ -194,12 +202,19 @@ final readonly class ReverseObjectRelationAdapter implements
      *
      * @throws ForbiddenException|ValidationException
      */
-    private function resolveAdditions(array $ids, string $ownerClassName, UserInterface $user): array
-    {
+    private function resolveAdditions(
+        array $ids,
+        string $fieldName,
+        string $ownerClassName,
+        UserInterface $user
+    ): array {
         $additions = [];
         foreach ($ids as $id) {
-            $remoteObject = $this->concreteObjectResolver->getById($id);
+            $targetId = $this->toTargetId($id);
+            $remoteObject = $targetId === null ? null : $this->concreteObjectResolver->getById($targetId);
             if ($remoteObject === null) {
+                $this->targetRefusalService->refuse($fieldName, ['id' => $id]);
+
                 continue;
             }
 
