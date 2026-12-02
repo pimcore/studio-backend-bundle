@@ -19,6 +19,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\Se
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\Configuration\KeyGroupRelationHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\Configuration\KeyHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyOptionsResolver;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\SelectOptionHydrator;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\InMemoryKeyLocalizationResolver;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -118,7 +119,8 @@ final class OptionsPublicationParityTest extends Unit
         return new KeyOptionsResolver(
             $serviceResolver,
             $this->createMock(OptionsProviderResolverInterface::class),
-            new SelectOptionHydrator()
+            new SelectOptionHydrator(),
+            $this->createMock(OptionLabelLocalizerInterface::class)
         );
     }
 

@@ -50,6 +50,10 @@ use function json_encode;
  */
 final class KeyOptionsResolverTest extends Unit
 {
+    use LabelResolverMockTrait;
+
+    private const int KEY_ID = 7;
+
     private const string PROVIDER = 'StaticProvider';
 
     private const array OWN_OPTIONS = [['key' => 'B', 'value' => 'b'], ['key' => 'A', 'value' => 'a']];
@@ -84,7 +88,12 @@ final class KeyOptionsResolverTest extends Unit
             fn (?string $class): ?object => $this->providers[(string) $class] ?? null
         );
 
-        $this->resolver = new KeyOptionsResolver($serviceResolver, $providerResolver, new SelectOptionHydrator());
+        $this->resolver = new KeyOptionsResolver(
+            $serviceResolver,
+            $providerResolver,
+            new SelectOptionHydrator(),
+            $this->createOptionLabelLocalizer()
+        );
     }
 
     public function testAnAssignmentNarrowsTheStaticOptionsOfTheKey(): void
@@ -428,7 +437,8 @@ final class KeyOptionsResolverTest extends Unit
         $resolver = new KeyOptionsResolver(
             $serviceResolver,
             $this->createMock(OptionsProviderResolverInterface::class),
-            new SelectOptionHydrator()
+            new SelectOptionHydrator(),
+            $this->createOptionLabelLocalizer()
         );
 
         $legacy = $this->key('legacyType', '{"a":1}');
@@ -538,6 +548,7 @@ final class KeyOptionsResolverTest extends Unit
     private function relation(string $type, string $definition, ?array $override): KeyGroupRelation
     {
         $relation = new KeyGroupRelation();
+        $relation->setKeyId(self::KEY_ID);
         $relation->setType($type);
         $relation->setDefinition($definition);
         $relation->setDefinitionOverride($override);
