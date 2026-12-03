@@ -38,16 +38,13 @@ final readonly class KeyOptionLabels
         #[Property(description: 'ID of the key the option labels belong to', type: 'integer', example: 42)]
         private int $keyId,
         #[Property(
-            description: 'Whether this key\'s option list is its own authored data and so may be'
-                . ' labelled here. False for a provider-backed list and for a locale-backed one'
-                . ' such as country, language or gender, whose labels belong to whoever fills them',
+            description: 'Whether the option list is authored on the key; false for provider- or locale-backed lists',
             type: 'boolean',
             example: true
         )]
         private bool $authorsOwnOptions,
         #[Property(
-            description: 'One entry per option and language a label is stored in, ordered by option'
-                . ' value and then by language; a pair with nothing stored is left out',
+            description: 'One entry per stored option/language pair, ordered by value then language',
             type: 'array',
             items: new Items(ref: OptionLabelDetail::class)
         )]

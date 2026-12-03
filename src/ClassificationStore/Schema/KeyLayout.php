@@ -84,25 +84,19 @@ final readonly class KeyLayout
         )]
         private ?string $defaultVariantLabel = null,
         #[Property(
-            description: 'Whether `title` came from a stored label row, which is the only case in'
-                . ' which it is already written in the requested language. A title taken from the'
-                . ' key\'s own column reports false: the create path fills it with the technical name',
+            description: 'Whether `title` came from a stored label row, so it is in the requested language',
             type: 'boolean',
             example: true
         )]
         private bool $titleTranslated = false,
         #[Property(
-            description: 'Whether `description` came from a stored label row, which is the only case'
-                . ' in which it is already written in the requested language. A description taken'
-                . ' from the key\'s own column reports false: it is written in no particular language',
+            description: 'Whether `description` came from a stored label row, so it is in the requested language',
             type: 'boolean',
             example: true
         )]
         private bool $descriptionTranslated = false,
         #[Property(
-            description: 'Whether the tooltip the `definition` carries is already written in the'
-                . ' requested language. It is composed from the key\'s title and its description, so'
-                . ' this reports true only where a stored label row supplied every half of it',
+            description: 'Whether the composed tooltip is in the requested language; true only if both halves are',
             type: 'boolean',
             example: true
         )]

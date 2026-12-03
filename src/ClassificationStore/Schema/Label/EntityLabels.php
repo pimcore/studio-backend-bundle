@@ -40,8 +40,7 @@ final readonly class EntityLabels
         #[Property(description: 'ID of the entity the labels address', type: 'integer', example: 42)]
         private int $entityId,
         #[Property(
-            description: 'One entry per language a label is stored in, ordered by language;'
-                . ' a language with nothing stored is left out',
+            description: 'One entry per stored language, ordered by language',
             type: 'array',
             items: new Items(ref: LabelDetail::class)
         )]

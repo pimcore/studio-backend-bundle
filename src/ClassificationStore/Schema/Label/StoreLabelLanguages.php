@@ -38,9 +38,7 @@ final readonly class StoreLabelLanguages
         #[Property(description: 'ID of the store the languages were read for', type: 'integer', example: 1)]
         private int $storeId,
         #[Property(
-            description: 'Every language a label row of this store\'s collections, groups, sub groups'
-                . ' or keys is stored in, each once and ordered by language; the store level itself'
-                . ' carries no labels and is not read',
+            description: 'Every language a label row of this store\'s entities is stored in, each once and ordered',
             type: 'array',
             items: new Items(type: 'string', example: 'de')
         )]

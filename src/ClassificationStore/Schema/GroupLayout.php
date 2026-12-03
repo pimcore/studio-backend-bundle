@@ -56,9 +56,7 @@ final class GroupLayout implements AdditionalAttributesInterface
         )]
         private readonly array $subGroups = [],
         #[Property(
-            description: 'Whether `title` came from a stored label row, which is the only case in'
-                . ' which it is already written in the requested language. A title that fell back'
-                . ' to the group name reports false',
+            description: 'Whether `title` came from a stored label row, so it is in the requested language',
             type: 'boolean',
             example: true
         )]

@@ -36,8 +36,7 @@ final readonly class LabelWrite
      */
     public function __construct(
         #[Property(
-            description: 'Language the texts are written in, stored as given;'
-                . ' it need not be one the installation has enabled yet',
+            description: 'Language the texts are written in, stored as given; need not be enabled yet',
             type: 'string',
             example: 'de'
         )]

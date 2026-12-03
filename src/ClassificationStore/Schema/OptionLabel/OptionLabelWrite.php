@@ -45,8 +45,7 @@ final readonly class OptionLabelWrite
         )]
         private string $optionValue,
         #[Property(
-            description: 'Language the label is written in, stored as given;'
-                . ' it need not be one the installation has enabled yet',
+            description: 'Language the label is written in, stored as given; need not be enabled yet',
             type: 'string',
             example: 'de'
         )]

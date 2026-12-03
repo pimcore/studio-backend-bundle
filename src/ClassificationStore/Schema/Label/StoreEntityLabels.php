@@ -40,8 +40,7 @@ final readonly class StoreEntityLabels
         #[Property(description: 'Kind of entity the labels address', type: 'string', example: 'key')]
         private string $entityType,
         #[Property(
-            description: 'One entry per entity that was asked for and belongs to this store, in the'
-                . ' order of their ids; an entity carrying no label is answered with an empty list',
+            description: 'One entry per requested entity in this store, ordered by id; no label gives an empty list',
             type: 'array',
             items: new Items(ref: EntityLabels::class)
         )]
