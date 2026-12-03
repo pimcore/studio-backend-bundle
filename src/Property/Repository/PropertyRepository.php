@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Property\Repository;
 
+use DateTimeInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Property\Predefined\PredefinedResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
@@ -26,6 +28,11 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Property;
 use Pimcore\Model\Property\Predefined;
 use Pimcore\Model\Property\Predefined\Listing as PropertiesListing;
+use function in_array;
+use function is_float;
+use function is_int;
+use function is_string;
+use function sprintf;
 
 /**
  * @internal
@@ -33,6 +40,14 @@ use Pimcore\Model\Property\Predefined\Listing as PropertiesListing;
 final readonly class PropertyRepository implements PropertyRepositoryInterface
 {
     use ElementProviderTrait;
+
+    private const string DATE_TYPE = 'date';
+
+    /**
+     * The type column matches names regardless of case, accents and trailing spaces, so only the exact spelling
+     * may pass; otherwise the type checked here could differ from the one read back.
+     */
+    private const string TYPE_PATTERN = '/^[a-z]*$/D';
 
     public function __construct(
         private FilterMapperServiceInterface $filterMapper,
@@ -84,14 +99,21 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
         );
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     public function updateElementProperties(ElementInterface $element, array $data): void
     {
         $properties = [];
         foreach ($data['properties'] as $propertyData) {
             $property = new Property();
-            $property->setType($propertyData['type']);
+            $property->setType($this->validateType($propertyData['type']));
             $property->setName($propertyData['key']);
-            $property->setData($propertyData['data']);
+            if ($property->getType() === self::DATE_TYPE) {
+                $this->setDateData($property, $propertyData['data'] ?? null);
+            } else {
+                $property->setData($propertyData['data']);
+            }
             $property->setInheritable($propertyData['inheritable']);
             $properties[$propertyData['key']] = $property;
         }
@@ -127,5 +149,48 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
         $predefined = $this->getPredefinedProperty($id);
 
         $predefined->delete();
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function validateType(string $type): string
+    {
+        if (preg_match(self::TYPE_PATTERN, $type) !== 1) {
+            throw new InvalidArgumentException('Invalid property type');
+        }
+
+        return $type;
+    }
+
+    /**
+     * Date data arrives as text or timestamp, but has to be stored as a date object to be readable again.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function setDateData(Property $property, mixed $data): void
+    {
+        // Studio sends the timestamp 0 for a cleared date field
+        if (in_array($data, [null, '', 0, '0', 0.0], true)) {
+            $property->setData(null);
+
+            return;
+        }
+
+        if ($data instanceof DateTimeInterface) {
+            $property->setData($data);
+
+            return;
+        }
+
+        if (is_string($data) || is_int($data) || is_float($data)) {
+            $property->setDataFromEditmode($data);
+        }
+
+        if (!$property->getData() instanceof DateTimeInterface) {
+            throw new InvalidArgumentException(
+                sprintf('Invalid date value for property [%s]', $property->getName())
+            );
+        }
     }
 }
