@@ -140,6 +140,42 @@ final class McpServerFactoryTest extends Unit
         $this->assertSame('{"filter":{"name":[]},"limit":null}', $result->result->content[0]->text);
     }
 
+    public function testAnUndeclaredArgumentIsRefusedAndTheToolDoesNotRun(): void
+    {
+        $tool = new RecordingArgumentTool();
+        $server = $this->serverWithTool('record', $tool);
+
+        $result = $this->call($server, 'record', ['limit' => 1, 'vendorUnknown' => 'x']);
+
+        $this->assertInstanceOf(Response::class, $result);
+        $this->assertTrue($result->result->isError);
+        $this->assertSame(
+            'Unknown argument(s): "vendorUnknown". Accepted arguments: filter, limit. Nothing was done.',
+            $result->result->content[0]->text
+        );
+        $this->assertSame(0, $tool->calls);
+    }
+
+    public function testAnArgumentToAToolWithoutParametersIsRefused(): void
+    {
+        $result = $this->call($this->factory()->createServer($this->definition(['ping'])), 'ping', ['vendorUnknown' => 1]);
+
+        $this->assertInstanceOf(Response::class, $result);
+        $this->assertTrue($result->result->isError);
+        $this->assertStringContainsString('Accepted arguments: (none).', $result->result->content[0]->text);
+    }
+
+    public function testDeclaredArgumentsReachTheTool(): void
+    {
+        $tool = new RecordingArgumentTool();
+
+        $result = $this->call($this->serverWithTool('record', $tool), 'record', ['limit' => 3]);
+
+        $this->assertInstanceOf(Response::class, $result);
+        $this->assertFalse($result->result->isError);
+        $this->assertSame(1, $tool->calls);
+    }
+
     public function testAnUnknownToolStaysAProtocolError(): void
     {
         $result = $this->call($this->argumentServer(), 'nope', []);
@@ -324,5 +360,25 @@ final class ArgumentEchoTool
         #[Schema(type: 'integer')] ?int $limit = null,
     ): CallToolResult {
         return new CallToolResult([new TextContent((string) json_encode(['filter' => $filter, 'limit' => $limit]))]);
+    }
+}
+
+/**
+ * Counts its calls, to tell a refused call from one that ran.
+ */
+final class RecordingArgumentTool
+{
+    public int $calls = 0;
+
+    /**
+     * @param array<string, mixed>|null $filter
+     */
+    public function execute(
+        #[Schema(type: 'object')] ?array $filter = null,
+        #[Schema(type: 'integer')] ?int $limit = null,
+    ): string {
+        ++$this->calls;
+
+        return 'done';
     }
 }
