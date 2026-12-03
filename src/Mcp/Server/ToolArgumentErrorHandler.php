@@ -52,7 +52,8 @@ final readonly class ToolArgumentErrorHandler implements RequestHandlerInterface
     public function handle(Request $request, SessionInterface $session): Response|Error
     {
         if ($request instanceof CallToolRequest && $this->registry->hasTool($request->name)) {
-            $refusal = UndeclaredToolArguments::refusal($this->registry->getTool($request->name)->tool, $request->arguments);
+            $tool = $this->registry->getTool($request->name)->tool;
+            $refusal = UndeclaredToolArguments::refusal($tool, $request->arguments);
             if ($refusal !== null) {
                 return new Response($request->getId(), CallToolResult::error([new TextContent($refusal)]));
             }

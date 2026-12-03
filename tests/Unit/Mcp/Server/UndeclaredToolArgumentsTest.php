@@ -53,11 +53,10 @@ final class UndeclaredToolArgumentsTest extends Unit
     public function testAToolWithoutParametersAcceptsNone(): void
     {
         foreach ([['properties' => new stdClass()], ['additionalProperties' => false]] as $schema) {
-            $this->assertStringContainsString(
-                'Accepted arguments: (none).',
-                (string) UndeclaredToolArguments::refusal($this->tool(['type' => 'object'] + $schema), ['vendorUnknown' => 1]),
-                (string) json_encode($schema)
-            );
+            $tool = $this->tool(['type' => 'object'] + $schema);
+            $refusal = (string) UndeclaredToolArguments::refusal($tool, ['vendorUnknown' => 1]);
+
+            $this->assertStringContainsString('Accepted arguments: (none).', $refusal, (string) json_encode($schema));
         }
     }
 
@@ -70,7 +69,8 @@ final class UndeclaredToolArgumentsTest extends Unit
             ));
         }
 
-        $this->assertNull(UndeclaredToolArguments::refusal($this->tool(['type' => 'object']), ['vendorUnknown' => 'x']));
+        $open = $this->tool(['type' => 'object']);
+        $this->assertNull(UndeclaredToolArguments::refusal($open, ['vendorUnknown' => 'x']));
     }
 
     /**

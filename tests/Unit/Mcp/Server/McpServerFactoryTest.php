@@ -158,7 +158,9 @@ final class McpServerFactoryTest extends Unit
 
     public function testAnArgumentToAToolWithoutParametersIsRefused(): void
     {
-        $result = $this->call($this->factory()->createServer($this->definition(['ping'])), 'ping', ['vendorUnknown' => 1]);
+        $server = $this->factory()->createServer($this->definition(['ping']));
+
+        $result = $this->call($server, 'ping', ['vendorUnknown' => 1]);
 
         $this->assertInstanceOf(Response::class, $result);
         $this->assertTrue($result->result->isError);
