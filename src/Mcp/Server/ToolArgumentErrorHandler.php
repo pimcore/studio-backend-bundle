@@ -26,6 +26,7 @@ use Mcp\Server\Session\SessionInterface;
 /**
  * Answers arguments that do not fit a tool as a tool error (isError) instead of the SDK's
  * JSON-RPC error -32602, so that the calling model sees the reason and can correct the call.
+ * An argument the tool does not declare is refused the same way, before the tool runs.
  * An unknown tool stays a protocol error.
  *
  * @internal
@@ -50,6 +51,13 @@ final readonly class ToolArgumentErrorHandler implements RequestHandlerInterface
 
     public function handle(Request $request, SessionInterface $session): Response|Error
     {
+        if ($request instanceof CallToolRequest && $this->registry->hasTool($request->name)) {
+            $refusal = UndeclaredToolArguments::refusal($this->registry->getTool($request->name)->tool, $request->arguments);
+            if ($refusal !== null) {
+                return new Response($request->getId(), CallToolResult::error([new TextContent($refusal)]));
+            }
+        }
+
         $result = $this->inner->handle($request, $session);
 
         if (!$result instanceof Error

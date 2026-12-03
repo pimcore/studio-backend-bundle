@@ -69,12 +69,12 @@ final class McpServerFactory implements McpServerFactoryInterface
 
         // The one stamping point: every tool call of this server runs with the version coauthor
         // `mcp-server` + the server's slug and marked as an MCP call.
-        $referenceHandler = new DeclaredArgumentsReferenceHandler(new CoauthorReferenceHandler(
+        $referenceHandler = new CoauthorReferenceHandler(
             new ReferenceHandler($this->toolRegistry->getLocator()),
             $this->coauthorContext,
             $this->mcpCallContext,
             $server->urlSlug,
-        ));
+        );
         $registry = new Registry(logger: $this->logger);
 
         $builder = Server::builder()
