@@ -26,13 +26,16 @@ final class NotWriteableException extends AbstractApiException
     {
         if ($message === null) {
             $message = sprintf(
-                'Cannot create: %s',
+                '%s is not writeable.',
                 $type
             );
         }
 
+        // a read-only refusal is a client error; a storage failure it wraps stays a server error
         parent::__construct(
-            HttpResponseCodes::INTERNAL_SERVER_ERROR->value,
+            $previous === null
+                ? HttpResponseCodes::UNPROCESSABLE_CONTENT->value
+                : HttpResponseCodes::INTERNAL_SERVER_ERROR->value,
             $message,
             previous: $previous
         );

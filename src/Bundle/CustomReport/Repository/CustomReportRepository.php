@@ -140,8 +140,8 @@ final class CustomReportRepository implements CustomReportRepositoryInterface
     {
         if (!$config->isWriteable()) {
             throw new NotWriteableException(
-                'create',
-                'Cannot create new custom report configuration: repository is not writeable.',
+                'update',
+                'Cannot update custom report configuration: repository is not writeable.',
             );
         }
 
