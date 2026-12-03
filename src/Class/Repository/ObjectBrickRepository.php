@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Objectbricks;
 use Pimcore\Model\DataObject\ClassDefinition\Listing;
 use Pimcore\Model\DataObject\Exception\DefinitionWriteException;
@@ -42,6 +43,8 @@ use function strtolower;
  */
 final readonly class ObjectBrickRepository implements ObjectBrickRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     private const string NOT_WRITEABLE_EXCEPTION_MESSAGE = 'Object Brick';
 
     public function __construct(
@@ -185,7 +188,7 @@ final readonly class ObjectBrickRepository implements ObjectBrickRepositoryInter
         } catch (DefinitionWriteException) {
             throw new NotWriteableException(self::NOT_WRITEABLE_EXCEPTION_MESSAGE);
         } catch (Exception $e) {
-            throw new InvalidArgumentException($e->getMessage());
+            throw new InvalidArgumentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         if (!$success) {

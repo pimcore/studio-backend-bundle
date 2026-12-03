@@ -39,6 +39,7 @@ use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementViewPermissionTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\UserPermissionTrait;
@@ -53,6 +54,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
  */
 final readonly class AssetService implements AssetServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
     use ElementViewPermissionTrait;
     use UserPermissionTrait;
@@ -276,7 +278,7 @@ final readonly class AssetService implements AssetServiceInterface
         try {
             $asset->save();
         } catch (Exception $e) {
-            throw new DatabaseException($e->getMessage());
+            throw new DatabaseException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

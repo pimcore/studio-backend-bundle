@@ -21,12 +21,15 @@ use League\Flysystem\FilesystemOperator;
 use Override;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Export\Util\Constant\ExportFile;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 
 /**
  * @internal
  */
 final readonly class CsvExportService extends AbstractExportService
 {
+    use DatabaseErrorTrait;
+
     /**
      * @throws EnvironmentException|FilesystemException
      */
@@ -62,7 +65,7 @@ final readonly class CsvExportService extends AbstractExportService
                 $csv->toString()
             );
         } catch (CannotInsertRecord | Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 }

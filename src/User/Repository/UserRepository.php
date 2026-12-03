@@ -20,6 +20,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Exception\NotFoundException as ModelNotFoundException;
 use Pimcore\Model\User;
 use Pimcore\Model\User\Listing as UserListing;
@@ -31,6 +32,8 @@ use function sprintf;
  */
 final readonly class UserRepository implements UserRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     private const array ASSIGNABLE_USER_TYPES = ['user', 'serviceuser'];
 
     public function __construct(
@@ -124,7 +127,8 @@ final readonly class UserRepository implements UserRepositoryInterface
                     'Error updating user with id %d: %s',
                     $user->getId(),
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }
@@ -191,7 +195,10 @@ final readonly class UserRepository implements UserRepositoryInterface
 
             return $userListing->getUsers();
         } catch (Exception $e) {
-            throw new  DatabaseException(sprintf('Error while fetching users: %s', $e->getMessage()));
+            throw new DatabaseException(
+                sprintf('Error while fetching users: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
+            );
         }
     }
 
@@ -223,7 +230,10 @@ final readonly class UserRepository implements UserRepositoryInterface
 
             return $list;
         } catch (Exception $e) {
-            throw new  DatabaseException(sprintf('Error while searching for users: %s', $e->getMessage()));
+            throw new DatabaseException(
+                sprintf('Error while searching for users: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
+            );
         }
     }
 

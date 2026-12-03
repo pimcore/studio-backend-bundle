@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service;
 
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
@@ -30,7 +31,7 @@ interface RecycleBinServiceInterface
     public function listRecycleBin(CollectionFilterParameter $parameters): Collection;
 
     /**
-     * @throws EnvironmentException|InvalidElementTypeException|NotFoundException|UserNotFoundException
+     * @throws EnvironmentException|ForbiddenException|InvalidElementTypeException|NotFoundException|UserNotFoundException
      */
     public function restore(ItemsParameter $parameter): RestoreResult;
 
@@ -42,7 +43,9 @@ interface RecycleBinServiceInterface
     public function flushRecycleBin(): void;
 
     /**
-     * @throws EnvironmentException|InvalidElementTypeException|NotFoundException|UserNotFoundException
+     * Restores the item as the current user, who needs publish permission on the parent of the restored element.
+     *
+     * @throws EnvironmentException|ForbiddenException|InvalidElementTypeException|NotFoundException|UserNotFoundException
      */
     public function restoreItem(int $id): void;
 

@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\TransformerException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\TransformerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedValue;
 use Pimcore\Bundle\StudioBackendBundle\Twig\TemplateGeneratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use UnitEnum;
 use function array_map;
 use function is_array;
@@ -32,6 +33,8 @@ use function sprintf;
 
 final class TwigOperator implements TransformerInterface
 {
+    use DatabaseErrorTrait;
+
     private const int MAX_DEPTH = 32;
 
     public function __construct(
@@ -63,7 +66,8 @@ final class TwigOperator implements TransformerInterface
         } catch (Exception $e) {
             throw new TransformerException(
                 $this->getName(),
-                sprintf('Failed to render Twig template: %s', $e->getMessage())
+                sprintf('Failed to render Twig template: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
             );
         }
 

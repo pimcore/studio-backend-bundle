@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedExcept
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\GdiParsingException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\RateLimitException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\StudioBackendPathTrait;
 use Pimcore\Model\Element\ValidationException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -35,15 +36,19 @@ use function array_map;
 use function implode;
 use function in_array;
 use function sprintf;
+use function str_contains;
 
 /**
  * @internal
  */
 final readonly class ApiExceptionSubscriber implements EventSubscriberInterface
 {
+    use DatabaseErrorTrait;
     use StudioBackendPathTrait;
 
     private const HIDDEN_VALIDATION_MESSAGE = 'Validation failed';
+
+    private const DATABASE_ERROR_MESSAGE = 'Database error, see logs for details';
 
     public function __construct(
         private string $environment,
@@ -103,13 +108,18 @@ final readonly class ApiExceptionSubscriber implements EventSubscriberInterface
 
     private function createResponse(HttpExceptionInterface $exception): Response
     {
-        $responseData = $this->getResponseData($exception);
+        $showsDatabaseError = $this->showsDatabaseError($exception);
+        $responseData = $showsDatabaseError
+            ? $this->handleDatabaseError($exception)
+            : $this->getResponseData($exception);
 
         if (
             $this->environment === 'dev' &&
             array_key_exists('detail', $responseData) === false
         ) {
-            $responseData['detail'] = $exception->getTraceAsString();
+            $responseData['detail'] = $showsDatabaseError
+                ? $exception->getMessage() . "\n" . $exception->getTraceAsString()
+                : $exception->getTraceAsString();
         }
 
         return new JsonResponse(
@@ -147,6 +157,35 @@ final readonly class ApiExceptionSubscriber implements EventSubscriberInterface
             'message' => $exception->getMessage(),
             'errorKey' => $exception->getErrorKey(),
         ];
+    }
+
+    /**
+     * Whether the message holds the text of a database error that caused the exception.
+     */
+    private function showsDatabaseError(HttpExceptionInterface $exception): bool
+    {
+        for ($cause = $exception->getPrevious(); $cause !== null; $cause = $cause->getPrevious()) {
+            if (
+                $this->isDatabaseError($cause)
+                && $cause->getMessage() !== ''
+                && str_contains($exception->getMessage(), $cause->getMessage())
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function handleDatabaseError(HttpExceptionInterface $exception): array
+    {
+        $responseData = ['message' => self::DATABASE_ERROR_MESSAGE];
+
+        if ($exception instanceof AbstractApiException) {
+            $responseData['errorKey'] = $exception->getErrorKey();
+        }
+
+        return $responseData;
     }
 
     private function handleSymfonyValidationFailedException(

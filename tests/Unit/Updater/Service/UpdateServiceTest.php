@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Updater\Service;
 
 use Codeception\Test\Unit;
+use Exception;
+use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface as DataObjectDataService;
@@ -50,6 +52,7 @@ use Pimcore\Model\Version;
 use Pimcore\Model\Version\CoauthorContext;
 use ReflectionClass;
 use RuntimeException;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use function array_map;
 use function in_array;
 use function str_repeat;
@@ -407,6 +410,40 @@ final class UpdateServiceTest extends Unit
             'unpublish' => [ElementSaveTasks::UNPUBLISH->value, true],
             'no task' => [null, true],
         ];
+    }
+
+    /**
+     * @return array<string, array{Exception, ?Exception}>
+     */
+    public static function saveFailures(): array
+    {
+        $databaseError = new PDOException('SQLSTATE[HY000]: General error');
+
+        return [
+            'database error' => [$databaseError, $databaseError],
+            'access denied around a database error' => [
+                new AccessDeniedException('Record locked', $databaseError),
+                $databaseError,
+            ],
+            'any other failure' => [new RuntimeException('Disk is full'), null],
+            'access denied' => [new AccessDeniedException('Nope'), null],
+        ];
+    }
+
+    /**
+     * @dataProvider saveFailures
+     */
+    public function testFailedSaveKeepsOnlyADatabaseErrorAsItsCause(Exception $failure, ?Exception $kept): void
+    {
+        $service = $this->createService(static fn () => throw $failure);
+
+        try {
+            $service->update(ElementTypes::TYPE_ASSET, self::ELEMENT_ID, []);
+            $this->fail('Expected the save to fail');
+        } catch (ElementSavingFailedException $exception) {
+            $this->assertSame($kept, $exception->getPrevious());
+            $this->assertStringContainsString($failure->getMessage(), $exception->getMessage());
+        }
     }
 
     private function createService(

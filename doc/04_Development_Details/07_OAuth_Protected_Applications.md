@@ -373,15 +373,19 @@ the request-derived URL matches the configured one again.
 
 ## What the platform leaves to each application
 
-**Scopes are not enforced at call time.** They are requested, consented to, narrowed to the resource, carried
-on the token and reported back, but nothing compares a granted scope against an operation. What a token carries
-is therefore an upper bound the server maintains, not a check anyone performs: treat a scope as a label shown
-at consent time, not a guarantee, and enforce it yourself if your operations differ in privilege.
+**The platform does not enforce scopes for your application.** They are requested, consented to, narrowed to the
+resource, carried on the token and reported back, but nothing compares a granted scope against your operations.
+What a token carries is therefore an upper bound the server maintains, not a check performed for you: treat a scope
+as a label shown at consent time, not a guarantee, and enforce it yourself if your operations differ in privilege.
 
 Check for your scope even when every operation has the same privilege. A client may omit `scope` when it asks
 for authorization, and the token then carries no scope at all while the consent screen lists no permissions. A
 client refreshing a token may likewise ask for fewer scopes than were granted, including none, and no consent
 screen is shown then. Without the check, such a token still reaches your resource.
+
+[Studio-managed MCP servers](./09_MCP_Server_Management.md) enforce their own rule: a tool that is not read-only is
+refused (HTTP 403) to an OAuth token that carries scopes without `mcp:write`. A token without any scope, a `pmcp_`
+token, a personal access token and the Studio session are not limited. The rule applies to no other endpoint.
 
 ## Related
 

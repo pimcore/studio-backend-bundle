@@ -42,7 +42,7 @@ final class FailedActionCauseTest extends Unit
      *
      * @throws Exception
      */
-    public function testFailedTransitionKeepsOnlyAValidationCause(Exception $cause, bool $kept): void
+    public function testFailedTransitionKeepsOnlyAValidationOrDatabaseCause(Exception $cause, ?Exception $kept): void
     {
         $manager = $this->makeEmpty(Manager::class, [
             'applyWithAdditionalData' => static function () use ($cause): never {
@@ -63,7 +63,7 @@ final class FailedActionCauseTest extends Unit
      *
      * @throws Exception
      */
-    public function testFailedGlobalActionKeepsOnlyAValidationCause(Exception $cause, bool $kept): void
+    public function testFailedGlobalActionKeepsOnlyAValidationOrDatabaseCause(Exception $cause, ?Exception $kept): void
     {
         $manager = $this->makeEmpty(Manager::class, [
             'getGlobalAction' => $this->makeEmpty(GlobalAction::class, ['isGuardValid' => true]),
@@ -87,7 +87,7 @@ final class FailedActionCauseTest extends Unit
         TransitionActionSubmitter|GlobalActionSubmitter $submitter,
         string $actionType,
         Exception $cause,
-        bool $kept
+        ?Exception $kept
     ): void {
         try {
             $submitter->submit(
@@ -98,7 +98,7 @@ final class FailedActionCauseTest extends Unit
             $this->fail('Expected WorkflowActionSubmissionException');
         } catch (WorkflowActionSubmissionException $exception) {
             $this->assertSame('Submitting action publish failed: ' . $cause->getMessage(), $exception->getMessage());
-            $this->assertSame($kept ? $cause : null, $exception->getPrevious());
+            $this->assertSame($kept, $exception->getPrevious());
         }
     }
 }

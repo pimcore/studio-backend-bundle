@@ -35,6 +35,7 @@ use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementSaveExceptionTrait;
 use Pimcore\Helper\MimeTypeHelper;
 use Pimcore\Model\Asset\Folder;
@@ -53,6 +54,7 @@ use function sprintf;
  */
 final readonly class UploadService implements UploadServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementSaveExceptionTrait;
 
     private const string MISSING_PERMISSIONS_MESSAGE = 'Missing permissions on target Asset %s';
@@ -351,7 +353,7 @@ final readonly class UploadService implements UploadServiceInterface
                 $assetParams
             );
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         } finally {
             $storage->delete($sourcePath);
         }

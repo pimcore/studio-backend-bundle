@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\RecycleBin\Service;
 
+use Codeception\Stub\Expected;
+use Codeception\Stub\StubMarshaler;
 use Codeception\Test\Unit;
 use Exception;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -20,14 +22,17 @@ use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\Synchro
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Hydrator\RelocatedItemHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Schema\RelocatedItem;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RestoreContextInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RestoreItemService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
 use Pimcore\Model\Asset;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin\Item;
 use Pimcore\Model\UserInterface;
 
@@ -133,6 +138,95 @@ final class RestoreItemServiceTest extends Unit
 
     /**
      * @throws Exception
+     */
+    public function testRestoreItemDeniedWithoutPublishOnParent(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => static function (): void {
+                throw new ForbiddenException('denied');
+            },
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->createItemResolver(Expected::never(), $parent),
+            securityService: $securityService,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $service->restoreItem(42, $this->makeEmpty(UserInterface::class));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreItemAllowedWithPublishOnParent(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $user = $this->makeEmpty(UserInterface::class);
+        $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => Expected::never(),
+            'hasElementPermission' => Expected::once(
+                function ($checked, $checkedUser, $permission) use ($parent, $user): void {
+                    $this->assertSame($parent, $checked);
+                    $this->assertSame($user, $checkedUser);
+                    $this->assertSame(ElementPermissions::PUBLISH_PERMISSION, $permission);
+                }
+            ),
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->createItemResolver(Expected::once(), $parent),
+            securityService: $securityService,
+        );
+
+        $service->restoreItem(42, $user);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreItemChecksTheParentForTheCurrentUserByDefault(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $user = $this->makeEmpty(UserInterface::class);
+        $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => $user,
+            'hasElementPermission' => Expected::once(
+                function ($checked, $checkedUser) use ($parent, $user): void {
+                    $this->assertSame($parent, $checked);
+                    $this->assertSame($user, $checkedUser);
+                }
+            ),
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->createItemResolver(parent: $parent),
+            securityService: $securityService,
+        );
+
+        $service->restoreItem(42);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreItemLeavesAMissingParentToTheFallbackFolder(): void
+    {
+        $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
+            'hasElementPermission' => Expected::never(),
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->createItemResolver(Expected::once()),
+            securityService: $securityService,
+        );
+
+        $service->restoreItem(42, $this->makeEmpty(UserInterface::class));
+    }
+
+    /**
+     * @throws Exception
      *
      * @dataProvider restoreFailureProvider
      */
@@ -234,11 +328,14 @@ final class RestoreItemServiceTest extends Unit
     /**
      * @throws Exception
      */
-    private function createItemResolver(?callable $restore = null): ItemResolverInterface
-    {
+    private function createItemResolver(
+        callable|StubMarshaler|null $restore = null,
+        ?ElementInterface $parent = null
+    ): ItemResolverInterface {
         return $this->makeEmpty(ItemResolverInterface::class, [
             'getById' => $this->make(Item::class, [
                 'path' => '/deleted/image.jpg',
+                'getElement' => $this->makeEmpty(ElementInterface::class, ['getParent' => $parent]),
                 'restore' => $restore ?? static function (): void {
                 },
             ]),

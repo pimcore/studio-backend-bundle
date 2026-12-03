@@ -15,12 +15,16 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Setting\Provider;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Lib\ConfigResolver;
+use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Lib\VersionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SystemSettingsProvider;
+use Pimcore\Bundle\StudioBackendBundle\Translation\Service\AdminLanguageServiceInterface;
 use Pimcore\Model\Document;
+use Pimcore\SystemSettingsConfig;
 use ReflectionClass;
 
 final class SystemSettingsProviderTest extends Unit
@@ -100,6 +104,42 @@ final class SystemSettingsProviderTest extends Unit
         $this->expectException(NotFoundException::class);
 
         $this->invokeGetDocumentSettings($provider);
+    }
+
+    public function testGetSettingsCarriesTheWriteableFlag(): void
+    {
+        $this->assertFalse($this->getSettingsFor(['writeable' => false])['isWriteable']);
+        $this->assertTrue($this->getSettingsFor(['writeable' => true])['isWriteable']);
+    }
+
+    public function testGetSettingsTreatsMissingWriteableFlagAsReadOnly(): void
+    {
+        $this->assertFalse($this->getSettingsFor([])['isWriteable']);
+    }
+
+    private function getSettingsFor(array $systemSettings): array
+    {
+        $systemSettings += [
+            'general' => [
+                'valid_languages' => ['en'],
+                'fallback_languages' => ['en' => []],
+                'debug_admin_translations' => false,
+                'domain' => '',
+            ],
+            'documents' => [],
+        ];
+
+        $provider = new SystemSettingsProvider(
+            $this->makeEmpty(SystemSettingsConfig::class, ['getSystemSettingsConfig' => $systemSettings]),
+            $this->makeEmpty(ToolResolverInterface::class, ['getSupportedJSLocales' => []]),
+            $this->makeEmpty(VersionResolverInterface::class),
+            new ConfigResolver(),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementDataServiceInterface::class),
+            $this->makeEmpty(AdminLanguageServiceInterface::class, ['getAvailableAdminLanguages' => []]),
+        );
+
+        return $provider->getSettings();
     }
 
     private function createProvider(

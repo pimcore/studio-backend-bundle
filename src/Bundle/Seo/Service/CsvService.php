@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Bundle\Seo\Repository\RedirectsRepository
 use Pimcore\Bundle\StudioBackendBundle\Bundle\Seo\Schema\RedirectImportStats;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseHeaders;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
@@ -30,6 +31,8 @@ use Symfony\Component\HttpFoundation\ResponseHeaderBag;
  */
 final readonly class CsvService implements CsvServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private Csv $csvService,
         private EventDispatcherInterface $eventDispatcher,
@@ -62,7 +65,7 @@ final readonly class CsvService implements CsvServiceInterface
 
             $response->setContent($writer->toString());
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         return $response;
@@ -76,7 +79,7 @@ final readonly class CsvService implements CsvServiceInterface
         try {
             $statistics = $this->csvService->import($filePath);
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         $entry = $this->hydrator->hydrate($statistics);

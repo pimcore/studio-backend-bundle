@@ -17,6 +17,7 @@ use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionNotAllowedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionSubmissionException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Response\ActionSubmissionResponse;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Schema\SubmitAction;
 use Pimcore\Model\Asset;
@@ -32,6 +33,8 @@ use Symfony\Component\Workflow\WorkflowInterface;
  */
 final readonly class TransitionActionSubmitter implements TransitionActionSubmitterInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private Manager $workflowManager,
     ) {
@@ -66,11 +69,11 @@ final readonly class TransitionActionSubmitter implements TransitionActionSubmit
                 $parameters->getActionType()
             );
         } catch (Exception $e) {
-            // Only a validation refusal is kept: Symfony reads previous exceptions and may answer by their type
+            // Keeps only a validation refusal or the database error: Symfony may answer by the type of a previous one
             throw new WorkflowActionSubmissionException(
                 $transitionName,
                 $e->getMessage(),
-                $e instanceof ValidationException ? $e : null
+                $e instanceof ValidationException ? $e : $this->databaseCause($e)
             );
         }
     }

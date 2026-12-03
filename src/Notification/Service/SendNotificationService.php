@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Notification\Schema\SendNotificationParam
 use Pimcore\Bundle\StudioBackendBundle\Role\Repository\RoleRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Notification;
 use Pimcore\Model\Notification\Service\UserService;
@@ -36,6 +37,8 @@ use function sprintf;
  */
 final readonly class SendNotificationService implements SendNotificationServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private ElementServiceInterface $elementService,
         private RoleRepositoryInterface $roleRepository,
@@ -146,7 +149,10 @@ final readonly class SendNotificationService implements SendNotificationServiceI
             }
             $notification->save();
         } catch (Exception $e) {
-            throw new DatabaseException(sprintf('Failed to send notification: %s', $e->getMessage()));
+            throw new DatabaseException(
+                sprintf('Failed to send notification: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
+            );
         }
     }
 }

@@ -27,6 +27,7 @@ use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use function array_key_exists;
 use function in_array;
+use function is_array;
 use function sprintf;
 
 /**
@@ -187,13 +188,26 @@ final class CustomMetadataAdapter implements PatchAdapterInterface
         return !empty($match) ? current($match) : false;
     }
 
+    /**
+     * @throws InvalidArgumentException
+     */
     private function addDefaultMetadata(array $metadata): array
     {
+        $data = $metadata['data'] ?? null;
+        // The core would drop a list or object without an error.
+        if (is_array($data) && $data !== []) {
+            throw new InvalidArgumentException(sprintf(
+                'The value %s of metadata "%s" cannot be stored',
+                json_encode($data),
+                $metadata['name']
+            ));
+        }
+
         return [
             'name' => $metadata['name'],
             'language' => $metadata['language'] ?? '',
             'type' => 'input',
-            'data' => $metadata['data'] ?? null,
+            'data' => $data === [] ? null : $data,
         ];
     }
 }

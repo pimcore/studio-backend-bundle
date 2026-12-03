@@ -35,6 +35,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
@@ -56,6 +57,7 @@ use function sprintf;
  */
 final readonly class UpdateService implements UpdateServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
     use ValidateObjectDataTrait;
     use ViewableLanguagesTrait;
@@ -140,7 +142,7 @@ final readonly class UpdateService implements UpdateServiceInterface
             // re-throw so it stays a 403 instead of being masked as a 500 below.
             throw $e;
         } catch (Exception $e) {
-            throw new ElementSavingFailedException($id, $e->getMessage());
+            throw new ElementSavingFailedException($id, $e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

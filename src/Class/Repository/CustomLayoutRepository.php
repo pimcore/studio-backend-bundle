@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\JsonEncodingException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition\CustomLayout;
 use Pimcore\Model\DataObject\ClassDefinition\CustomLayout\Listing;
 use Pimcore\Model\DataObject\Exception\DefinitionWriteException;
@@ -35,6 +36,8 @@ use function is_array;
  */
 readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     private const string NOT_WRITEABLE_EXCEPTION_MESSAGE = 'Custom Layout';
 
     public function __construct(
@@ -165,7 +168,7 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
         } catch (DefinitionWriteException) {
             throw new NotWriteableException(self::NOT_WRITEABLE_EXCEPTION_MESSAGE);
         } catch (Exception $e) {
-            throw new InvalidArgumentException($e->getMessage());
+            throw new InvalidArgumentException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 
@@ -199,7 +202,7 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
         } catch (JsonException $e) {
             throw new JsonEncodingException($e->getMessage());
         } catch (Exception $e) {
-            throw new InvalidArgumentException($e->getMessage());
+            throw new InvalidArgumentException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

@@ -45,6 +45,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementViewPermissionTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\UserPermissionTrait;
@@ -66,6 +67,7 @@ use function sprintf;
  */
 final readonly class DataObjectService implements DataObjectServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
     use ElementViewPermissionTrait;
     use UserPermissionTrait;
@@ -344,11 +346,11 @@ final readonly class DataObjectService implements DataObjectServiceInterface
 
             return $object->getId();
         } catch (Exception $exception) {
-            // Only a validation refusal is kept: Symfony reads previous exceptions and may answer by their type
+            // Keeps only a validation refusal or the database error: Symfony may answer by the type of a previous one
             throw new ElementSavingFailedException(
                 null,
                 $exception->getMessage(),
-                $exception instanceof ValidationException ? $exception : null
+                $exception instanceof ValidationException ? $exception : $this->databaseCause($exception)
             );
         }
     }

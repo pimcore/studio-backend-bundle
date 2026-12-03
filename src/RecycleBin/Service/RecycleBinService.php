@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Model\RestoreResult;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Repository\RecycleBinRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Schema\RecycleBin;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Element\Recyclebin as ElementRecycleBin;
 use Pimcore\Model\Element\Recyclebin\Item;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -40,6 +41,8 @@ use function count;
  */
 final readonly class RecycleBinService implements RecycleBinServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private EventDispatcherInterface $eventDispatcher,
         private FilterMapperServiceInterface $filterMapper,
@@ -139,7 +142,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         try {
             $item->delete();
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

@@ -3,6 +3,24 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
+  `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
+  spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
+  `'-5`).
+- [Assets] Changed: a list or object sent as the value of a metadata which stores a single value (e.g. `input`,
+  `textarea`, `select`, `checkbox`, or `numeric`, `country`, `language`, `wysiwyg` and `user` of
+  `pimcore/asset-metadata-class-definitions`) is refused, and nothing of that asset is saved. Before, the call answered
+  success and removed the stored value. `PUT /assets/{id}` and `PATCH /assets` with one asset return `422`; patching
+  several assets or a folder runs as a job, which reports the refused asset as failed. The message names the metadata
+  and the value. `null`, `""` and `[]` clear the value; `""` also clears a `user` metadata, which raised a `TypeError`
+  (HTTP 500) before. The check runs when the value is converted, so on `PUT /assets/{id}` it comes before the
+  `pre_set.asset_custom_metadata` event: a listener can no longer turn a list or object sent for such a metadata into a
+  scalar. Such a listener has to convert the value in the request or in a custom data definition (`transformSetterData`).
+- [MCP] Changed: a tool call to a configured MCP server (`/pimcore-mcp/studio/<slug>`) with an argument the tool does
+  not declare answers a tool error naming it and the accepted arguments, and the tool does not run. Before, the argument
+  was dropped and the call reported success. A tool whose input schema allows additional properties still receives
+  them. Prompts and MCP clients that send other arguments must leave them out. A bundle with an MCP server of its own
+  refuses the same calls with `UndeclaredToolArguments::refusal()`.
 - [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
   `^0.7 || ^0.8 || ^0.9`).
   - Update with `composer update -W`, so that a locked older SDK is replaced.
@@ -206,6 +224,9 @@ The following steps are necessary during updating to newer versions.
   error of a data object in a language the user may not view is reduced to the generic message
   `The value is not valid.`, its `messageKey` and empty `parameters`; the top-level `message` is then
   `Validation failed`. `message` is untrusted text and must be escaped before it is rendered.
+- [API] Changed: when the `message` of a Studio API error response would show the text of a database error, it now
+  says `Database error, see logs for details`. The status code and `errorKey` are unchanged, and the original error is
+  still logged; in the dev environment the original message is also part of `detail`. All other messages are unchanged.
 - [Authorization] Added: `GET /pimcore-studio/api/session` tells whether the request carries a Studio session
   (`{"authenticated": true|false}`, plus the two-factor step of a login that waits for its code). It always answers 200
   and reveals only the state of the caller's own session. With the matching Studio UI the login page no longer shows a
@@ -214,6 +235,8 @@ The following steps are necessary during updating to newer versions.
   compiled: `config/packages/security.yaml` needs no change, and this works with a custom `url_prefix` as well. The rule
   has no `ips`, `host` or `channel` restriction, so an IP or https restriction of the application does not apply to this
   one route. `user/current-user-information` keeps answering 401 without a session.
+- [Assets] Fixed: an empty `date` metadata value is read as `null` instead of `0` (asset metadata and asset version
+  reads), so saving the asset no longer stores 01/01/1970 for it. Values already stored as `0` are not changed.
 - [Assets] Added: the maximum size of a text asset that Studio loads for preview and editing (2 MB, HTTP 413 above)
   is configurable with `pimcore_studio_backend.asset_text_settings.max_file_size`. The default is unchanged. The
   `TextEncoder` got the optional constructor argument `$maxFileSize`.

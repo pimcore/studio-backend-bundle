@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Service as DataObjectService;
 use Pimcore\Model\User;
@@ -31,6 +32,8 @@ use Pimcore\Model\UserInterface;
  */
 final readonly class ReplaceService implements ReplaceServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private DataObjectServiceInterface $dataObjectService,
         private SecurityServiceInterface $securityService,
@@ -66,7 +69,7 @@ final readonly class ReplaceService implements ReplaceServiceInterface
             /** @var User $user */
             (new DataObjectService($user))->copyContents($target, $source);
         } catch (Exception $e) {
-            throw new ElementSavingFailedException($targetId, $e->getMessage());
+            throw new ElementSavingFailedException($targetId, $e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 
