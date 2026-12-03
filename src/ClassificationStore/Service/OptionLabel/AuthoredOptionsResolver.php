@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionL
 
 use JsonException;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyOptionsResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizerInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
@@ -30,6 +31,7 @@ final readonly class AuthoredOptionsResolver implements AuthoredOptionsResolverI
     public function __construct(
         private ServiceResolverInterface $serviceResolver,
         private OptionLabelLocalizerInterface $optionLabelLocalizer,
+        private KeyOptionsResolverInterface $keyOptionsResolver,
     ) {
     }
 
@@ -41,6 +43,29 @@ final readonly class AuthoredOptionsResolver implements AuthoredOptionsResolverI
         $definition = $this->definitionOf($keyConfig);
 
         return $definition !== null && $this->optionLabelLocalizer->authorsOwnOptions($definition);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function declaredValues(KeyConfig $keyConfig): ?array
+    {
+        if (!$this->authorsOwnOptions($keyConfig)) {
+            return null;
+        }
+
+        $options = $this->keyOptionsResolver->getOptions($keyConfig);
+
+        if ($options === null) {
+            return null;
+        }
+
+        $values = [];
+        foreach ($options as $option) {
+            $values[] = (string) $option->getValue();
+        }
+
+        return $values;
     }
 
     /**

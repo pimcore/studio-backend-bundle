@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel;
 
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyOptionsResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use function in_array;
 
@@ -24,7 +23,6 @@ final readonly class OptionLabelPruner implements OptionLabelPrunerInterface
 {
     public function __construct(
         private AuthoredOptionsResolverInterface $authoredOptionsResolver,
-        private KeyOptionsResolverInterface $keyOptionsResolver,
         private OptionLabelStorageInterface $optionLabelStorage,
     ) {
     }
@@ -38,18 +36,10 @@ final readonly class OptionLabelPruner implements OptionLabelPrunerInterface
      */
     public function pruneRemovedValues(KeyConfig $keyConfig): void
     {
-        if (!$this->authoredOptionsResolver->authorsOwnOptions($keyConfig)) {
-            return;
-        }
+        $declared = $this->authoredOptionsResolver->declaredValues($keyConfig);
 
-        $options = $this->keyOptionsResolver->getOptions($keyConfig);
-        if ($options === null) {
+        if ($declared === null) {
             return;
-        }
-
-        $declared = [];
-        foreach ($options as $option) {
-            $declared[] = (string) $option->getValue();
         }
 
         $keyId = $keyConfig->getId();

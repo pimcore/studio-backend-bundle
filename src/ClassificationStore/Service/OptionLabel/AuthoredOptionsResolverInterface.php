@@ -31,4 +31,14 @@ interface AuthoredOptionsResolverInterface
      * key's vocabulary, and refusing to author labels for it is the safe half of not knowing.
      */
     public function authorsOwnOptions(KeyConfig $keyConfig): bool;
+
+    /**
+     * The option values this key authors, each as the definition spells it, or null where there is
+     * no authored vocabulary to read: a key whose options are not its own, and one whose list
+     * cannot be resolved. Null is the answer to "nothing is known here", which a caller writing
+     * labels refuses on and a caller deleting them leaves alone.
+     *
+     * @return string[]|null
+     */
+    public function declaredValues(KeyConfig $keyConfig): ?array;
 }

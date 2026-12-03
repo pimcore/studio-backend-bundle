@@ -21,8 +21,10 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configurat
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\OptionLabel\OptionLabelDetail;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\OptionLabel\OptionLabelsUpdate;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\OptionLabel\OptionLabelWrite;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyOptionsResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\AuthoredOptionsResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\SelectOption;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\ConfigurableOptionsProvider;
@@ -359,6 +361,55 @@ final class OptionLabelServiceTest extends Unit
     }
 
     /**
+     * A label is addressed by its option value, so a value the key does not declare addresses
+     * nothing: the row would be read back and exported as an option that cannot be chosen.
+     */
+    public function testALabelForAnOptionTheKeyDoesNotDeclareIsRefusedAndStoresNothing(): void
+    {
+        try {
+            $this->createService()->updateOptionLabels(self::KEY_ID, new OptionLabelsUpdate([
+                new OptionLabelWrite('titanium', self::LANGUAGE_DE, 'Titan'),
+            ]));
+            $this->fail('an option the key does not declare must not be labelled');
+        } catch (InvalidArgumentException) {
+            $this->assertSame([], $this->storage->getCalls());
+        }
+    }
+
+    /**
+     * The body is one unit of work, so the entries before an undeclared one are not written either.
+     */
+    public function testOneUndeclaredOptionRefusesTheWholeBody(): void
+    {
+        try {
+            $this->createService()->updateOptionLabels(self::KEY_ID, new OptionLabelsUpdate([
+                new OptionLabelWrite(self::STEEL, self::LANGUAGE_DE, self::STEEL_DE),
+                new OptionLabelWrite('titanium', self::LANGUAGE_DE, 'Titan'),
+            ]));
+            $this->fail('one undeclared option must refuse the whole body');
+        } catch (InvalidArgumentException) {
+            $this->assertSame([], $this->storage->getCalls());
+        }
+    }
+
+    /**
+     * Nothing resolved is nothing to check against, so the write is refused rather than taken on
+     * trust - the opposite half of the pruner, which deletes nothing when it knows nothing.
+     */
+    public function testAKeyThatResolvesNoVocabularyIsRefused(): void
+    {
+        try {
+            $this->createService(optionsResolve: false)->updateOptionLabels(
+                self::KEY_ID,
+                new OptionLabelsUpdate([new OptionLabelWrite(self::STEEL, self::LANGUAGE_DE, self::STEEL_DE)])
+            );
+            $this->fail('a key resolving no vocabulary must not be labelled');
+        } catch (InvalidArgumentException) {
+            $this->assertSame([], $this->storage->getCalls());
+        }
+    }
+
+    /**
      * Nothing is known about such a key's vocabulary, and refusing is the safe half of not knowing.
      */
     public function testAKeyWhoseDefinitionCannotBeRebuiltIsNotOfferedAuthoring(): void
@@ -413,7 +464,8 @@ final class OptionLabelServiceTest extends Unit
         ?Data $definition = null,
         bool $keyExists = true,
         string $type = self::SELECT,
-        bool $rebuildable = true
+        bool $rebuildable = true,
+        bool $optionsResolve = true
     ): OptionLabelService {
         $connection = $this->createMock(Connection::class);
         $connection
@@ -424,11 +476,31 @@ final class OptionLabelServiceTest extends Unit
             $this->createKeyRepository($keyExists, $type),
             new AuthoredOptionsResolver(
                 $this->createServiceResolver($rebuildable ? $definition ?? self::authoredSelect() : null),
-                $this->createOptionLabelLocalizer()
+                $this->createOptionLabelLocalizer(),
+                $this->createKeyOptionsResolver($optionsResolve)
             ),
             $this->storage,
             $connection
         );
+    }
+
+    /**
+     * @param bool $optionsResolve false for a key that resolves no vocabulary at all, which is not
+     *                             the same as one resolving an empty one
+     */
+    private function createKeyOptionsResolver(bool $optionsResolve): KeyOptionsResolverInterface
+    {
+        $options = $optionsResolve
+            ? array_map(
+                static fn (array $option): SelectOption => new SelectOption($option['key'], $option['value']),
+                self::authoredOptions()
+            )
+            : null;
+
+        $resolver = $this->createMock(KeyOptionsResolverInterface::class);
+        $resolver->method('getOptions')->willReturn($options);
+
+        return $resolver;
     }
 
     private function createKeyRepository(bool $keyExists, string $type): KeyRepositoryInterface

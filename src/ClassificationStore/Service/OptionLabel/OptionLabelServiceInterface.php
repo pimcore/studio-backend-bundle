@@ -44,7 +44,9 @@ interface OptionLabelServiceInterface
      * key carries afterwards, so the dialog that sent it needs no second read.
      *
      * Refused for a key whose option list is not its own authored data: a provider-backed list and
-     * a locale-backed one belong to whoever fills them.
+     * a locale-backed one belong to whoever fills them. Refused as a whole, too, for a body that
+     * names an option the key does not declare, which would otherwise be stored and read back as
+     * an option that cannot be chosen.
      *
      * @throws InvalidArgumentException
      * @throws NotFoundException

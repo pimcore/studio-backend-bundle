@@ -18,9 +18,11 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configurat
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\OptionLabel\KeyOptionLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\OptionLabel\OptionLabelDetail;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\OptionLabel\OptionLabelsUpdate;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\OptionLabel\OptionLabelWrite;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\OptionLabel;
+use function in_array;
 use function sprintf;
 
 /**
@@ -60,6 +62,8 @@ final readonly class OptionLabelService implements OptionLabelServiceInterface
 
         $entries = $parameters->getOptionLabels();
 
+        $this->refuseUndeclaredValues($keyConfig, $keyId, $entries);
+
         // one unit of work, so a refused entry leaves the entries before it unapplied
         $this->connection->transactional(function () use ($keyId, $entries): void {
             foreach ($entries as $entry) {
@@ -75,6 +79,38 @@ final readonly class OptionLabelService implements OptionLabelServiceInterface
         });
 
         return $this->currentOptionLabels($keyConfig, $keyId);
+    }
+
+    /**
+     * A label is addressed by the option value it belongs to, so a value the key does not declare
+     * addresses nothing: the row would be read back and exported as an option that cannot be
+     * chosen, and only a later definition write would clear it again. Checked for the whole body
+     * before any of it is written, so the refusal leaves nothing behind.
+     *
+     * @param OptionLabelWrite[] $entries
+     *
+     * @throws InvalidArgumentException
+     */
+    private function refuseUndeclaredValues(KeyConfig $keyConfig, int $keyId, array $entries): void
+    {
+        $declared = $this->authoredOptionsResolver->declaredValues($keyConfig);
+
+        if ($declared === null) {
+            throw new InvalidArgumentException(sprintf(
+                'Key %d reports no option list to check its option labels against.',
+                $keyId
+            ));
+        }
+
+        foreach ($entries as $entry) {
+            if (!in_array($entry->getOptionValue(), $declared, true)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Key %d does not declare the option "%s".',
+                    $keyId,
+                    $entry->getOptionValue()
+                ));
+            }
+        }
     }
 
     private function currentOptionLabels(KeyConfig $keyConfig, int $keyId): KeyOptionLabels

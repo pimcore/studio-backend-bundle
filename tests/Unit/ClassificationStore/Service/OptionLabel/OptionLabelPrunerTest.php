@@ -15,14 +15,11 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 
 use Codeception\Test\Unit;
 use Exception;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyOptionsResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\AuthoredOptionsResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPruner;
-use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\SelectOption;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\OptionLabel;
 use function array_keys;
-use function array_map;
 
 /**
  * An option label is addressed by the option's value, which a definition update may rewrite. Nothing
@@ -144,17 +141,13 @@ final class OptionLabelPrunerTest extends Unit
         $keyConfig = new KeyConfig();
         $keyConfig->setId(self::KEY_ID);
 
+        // the resolver answers null for both "not authored here" and "nothing resolved", which is
+        // the one reading the pruner acts on
         $authored = $this->makeEmpty(AuthoredOptionsResolverInterface::class, [
-            'authorsOwnOptions' => $authorsOwnOptions,
+            'declaredValues' => $authorsOwnOptions ? $declared : null,
         ]);
 
-        $options = $declared === null
-            ? null
-            : array_map(static fn (string $value): SelectOption => new SelectOption($value, $value), $declared);
-
-        $resolver = $this->makeEmpty(KeyOptionsResolverInterface::class, ['getOptions' => $options]);
-
-        (new OptionLabelPruner($authored, $resolver, $this->storage))->pruneRemovedValues($keyConfig);
+        (new OptionLabelPruner($authored, $this->storage))->pruneRemovedValues($keyConfig);
     }
 
     /**
