@@ -7,6 +7,10 @@ The following steps are necessary during updating to newer versions.
   Clients which change the password of the logged-in user must send the current password. It is not needed for users
   with the `users` permission, for the password of another user and for the first password change of a session opened
   with `POST /login/token` (password reset, invitation and login links).
+- [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
+  `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
+  spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
+  `'-5`).
 - [Schedules] Changed: `PUT /schedules/{elementType}/{id}` returns `422` and changes nothing when a new or an active
   task has no date (`date` of `0` or lower). Before, such a task was stored and ran at the next scheduled tasks run.
   To run a task at the next run, send a past or the current timestamp. A stored inactive task with `date` `0` is still

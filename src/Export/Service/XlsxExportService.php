@@ -43,6 +43,7 @@ final readonly class XlsxExportService extends AbstractExportService
 
         $spreadsheet = $csvReader->loadSpreadsheetFromString($this->processData($delimiter, $headers, $exportData));
         $writer = new Xlsx($spreadsheet);
+        $writer->setPreCalculateFormulas(false);
         $stream = fopen('php://temp', 'rb+');
         $writer->save($stream);
         rewind($stream);
@@ -60,7 +61,7 @@ final readonly class XlsxExportService extends AbstractExportService
 
     private function processData(string $delimiter, array $headers, array $exportData): string
     {
-        $data[] = implode($delimiter, $headers) . StepConfig::NEW_LINE->value;
+        $data[] = implode($delimiter, array_map([$this, 'encodeFunc'], $headers)) . StepConfig::NEW_LINE->value;
         foreach ($exportData as $row) {
             $data[] = implode($delimiter, array_map([$this, 'encodeFunc'], $row)) . StepConfig::NEW_LINE->value;
         }
@@ -68,9 +69,9 @@ final readonly class XlsxExportService extends AbstractExportService
         return implode($data);
     }
 
-    private function encodeFunc(?string $value): string
+    private function encodeFunc(string|int|float|bool|null $value): string
     {
-        $value = str_replace('"', '""', $value ?? '');
+        $value = str_replace('"', '""', (string)$value);
 
         //force wrap value in quotes and return
         return '"' . $value . '"';

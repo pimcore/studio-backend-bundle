@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Export\Service;
 
 use League\Flysystem\FilesystemException;
 use League\Flysystem\FilesystemOperator;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Export\Model\GridExportData;
@@ -35,6 +36,7 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
         private ColumnConfigurationServiceInterface $columnConfigurationService,
         private StorageServiceInterface $storageService,
         private GridServiceInterface $gridService,
+        private ServiceResolverInterface $elementServiceResolver,
         private string $defaultDelimiter,
     ) {
     }
@@ -64,7 +66,13 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
             );
         }
 
-        $this->generateExportFile($id, $storage, $headers, $gridExportData->getExportData(), $delimiter);
+        $this->generateExportFile(
+            $id,
+            $storage,
+            $this->escapeRecord($headers),
+            array_map($this->escapeRecord(...), $gridExportData->getExportData()),
+            $delimiter
+        );
     }
 
     /**
@@ -135,6 +143,18 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
             ElementTypes::TYPE_ASSET => $this->getAssetColumnConfigurations(),
             default => throw new EnvironmentException('Invalid type'),
         };
+    }
+
+    /**
+     * Neutralises values starting with a spreadsheet formula character (= + - @).
+     */
+    private function escapeRecord(array $record): array
+    {
+        if ($record === []) {
+            return [];
+        }
+
+        return $this->elementServiceResolver->escapeCsvRecord($record);
     }
 
     private function getDataObjectColumnConfigurations(string $classId, UserInterface $user): array
