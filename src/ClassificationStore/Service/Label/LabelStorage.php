@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label;
 
+use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
@@ -20,7 +21,6 @@ use Pimcore\Model\DataObject\Classificationstore\Label;
 use Pimcore\Model\DataObject\Classificationstore\Label\Listing;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\Exception\InvalidConfigException;
-use Throwable;
 
 /**
  * @internal
@@ -46,8 +46,8 @@ final readonly class LabelStorage implements LabelStorageInterface
 
         try {
             return $listing->load();
-        } catch (Throwable $throwable) {
-            throw new DatabaseException($throwable->getMessage(), $throwable);
+        } catch (Exception $exception) {
+            throw new DatabaseException($exception->getMessage(), $exception);
         }
     }
 
@@ -97,8 +97,8 @@ final readonly class LabelStorage implements LabelStorageInterface
     {
         try {
             $write($label);
-        } catch (Throwable $throwable) {
-            throw new ElementSavingFailedException($label->getEntityId(), $throwable->getMessage(), $throwable);
+        } catch (Exception $exception) {
+            throw new ElementSavingFailedException($label->getEntityId(), $exception->getMessage(), $exception);
         }
     }
 }

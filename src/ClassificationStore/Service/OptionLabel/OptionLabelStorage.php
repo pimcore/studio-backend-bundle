@@ -13,13 +13,13 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel;
 
+use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Model\DataObject\Classificationstore\OptionLabel;
 use Pimcore\Model\DataObject\Classificationstore\OptionLabel\Listing;
 use Pimcore\Model\Exception\InvalidConfigException;
-use Throwable;
 
 /**
  * @internal
@@ -43,8 +43,8 @@ final readonly class OptionLabelStorage implements OptionLabelStorageInterface
 
         try {
             return $listing->load();
-        } catch (Throwable $throwable) {
-            throw new DatabaseException($throwable->getMessage(), $throwable);
+        } catch (Exception $exception) {
+            throw new DatabaseException($exception->getMessage(), $exception);
         }
     }
 
@@ -103,11 +103,11 @@ final readonly class OptionLabelStorage implements OptionLabelStorageInterface
     {
         try {
             $write($optionLabel);
-        } catch (Throwable $throwable) {
+        } catch (Exception $exception) {
             throw new ElementSavingFailedException(
                 $optionLabel->getKeyId(),
-                $throwable->getMessage(),
-                $throwable
+                $exception->getMessage(),
+                $exception
             );
         }
     }
