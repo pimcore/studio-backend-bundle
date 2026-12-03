@@ -28,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\FilterType;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig\Dao as KeyConfigDao;
@@ -85,6 +86,7 @@ final readonly class KeyRepository implements KeyRepositoryInterface
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
         private ListingFilterInterface $listingFilter,
         private SearchHelperServiceInterface $searchHelperService,
+        private OptionLabelPrunerInterface $optionLabelPruner,
         private Connection $connection,
     ) {
     }
@@ -471,6 +473,11 @@ final readonly class KeyRepository implements KeyRepositoryInterface
      * it is, so the two writes keep throwing what they declare and a caller has one exception to
      * handle rather than two.
      *
+     * The option labels of values the key no longer declares are dropped here rather than by the
+     * caller, for the same reason the lock is taken here: every key write passes through, so the
+     * endpoint and an artifact apply cannot drift apart, and the prune reads the vocabulary that
+     * this write left behind rather than one the next writer may already have replaced.
+     *
      * @param Closure(): KeyConfig $write
      *
      * @throws ElementSavingFailedException
@@ -488,6 +495,11 @@ final readonly class KeyRepository implements KeyRepositoryInterface
 
             $definitionBefore = $id === null ? null : $this->holdKey($id);
             $config = $write();
+
+            // an option label is addressed by a value this write may have just rewritten, so the
+            // rows that no longer address anything go while the row is still held: after the
+            // commit the vocabulary compared against is one a competing writer may have replaced
+            $this->optionLabelPruner->pruneRemovedValues($config);
 
             if ($ownTransaction) {
                 $this->connection->commit();

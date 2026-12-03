@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DependencyInjection;
 
 use Codeception\Test\Unit;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Configuration\KeyService;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepository;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPruner;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use ReflectionClass;
@@ -27,7 +27,8 @@ use function dirname;
 /**
  * The prune runs on the key write or it runs nowhere: a definition update is the only moment an
  * option value changes, so a pruner that is declared and never taken leaves exactly the rows it
- * exists to remove.
+ * exists to remove. The write it has to be taken by is the repository's, which is the one boundary
+ * the endpoint and an artifact apply both pass.
  */
 final class OptionLabelPrunerWiringTest extends Unit
 {
@@ -46,7 +47,7 @@ final class OptionLabelPrunerWiringTest extends Unit
     {
         $types = [];
 
-        foreach ((new ReflectionClass(KeyService::class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+        foreach ((new ReflectionClass(KeyRepository::class))->getConstructor()?->getParameters() ?? [] as $parameter) {
             $type = $parameter->getType();
             $types[] = $type instanceof ReflectionNamedType ? $type->getName() : '';
         }

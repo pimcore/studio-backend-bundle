@@ -21,6 +21,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\Ke
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepository;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyWriteResult;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyUpdate;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
@@ -70,6 +71,8 @@ final class KeyRepositoryTest extends Unit
     private const string BEGIN = 'beginTransaction';
 
     private const string COMMIT = 'commit';
+
+    private const string PRUNE = 'pruneRemovedValues';
 
     private const string DAO_DELETE = 'delete';
 
@@ -566,6 +569,52 @@ final class KeyRepositoryTest extends Unit
     }
 
     /**
+     * The vocabulary a prune compares against is only the one this write left behind while the row
+     * is still held; after the commit it is one a competing writer may already have replaced. So
+     * the prune is asserted to fall between the locking read and the commit, not after them.
+     *
+     * @throws Exception
+     */
+    public function testTheUpdatePrunesTheOptionLabelsWithTheRowStillHeld(): void
+    {
+        $calls = [];
+        $config = $this->createSavableKeyConfig();
+        $config->setDefinition(self::LOADED_DEFINITION);
+        $repository = $this->createRepository(
+            $config,
+            $this->createCommittingConnection($calls),
+            $this->createRecordingPruner($calls)
+        );
+
+        $repository->update(self::KEY_ID, new KeyUpdate(self::KEY_NAME));
+
+        $this->assertSame([self::BEGIN, self::HOLD_KEY_QUERY, self::PRUNE, self::COMMIT], $calls);
+    }
+
+    /**
+     * An apply rewrites the option vocabulary exactly as the endpoint does, and never pruned: a
+     * file that removed or renamed a value left its labels behind, to be read back and exported as
+     * options that cannot be chosen. It prunes now because every key write passes one boundary.
+     *
+     * @throws Exception
+     */
+    public function testAnApplyPrunesTheOptionLabelsWithTheRowStillHeld(): void
+    {
+        $calls = [];
+        $config = $this->createSavableKeyConfig();
+        $config->setDefinition(self::LOADED_DEFINITION);
+        $repository = $this->createRepository(
+            $config,
+            $this->createCommittingConnection($calls),
+            $this->createRecordingPruner($calls)
+        );
+
+        $repository->saveFromArtifact($config, 1, $this->createArtifactEntry());
+
+        $this->assertSame([self::BEGIN, self::HOLD_KEY_QUERY, self::PRUNE, self::COMMIT], $calls);
+    }
+
+    /**
      * The relation claim of the restore (no relation row, no DELETE) is core's `KeyConfig\Dao::save()`
      * to keep, and that dao is replaced here, so it cannot be observed in this suite. What is asserted
      * is what the repository itself asks of the database: it holds the row, reads the stored flag
@@ -723,6 +772,7 @@ final class KeyRepositoryTest extends Unit
             $this->keyLocalizationResolver,
             $this->makeEmpty(ListingFilterInterface::class),
             $this->makeEmpty(SearchHelperServiceInterface::class),
+            $this->makeEmpty(OptionLabelPrunerInterface::class),
             $this->createRestoreConnection($calls, 0),
         );
 
@@ -921,8 +971,11 @@ final class KeyRepositoryTest extends Unit
     /**
      * @throws Exception
      */
-    private function createRepository(KeyConfig $config, ?Connection $connection = null): KeyRepository
-    {
+    private function createRepository(
+        KeyConfig $config,
+        ?Connection $connection = null,
+        ?OptionLabelPrunerInterface $pruner = null
+    ): KeyRepository {
         return new KeyRepository(
             $this->makeEmpty(KeyConfigResolverInterface::class, [
                 'getById' => $config,
@@ -930,8 +983,21 @@ final class KeyRepositoryTest extends Unit
             $this->keyLocalizationResolver,
             $this->makeEmpty(ListingFilterInterface::class),
             $this->makeEmpty(SearchHelperServiceInterface::class),
+            $pruner ?? $this->makeEmpty(OptionLabelPrunerInterface::class),
             $connection ?? $this->makeEmpty(Connection::class),
         );
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function createRecordingPruner(array &$calls): OptionLabelPrunerInterface
+    {
+        return $this->makeEmpty(OptionLabelPrunerInterface::class, [
+            'pruneRemovedValues' => static function () use (&$calls): void {
+                $calls[] = self::PRUNE;
+            },
+        ]);
     }
 
     /**

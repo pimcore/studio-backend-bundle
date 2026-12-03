@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Doctrine\DBAL\Connection;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepository;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Repository\ListingDatabaseStubTrait;
@@ -102,6 +103,7 @@ final class KeyFullCoverageListingTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             $this->makeEmpty(ListingFilterInterface::class),
             $this->makeEmpty(SearchHelperServiceInterface::class),
+            $this->makeEmpty(OptionLabelPrunerInterface::class),
             $this->makeEmpty(Connection::class)
         );
     }

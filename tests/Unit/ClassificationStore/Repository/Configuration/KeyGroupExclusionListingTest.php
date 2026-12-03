@@ -18,6 +18,7 @@ use Doctrine\DBAL\Connection;
 use Pimcore\Bundle\StaticResolverBundle\Db\DbResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepository;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperService;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Filter\EqualsFilter;
@@ -200,6 +201,7 @@ final class KeyGroupExclusionListingTest extends Unit
                 $this->makeEmpty(TranslationRepositoryInterface::class),
                 $this->makeEmpty(SecurityServiceInterface::class)
             ),
+            $this->makeEmpty(OptionLabelPrunerInterface::class),
             $quotingConnection
         );
 
@@ -241,6 +243,7 @@ final class KeyGroupExclusionListingTest extends Unit
                 $this->makeEmpty(TranslationRepositoryInterface::class),
                 $this->makeEmpty(SecurityServiceInterface::class)
             ),
+            $this->makeEmpty(OptionLabelPrunerInterface::class),
             $this->makeEmpty(Connection::class)
         );
         $filters ??= new FilterParameter();

@@ -23,7 +23,6 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyCreate;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyDetail;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyUpdate;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
@@ -46,7 +45,6 @@ final readonly class KeyService implements KeyServiceInterface
         private KeyRepositoryInterface $keyConfigurationRepository,
         private KeyHydratorInterface $keyHydrator,
         private SearchIndexRemapTriggerInterface $searchIndexRemapTrigger,
-        private OptionLabelPrunerInterface $optionLabelPruner,
     ) {
     }
 
@@ -122,9 +120,6 @@ final readonly class KeyService implements KeyServiceInterface
                     $write->getDefinitionBefore(),
                     $keyConfig->getDefinition()
                 );
-
-                // an option label is addressed by the value this write may have just rewritten
-                $this->optionLabelPruner->pruneRemovedValues($keyConfig);
             }
         } finally {
             $this->keyRelationResolver->clear();

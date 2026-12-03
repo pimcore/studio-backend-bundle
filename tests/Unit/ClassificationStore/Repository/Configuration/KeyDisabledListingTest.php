@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Doctrine\DBAL\Connection;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepository;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperService;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Filter\PaginationFilter;
@@ -151,6 +152,7 @@ final class KeyDisabledListingTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             $listingFilter,
             $searchHelperService,
+            $this->makeEmpty(OptionLabelPrunerInterface::class),
             $this->makeEmpty(Connection::class)
         );
         $filters ??= new FilterParameter();

@@ -20,7 +20,6 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\KeyCo
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyDetail;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Configuration\KeyService;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
@@ -149,7 +148,6 @@ final class KeyCollectionGroupExclusionTest extends Unit
             $repository,
             $keyHydrator,
             $this->createMock(SearchIndexRemapTriggerInterface::class),
-            $this->createMock(OptionLabelPrunerInterface::class),
         );
     }
 }
