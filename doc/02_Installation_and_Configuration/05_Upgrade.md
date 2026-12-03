@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Users] Changed: `PUT /user/{id}/password` for the own account requires `oldPassword` and returns `422` without it.
+  Clients which change the password of the logged-in user must send the current password. It is not needed for users
+  with the `users` permission, for the password of another user and for the first password change of a session opened
+  with `POST /login/token` (password reset, invitation and login links).
 - [Schedules] Changed: `PUT /schedules/{elementType}/{id}` returns `422` and changes nothing when a new or an active
   task has no date (`date` of `0` or lower). Before, such a task was stored and ran at the next scheduled tasks run.
   To run a task at the next run, send a past or the current timestamp. A stored inactive task with `date` `0` is still

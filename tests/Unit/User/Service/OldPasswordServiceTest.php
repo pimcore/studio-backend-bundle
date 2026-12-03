@@ -1,0 +1,177 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * This source file is available under the terms of the
+ * Pimcore Open Core License (POCL)
+ * Full copyright and license information is available in
+ * LICENSE.md which is distributed with this source code.
+ *
+ *  @copyright  Copyright (c) Pimcore GmbH (https://www.pimcore.com)
+ *  @license    Pimcore Open Core License (POCL)
+ */
+
+namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\User\Service;
+
+use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UpdatePasswordParameter;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordService;
+use Pimcore\Model\User;
+use Pimcore\Model\UserInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
+
+/**
+ * @internal
+ */
+final class OldPasswordServiceTest extends Unit
+{
+    private const int OWN_ID = 42;
+
+    private const string REQUIRED = 'Old password is required';
+
+    private const string NEW_PASSWORD = 'very-long-password-1';
+
+    public function testOwnPasswordNeedsTheOldOne(): void
+    {
+        $this->assertRefused($this->createService(), null, self::REQUIRED);
+    }
+
+    public function testCorrectOldPasswordIsAccepted(): void
+    {
+        $this->createService()->validate($this->createParameter('current-password'), $this->createTarget());
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    /**
+     * @dataProvider wrongOldPasswords
+     */
+    public function testWrongOrEmptyOldPasswordIsRefusedEvenAfterATokenLogin(string $oldPassword): void
+    {
+        $violations = new ConstraintViolationList([
+            new ConstraintViolation('invalid', null, [], null, null, $oldPassword),
+        ]);
+        $service = $this->createService(violations: $violations);
+        $service->markTokenLogin(self::OWN_ID);
+
+        $this->assertRefused($service, $oldPassword, 'Old password is incorrect');
+    }
+
+    public static function wrongOldPasswords(): array
+    {
+        return [
+            'wrong' => ['not-the-current-password'],
+            'empty' => [''],
+        ];
+    }
+
+    public function testNewPasswordCannotEqualTheOldOne(): void
+    {
+        $this->assertRefused(
+            $this->createService(isCurrentPassword: true),
+            'current-password',
+            'New password cannot be the same as the old password'
+        );
+    }
+
+    public function testUserManagerNeedsNoOldPassword(): void
+    {
+        $this->createService(permission: 'users')->validate($this->createParameter(null), $this->createTarget());
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    public function testPasswordOfAnotherUserNeedsNoOldPassword(): void
+    {
+        $this->createService(currentUserId: 7)->validate($this->createParameter(null), $this->createTarget());
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    public function testTokenLoginAllowsOneChangeWithoutTheOldPassword(): void
+    {
+        $service = $this->createService();
+        $service->markTokenLogin(self::OWN_ID);
+
+        $service->validate($this->createParameter(null), $this->createTarget());
+        // checking alone does not end the allowance: the change can still fail afterwards
+        $service->validate($this->createParameter(null), $this->createTarget());
+        $service->passwordChanged($this->createTarget());
+
+        $this->assertRefused($service, null, self::REQUIRED);
+    }
+
+    public function testChangingAnotherPasswordKeepsTheTokenLogin(): void
+    {
+        $service = $this->createService();
+        $service->markTokenLogin(self::OWN_ID);
+
+        $service->passwordChanged((new User())->setId(7));
+
+        $service->validate($this->createParameter(null), $this->createTarget());
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    public function testTokenLoginOfAnotherUserDoesNotCount(): void
+    {
+        $service = $this->createService();
+        $service->markTokenLogin(7);
+
+        $this->assertRefused($service, null, self::REQUIRED);
+    }
+
+    private function assertRefused(OldPasswordService $service, ?string $oldPassword, string $message): void
+    {
+        try {
+            $service->validate($this->createParameter($oldPassword), $this->createTarget());
+            $this->fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+        }
+    }
+
+    private function createParameter(?string $oldPassword): UpdatePasswordParameter
+    {
+        return new UpdatePasswordParameter(self::NEW_PASSWORD, self::NEW_PASSWORD, $oldPassword);
+    }
+
+    private function createTarget(): User
+    {
+        return (new User())->setId(self::OWN_ID);
+    }
+
+    private function createService(
+        int $currentUserId = self::OWN_ID,
+        string $permission = '',
+        bool $isCurrentPassword = false,
+        ?ConstraintViolationList $violations = null
+    ): OldPasswordService {
+        $currentUser = $this->makeEmpty(UserInterface::class, [
+            'getId' => $currentUserId,
+            'isAllowed' => static fn (string $key): bool => $key === $permission,
+        ]);
+        $request = new Request();
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $requestStack = new RequestStack();
+        $requestStack->push($request);
+
+        return new OldPasswordService(
+            $this->makeEmpty(AuthenticationResolverInterface::class, ['verifyPassword' => $isCurrentPassword]),
+            $requestStack,
+            $this->makeEmpty(SecurityServiceInterface::class, ['getCurrentUser' => $currentUser]),
+            $this->makeEmpty(ValidatorInterface::class, [
+                'validate' => $violations ?? new ConstraintViolationList(),
+            ]),
+        );
+    }
+}

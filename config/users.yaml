@@ -25,6 +25,9 @@ services:
     arguments:
       $settingsProvider: '@Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SystemSettingsProvider'
 
+  Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordService
+
   Pimcore\Bundle\StudioBackendBundle\User\Service\UserUpdateServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\User\Service\UserUpdateService
 

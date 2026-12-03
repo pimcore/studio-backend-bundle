@@ -17,13 +17,14 @@ use JsonException;
 use Pimcore\Bundle\StudioBackendBundle\Authorization\Controller\TokenLoginController;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\AccessDeniedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NoRequestException;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordServiceInterface;
 use Pimcore\Security\User\User;
 use Pimcore\Tool\Authentication;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
-use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Http\Authenticator\AbstractAuthenticator;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
 use Symfony\Component\Security\Http\Authenticator\Passport\Passport;
@@ -35,6 +36,10 @@ use function sprintf;
  */
 class AdminTokenAuthenticator extends AbstractAuthenticator
 {
+    public function __construct(private readonly OldPasswordServiceInterface $oldPasswordService)
+    {
+    }
+
     /**
      *  @throws InvalidArgumentException
      */
@@ -74,19 +79,21 @@ class AdminTokenAuthenticator extends AbstractAuthenticator
     }
 
     /**
-     * @throws AccessDeniedException
+     * @throws AccessDeniedException|NoRequestException
      */
     public function onAuthenticationSuccess(Request $request, TokenInterface $token, string $firewallName): ?Response
     {
         $securityUser = $token->getUser();
-        if (!$securityUser instanceof UserInterface) {
+        if (!$securityUser instanceof User) {
             throw new AccessDeniedException(
                 sprintf(
                     'Invalid user object. User has to be instance of %s',
-                    UserInterface::class
+                    User::class
                 )
             );
         }
+
+        $this->oldPasswordService->markTokenLogin((int) $securityUser->getUser()->getId());
 
         return null;
     }
