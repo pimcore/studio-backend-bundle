@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Setting\Controller;
 
 use OpenApi\Attributes\Get;
 use OpenApi\Attributes\JsonContent;
+use OpenApi\Attributes\Property;
 use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\DefaultResponses;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\SuccessResponse;
@@ -48,7 +49,18 @@ final class GetController extends AbstractApiController
     )]
     #[SuccessResponse(
         description: 'system_settings_get_success_response',
-        content: new JsonContent(type: 'object', additionalProperties: true)
+        content: new JsonContent(
+            properties: [
+                new Property(
+                    property: 'isWriteable',
+                    description: 'Whether the system settings are writeable',
+                    type: 'boolean',
+                    example: true
+                ),
+            ],
+            type: 'object',
+            additionalProperties: true
+        )
     )]
     #[DefaultResponses]
     public function getSystemSettings(): JsonResponse
