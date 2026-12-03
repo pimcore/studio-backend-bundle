@@ -39,24 +39,31 @@ interface ArtifactEntryMapperInterface
 
     /**
      * The sub group's, collection's and group's `customMetadata` is always written, null where the row
-     * holds none, and so is the key's.
+     * holds none and labels none, and so is the key's. The stored labels of the row ride that same
+     * map, under the two reserved prefixes {@see MetadataLabelCodecInterface} owns.
+     *
+     * @param list<ArtifactLabelText> $labels
      *
      * @return array<string, mixed>
      */
-    public function mapSubGroup(SubGroupConfig $config): array;
+    public function mapSubGroup(SubGroupConfig $config, array $labels = []): array;
 
     /**
+     * @param list<ArtifactLabelText> $labels
+     *
      * @return array<string, mixed>
      */
-    public function mapCollection(CollectionConfig $config): array;
+    public function mapCollection(CollectionConfig $config, array $labels = []): array;
 
     /**
      * The group's `parentId` is absent - a group tree is not part of what a store configuration
      * carries.
      *
+     * @param list<ArtifactLabelText> $labels
+     *
      * @return array<string, mixed>
      */
-    public function mapGroup(GroupConfig $config): array;
+    public function mapGroup(GroupConfig $config, array $labels = []): array;
 
     /**
      * The definition travels decoded and verbatim, which is what carries the key's title through a
@@ -65,9 +72,16 @@ interface ArtifactEntryMapperInterface
      * `localized` is written only where the key states a flag: a key that states none produces an
      * entry with no such member, the entry a file written before the flag existed also carries.
      *
+     * `optionLabels` is a member of its own rather than a reserved metadata prefix, because an
+     * option is addressed by the value it writes - and values carry the dots and the spaces a
+     * prefixed key would have to be parsed back out of. It is written only where there is one.
+     *
+     * @param list<ArtifactLabelText> $labels
+     * @param array<string, array<string, string>> $optionLabels
+     *
      * @return array<string, mixed>
      */
-    public function mapKey(KeyConfig $config): array;
+    public function mapKey(KeyConfig $config, array $labels = [], array $optionLabels = []): array;
 
     /**
      * @return array<string, mixed>

@@ -55,6 +55,12 @@ final class GroupLayout implements AdditionalAttributesInterface
             ]]
         )]
         private readonly array $subGroups = [],
+        #[Property(
+            description: 'Whether `title` came from a stored label row, so it is in the requested language',
+            type: 'boolean',
+            example: true
+        )]
+        private readonly bool $titleTranslated = false,
     ) {
     }
 
@@ -92,5 +98,10 @@ final class GroupLayout implements AdditionalAttributesInterface
     public function getSubGroups(): array
     {
         return $this->subGroups;
+    }
+
+    public function isTitleTranslated(): bool
+    {
+        return $this->titleTranslated;
     }
 }

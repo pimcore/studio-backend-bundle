@@ -83,6 +83,24 @@ final readonly class KeyLayout
             nullable: true
         )]
         private ?string $defaultVariantLabel = null,
+        #[Property(
+            description: 'Whether `title` came from a stored label row, so it is in the requested language',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $titleTranslated = false,
+        #[Property(
+            description: 'Whether `description` came from a stored label row, so it is in the requested language',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $descriptionTranslated = false,
+        #[Property(
+            description: 'Whether the composed tooltip is in the requested language; true only if both halves are',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $tooltipTranslated = false,
     ) {
     }
 
@@ -134,5 +152,20 @@ final readonly class KeyLayout
     public function getDefaultVariantLabel(): ?string
     {
         return $this->defaultVariantLabel;
+    }
+
+    public function isTitleTranslated(): bool
+    {
+        return $this->titleTranslated;
+    }
+
+    public function isDescriptionTranslated(): bool
+    {
+        return $this->descriptionTranslated;
+    }
+
+    public function isTooltipTranslated(): bool
+    {
+        return $this->tooltipTranslated;
     }
 }

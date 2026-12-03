@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\Configuration\SubGroupHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
@@ -29,7 +30,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Configuration\SubGroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
@@ -37,8 +40,13 @@ use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterf
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Repository\ListingDatabaseStubTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
+use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
+use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
+use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig\Listing;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -194,6 +202,9 @@ final class SubGroupServiceTest extends Unit
 
         $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
         $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturn(self::unlabelledKey());
+        $keyGroupLayoutService
             ->method('getLayoutDefinition')
             ->willReturn(new Input());
 
@@ -208,6 +219,20 @@ final class SubGroupServiceTest extends Unit
             ->with(self::GROUP_ID)
             ->willReturn($group);
 
+        // nothing is labelled in this fixture, so every level keeps rendering its name
+        $labelResolver = $this->createMock(ResolvedLabelProviderInterface::class);
+        $labelResolver
+            ->method('getTitle')
+            ->willReturnCallback(
+                static fn (
+                    StoreConfig|CollectionConfig|GroupConfig|SubGroupConfig|KeyConfig $entity
+                ): ?string => $entity->getName()
+            );
+        $labelResolver
+            ->method('resolveTitle')
+            ->willReturn(ResolvedLabel::none());
+        $labelLanguageResolver = $this->createMock(LabelLanguageResolverInterface::class);
+
         return new GroupService(
             $this->createMock(ConcreteObjectResolverInterface::class),
             $groupConfigRepository,
@@ -215,10 +240,11 @@ final class SubGroupServiceTest extends Unit
             $this->createMock(GroupHydratorInterface::class),
             $keyRelationResolver,
             $keyGroupLayoutService,
-            new GroupLayoutHydrator(),
+            new GroupLayoutHydrator($labelResolver, $labelLanguageResolver),
             $this->createMock(ClassDefinitionResolverInterface::class),
-            new SubGroupLayoutResolver($subGroupRepository),
-            $this->createMock(LabelLanguageResolverInterface::class),
+            new SubGroupLayoutResolver($subGroupRepository, $labelResolver, $labelLanguageResolver),
+            $labelLanguageResolver,
+            new KeyTitleResolver($this->createMock(KeyConfigResolverInterface::class), $labelResolver),
         );
     }
 
@@ -270,5 +296,14 @@ final class SubGroupServiceTest extends Unit
             'creationDate' => 1734567890,
             'modificationDate' => 1734567891,
         ];
+    }
+
+    /**
+     * What the layout service answers for a key no label row covers: nothing stored above the
+     * columns the payload already carried, and so nothing that is already translated.
+     */
+    private static function unlabelledKey(): KeyLabels
+    {
+        return new KeyLabels(ResolvedLabel::none(), ResolvedLabel::none(), null, false);
     }
 }

@@ -33,6 +33,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryMapper;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParserInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
@@ -125,9 +126,12 @@ final class ArtifactRoundTripTest extends Unit
      */
     private array $appliedCollectionRelations = [];
 
+    private InMemoryTransferLabelReader $labelReader;
+
     public function _before(): void
     {
         $this->keyLocalizationResolver = new InMemoryKeyLocalizationResolver();
+        $this->labelReader = new InMemoryTransferLabelReader();
     }
 
     /**
@@ -401,6 +405,7 @@ final class ArtifactRoundTripTest extends Unit
 
         $builder = new ArtifactBuilder(
             new ArtifactEntryMapper($this->keyLocalizationResolver),
+            $this->labelReader,
             $collectionRepository,
             $collectionRelationRepository,
             $groupRepository,
@@ -605,6 +610,7 @@ final class ArtifactRoundTripTest extends Unit
                     $collectionRelationRepository,
                     $keyGroupRelationRepository
                 ),
+                $this->makeEmpty(ArtifactLabelWriterInterface::class),
                 $keyRepository,
                 $this->makeEmpty(SearchIndexRemapTriggerInterface::class)
             ),

@@ -15,22 +15,28 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\SubGroupLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\VariantLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifiers;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
+use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
+use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
+use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use function array_column;
 use function array_flip;
@@ -54,6 +60,8 @@ final class ActiveGroupTitleEnricherTest extends Unit
     private const int SECOND_GROUP_ID = 4;
 
     private const string GROUP_NAME = 'Technical';
+
+    private const string GROUP_TITLE_DE = 'Technische Daten';
 
     private const string LANGUAGE = 'de';
 
@@ -157,15 +165,93 @@ final class ActiveGroupTitleEnricherTest extends Unit
 
         $this->createEnricher()->enrich($root);
 
-        $this->assertSame([[11, 12, 13], [21], [self::KEY_ID]], $this->preloadedIds());
+        // the groups of a field are preloaded in one go, then the keys of each group in one go
         $this->assertSame(
             [
+                [self::GROUP_ID, self::GROUP_ID], [11, 12, 13], [21],
+                [self::GROUP_ID], [self::KEY_ID],
+            ],
+            $this->preloadedIds()
+        );
+        $this->assertSame(
+            [
+                'preload',
                 'preload', 'getTitle', 'getTitle', 'getTitle',
                 'preload', 'getTitle',
+                'preload',
                 'preload', 'getTitle',
             ],
             $this->calledMethods()
         );
+    }
+
+    /**
+     * The group heading is resolved like any other level. The payload used to carry the group name
+     * here whatever was stored for it.
+     *
+     * @throws Exception
+     */
+    public function testTheGroupHeadingIsResolvedFromItsLabelRow(): void
+    {
+        $fieldDefinition = $this->createFieldDefinition([
+            self::GROUP_ID => $this->createGroupWithKeys([$this->createKey(self::KEY_ID)]),
+        ]);
+
+        $enricher = $this->newEnricher(
+            $this->createLabelResolver(
+                [],
+                [LabelEntityType::Group->value => [self::GROUP_ID => [self::LANGUAGE => self::GROUP_TITLE_DE]]]
+            ),
+            $this->createDefinitionCacheResolver([$this->createKeyConfig(self::KEY_ID, self::KEY_NAME)]),
+            $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
+            groupConfigResolver: $this->createGroupConfigResolver()
+        );
+
+        $enricher->enrich($fieldDefinition);
+
+        $this->assertSame(self::GROUP_TITLE_DE, $this->groupTitle($fieldDefinition, self::GROUP_ID));
+    }
+
+    /**
+     * A group with no label row keeps rendering its name, exactly as before.
+     *
+     * @throws Exception
+     */
+    public function testAGroupWithoutALabelRowKeepsItsName(): void
+    {
+        $fieldDefinition = $this->createFieldDefinition([
+            self::GROUP_ID => $this->createGroupWithKeys([$this->createKey(self::KEY_ID)]),
+        ]);
+
+        $enricher = $this->newEnricher(
+            $this->createLabelResolver(),
+            $this->createDefinitionCacheResolver([$this->createKeyConfig(self::KEY_ID, self::KEY_NAME)]),
+            $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
+            groupConfigResolver: $this->createGroupConfigResolver()
+        );
+
+        $enricher->enrich($fieldDefinition);
+
+        $this->assertSame(self::GROUP_NAME, $this->groupTitle($fieldDefinition, self::GROUP_ID));
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function createGroupConfigResolver(): GroupConfigResolverInterface
+    {
+        $group = new GroupConfig();
+        $group->setId(self::GROUP_ID);
+        $group->setName(self::GROUP_NAME);
+
+        $groupConfigResolver = $this->createMock(GroupConfigResolverInterface::class);
+        $groupConfigResolver
+            ->method('getById')
+            ->willReturnCallback(
+                static fn (int $groupId): ?GroupConfig => $groupId === self::GROUP_ID ? $group : null
+            );
+
+        return $groupConfigResolver;
     }
 
     /**
@@ -330,7 +416,7 @@ final class ActiveGroupTitleEnricherTest extends Unit
 
         $this->assertSame([self::COLUMN_TITLE], $this->keyTitles($fieldDefinition, self::GROUP_ID));
         $this->assertSame(
-            [self::DEFAULT_LANGUAGE, self::DEFAULT_LANGUAGE],
+            [self::DEFAULT_LANGUAGE, self::DEFAULT_LANGUAGE, self::DEFAULT_LANGUAGE],
             array_column($this->labelResolverCalls, 'language')
         );
     }
@@ -511,6 +597,7 @@ final class ActiveGroupTitleEnricherTest extends Unit
         ?KeyRelationResolverInterface $keyRelationResolver = null,
         ?KeyGroupLayoutServiceInterface $keyGroupLayoutService = null,
         ?SubGroupRepositoryInterface $subGroupRepository = null,
+        ?GroupConfigResolverInterface $groupConfigResolver = null,
     ): ActiveGroupTitleEnricher {
         $labelsByKeyId = [];
         $keyConfigs = [];
@@ -555,12 +642,13 @@ final class ActiveGroupTitleEnricherTest extends Unit
     }
 
     private function newEnricher(
-        LabelResolverInterface $labelResolver,
+        ResolvedLabelProviderInterface $labelResolver,
         DefinitionCacheResolverInterface $definitionCacheResolver,
         LabelLanguageResolverInterface $labelLanguageResolver,
         ?KeyRelationResolverInterface $keyRelationResolver = null,
         ?KeyGroupLayoutServiceInterface $keyGroupLayoutService = null,
         ?SubGroupRepositoryInterface $subGroupRepository = null,
+        ?GroupConfigResolverInterface $groupConfigResolver = null,
     ): ActiveGroupTitleEnricher {
         return new ActiveGroupTitleEnricher(
             $labelResolver,
@@ -568,9 +656,10 @@ final class ActiveGroupTitleEnricherTest extends Unit
             $labelLanguageResolver,
             $keyRelationResolver ?? $this->createMock(KeyRelationResolverInterface::class),
             $keyGroupLayoutService ?? $this->createKeyGroupLayoutService(),
-            new SubGroupLayoutResolver(
+            $this->createSubGroupLayoutResolver(
                 $subGroupRepository ?? $this->createMock(SubGroupRepositoryInterface::class)
-            )
+            ),
+            $groupConfigResolver ?? $this->createMock(GroupConfigResolverInterface::class)
         );
     }
 
@@ -583,6 +672,24 @@ final class ActiveGroupTitleEnricherTest extends Unit
         $keyGroupLayoutService
             ->method('getKeyQualifiers')
             ->willReturn($qualifiers ?? new KeyQualifiers(null, null, null));
+
+        // KeyLabels is final too; these fixtures carry no label row, so every half reports its own column
+        $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturnCallback(
+                static function (KeyGroupRelation $relation, EncryptedField|Data $definition): KeyLabels {
+                    $description = $relation->getDescription();
+
+                    return new KeyLabels(
+                        ResolvedLabel::none(),
+                        $description === null || $description === ''
+                            ? ResolvedLabel::none()
+                            : ResolvedLabel::fromOwnColumn($description),
+                        $definition->getTooltip(),
+                        false
+                    );
+                }
+            );
 
         return $keyGroupLayoutService;
     }

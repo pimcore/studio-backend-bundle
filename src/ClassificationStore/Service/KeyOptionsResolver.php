@@ -17,6 +17,7 @@ use JsonException;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinition\Helper\OptionsProviderResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\KeyUnits;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\OptionLabelFlag;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\OptionsUnavailableReason;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\SelectOptionHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\SelectOption;
@@ -62,8 +63,8 @@ final class KeyOptionsResolver implements KeyOptionsResolverInterface, ResetInte
     private const string MEMO_HASH = 'xxh128';
 
     /**
-     * What every key already resolved publishes, keyed by the key's type and the hash of its
-     * `definition` blob - the two the resolution reads and nothing else, so nothing invalidates it.
+     * What every key already resolved publishes, keyed by the key's id, its type and the hash of
+     * its `definition` blob - what the resolution reads and nothing else, so nothing invalidates it.
      *
      * @var array<string, array{
      *     options: SelectOption[]|null,
@@ -77,6 +78,7 @@ final class KeyOptionsResolver implements KeyOptionsResolverInterface, ResetInte
         private readonly ServiceResolverInterface $serviceResolver,
         private readonly OptionsProviderResolverInterface $optionsProviderResolver,
         private readonly SelectOptionHydratorInterface $selectOptionHydrator,
+        private readonly OptionLabelLocalizerInterface $optionLabelLocalizer,
     ) {
     }
 
@@ -125,7 +127,9 @@ final class KeyOptionsResolver implements KeyOptionsResolverInterface, ResetInte
     {
         // an assignment is told apart from its key by its override, which is part of what it resolves from
         $override = $subject instanceof KeyGroupRelation ? json_encode($subject->getDefinitionOverride()) : '';
-        $memoKey = $subject->getType() . "\0" . hash(self::MEMO_HASH, $subject->getDefinition())
+        // the key's id too: a stored option label is addressed by it, so one blob is not one answer
+        $memoKey = $this->keyIdOf($subject) . "\0" . $subject->getType()
+            . "\0" . hash(self::MEMO_HASH, $subject->getDefinition())
             . "\0" . hash(self::MEMO_HASH, (string)$override);
         if (array_key_exists($memoKey, $this->resolved)) {
             return $this->resolved[$memoKey];
@@ -177,6 +181,9 @@ final class KeyOptionsResolver implements KeyOptionsResolverInterface, ResetInte
         $resolved['units'] = $this->resolveUnits($answering);
 
         if ($answering instanceof Select || $answering instanceof Multiselect) {
+            // the blob is already the effective one, so these are the labels that survived the subset
+            $this->localizeOptionLabels($definition, $keyConfig);
+
             [$resolved['options'], $resolved['reason']] = $this->resolveOptions(
                 $answering,
                 $keyConfig instanceof KeyGroupRelation ? $keyConfig : null
@@ -184,6 +191,40 @@ final class KeyOptionsResolver implements KeyOptionsResolverInterface, ResetInte
         }
 
         return $resolved;
+    }
+
+    /**
+     * The stored option labels of the key, applied the way the object editor's layout path applies
+     * them - {@see OptionLabelLocalizerInterface::localize()} decides which lists are the key's own
+     * authored data, so a provider-backed list and a locale-backed one are left to what fills them.
+     */
+    private function localizeOptionLabels(Data $definition, KeyConfig|KeyGroupRelation $subject): void
+    {
+        if ($subject instanceof KeyGroupRelation) {
+            $this->optionLabelLocalizer->localize($definition, $subject);
+
+            return;
+        }
+
+        $keyId = $subject->getId();
+
+        if ($keyId === null) {
+            return;
+        }
+
+        // an option is addressed by (key id, value), so a key alone needs an assignment of its id
+        $relation = new KeyGroupRelation();
+        $relation->setKeyId($keyId);
+
+        $this->optionLabelLocalizer->localize($definition, $relation);
+    }
+
+    /**
+     * The id of the key this subject resolves for, or null where it has not been loaded with one.
+     */
+    private function keyIdOf(KeyConfig|KeyGroupRelation $subject): ?int
+    {
+        return $subject instanceof KeyGroupRelation ? $subject->getKeyId() : $subject->getId();
     }
 
     /**
@@ -238,10 +279,34 @@ final class KeyOptionsResolver implements KeyOptionsResolverInterface, ResetInte
         // hole in the provider's list would serialise the member as a JSON object.
         return array_values(
             array_map(
-                fn (array $option): SelectOption => $this->selectOptionHydrator->hydrate($option),
+                fn (array $option): SelectOption => $this->hydrateOption($option),
                 $options
             )
         );
+    }
+
+    /**
+     * The flag rides in `additionalAttributes` rather than on {@see SelectOption} itself: that
+     * schema is shared with the generic data object select options, which carry no classification
+     * store concept, and the authoring UI reads either spelling.
+     *
+     * It is written only where the localizer looked, so a list it left alone reports nothing rather
+     * than reporting every one of its options as untranslated.
+     *
+     * @param array<string, mixed> $option
+     */
+    private function hydrateOption(array $option): SelectOption
+    {
+        $selectOption = $this->selectOptionHydrator->hydrate($option);
+
+        if (array_key_exists(OptionLabelFlag::LABEL_LOCALIZED, $option)) {
+            $selectOption->addAdditionalAttribute(
+                OptionLabelFlag::LABEL_LOCALIZED,
+                $option[OptionLabelFlag::LABEL_LOCALIZED]
+            );
+        }
+
+        return $selectOption;
     }
 
     /**

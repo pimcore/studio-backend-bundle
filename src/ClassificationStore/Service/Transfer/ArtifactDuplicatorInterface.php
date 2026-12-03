@@ -35,8 +35,9 @@ interface ArtifactDuplicatorInterface
      * apply refuses it for the endpoint it has always been missing rather than for one this rewrite
      * renamed away.
      *
-     * The store entry is handed through untouched: the target keeps its own identity and name, and
-     * nothing reads the entry in this mode ({@see ReconcilerInterface::apply()}).
+     * Only the identifiers are this method's to rewrite. Everything else of an entry is handed
+     * through as the file writes it, the reserved label pairs of its `customMetadata` included: a
+     * label is a translation of the entry, not of the identifier it is held under.
      */
     public function duplicate(ArtifactDocument $document): ArtifactDocument;
 }

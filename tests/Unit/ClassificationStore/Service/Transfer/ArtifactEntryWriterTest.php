@@ -28,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Appl
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyRefusals;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
@@ -288,6 +289,7 @@ final class ArtifactEntryWriterTest extends Unit
                 $this->makeEmpty(CollRelationRepositoryInterface::class),
                 $this->makeEmpty(KeyGroupRelationRepositoryInterface::class)
             ),
+            $this->makeEmpty(ArtifactLabelWriterInterface::class),
             $this->makeEmpty(KeyRepositoryInterface::class),
             $this->makeEmpty(SearchIndexRemapTriggerInterface::class)
         );

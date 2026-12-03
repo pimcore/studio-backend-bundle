@@ -24,7 +24,7 @@ services:
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricher
     arguments:
-      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\CollectionServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\CollectionService
@@ -40,7 +40,7 @@ services:
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutService
     arguments:
-      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface'
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyFilterResolverInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyFilterResolver
@@ -91,6 +91,8 @@ services:
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolverInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver
+    arguments:
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperService
@@ -160,6 +162,8 @@ services:
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydratorInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydrator
+    arguments:
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\StoreConfigHydratorInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\StoreConfigHydrator
@@ -309,3 +313,85 @@ services:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\StoreEngineResolver
     arguments:
       $engineResolver: '@?Pimcore\Model\DataObject\Classificationstore\Engine\EngineResolver'
+
+  #
+  # Label transport: the reserved metadata pairs and the option label member
+  #
+
+  # unused: parked with LabelColumnInference, which nothing reads any more (see that class)
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInferenceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelColumnInference
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodec
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\TransferLabelReaderInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\TransferLabelReader
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersister
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersisterInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersister
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter
+
+  # the option-label half of the label vocabulary, applied where the option subset is applied
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizerInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizer
+    arguments:
+      $optionLabelResolver: '@Pimcore\Model\DataObject\Classificationstore\OptionLabelResolverInterface'
+
+
+  #
+  # Label authoring
+  #
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelEntityResolverInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelEntityResolver
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelStorageInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelStorage
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\LabelService
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver
+    arguments:
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
+
+  # what the editor's language pickers read: the languages one store already holds labels in
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageStorageInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageStorage
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageService
+
+  #
+  # Option label authoring: the write path behind the store editor's option-label dialog
+  #
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelStorageInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelStorage
+
+  # the gate itself lives on the localizer, so authoring is offered for exactly the lists it rewrites
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\AuthoredOptionsResolverInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\AuthoredOptionsResolver
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPrunerInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelPruner
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabel\OptionLabelService
+
+  #
+  # Label grid: the labels of one page of one entity kind, so a grid costs one read rather than one per row
+  #
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\EntityLabelReaderInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\EntityLabelReader
+
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreEntityLabelServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreEntityLabelService

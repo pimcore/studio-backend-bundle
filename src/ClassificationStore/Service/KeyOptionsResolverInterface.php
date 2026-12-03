@@ -27,9 +27,14 @@ use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
  * Only a key whose own definition is a select or multiselect has options; a wrapper type's delegate
  * is not looked inside. No data object is involved, so a provider is asked for static options only.
  *
+ * An authored option list is rendered in the label language, and each of its options carries
+ * {@see \Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\OptionLabelFlag::LABEL_LOCALIZED}
+ * as an additional attribute, saying whether a stored label answered for it. A list that is not the
+ * key's own authored data carries no such attribute at all, which is not the same as `false`.
+ *
  * Every method takes a key configuration that has been loaded, as the repository returns it: the
- * key's `type` has no default on the model, and the two hydrators that call this read that same
- * property for the published `type` before they get here, so an unhydrated configuration never
+ * key's `type` has no default on the model, its `keyId` none either, and the two hydrators that
+ * call this read those same properties before they get here, so an unhydrated configuration never
  * reaches a resolution.
  *
  * @internal

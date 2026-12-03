@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\ListC
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\GroupConfigRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\GroupLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyLayout;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
@@ -48,6 +49,7 @@ final readonly class GroupService implements GroupServiceInterface
         private ClassDefinitionResolverInterface $classDefinitionResolver,
         private SubGroupLayoutResolverInterface $subGroupLayoutResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
+        private KeyTitleResolverInterface $keyTitleResolver,
     ) {
     }
 
@@ -143,17 +145,25 @@ final readonly class GroupService implements GroupServiceInterface
                 $object
             );
 
+            // one walk for the value and its provenance, so the two cannot disagree
+            $resolvedTitle = $this->keyTitleResolver->resolve($key->getKeyId(), $language);
+            // the description and the tooltip composed from it, off the preloaded rows - no statement
+            $labels = $this->keyGroupLayoutService->resolveKeyLabels($key, $definition);
+
             $keyLayouts[] = new KeyLayout(
                 id: $key->getKeyId(),
                 name: $key->getName(),
-                description: $key->getDescription(),
+                description: $labels->getDescription()->getValue() ?? '',
                 definition: $definition,
-                title: $this->keyGroupLayoutService->getKeyTitle($key->getKeyId(), $language),
+                title: $resolvedTitle->getValue(),
                 subGroup: $key->getSubGroup(),
                 localized: $this->keyGroupLayoutService->getKeyLocalized($key->getKeyId()),
                 variants: $this->keyGroupLayoutService->getKeyVariants($key->getKeyId()),
                 defaultVariant: $this->keyGroupLayoutService->getKeyDefaultVariant($key->getKeyId()),
                 defaultVariantLabel: $this->keyGroupLayoutService->getKeyDefaultVariantLabel($key->getKeyId()),
+                titleTranslated: $resolvedTitle->isFromLabelRow(),
+                descriptionTranslated: $labels->getDescription()->isFromLabelRow(),
+                tooltipTranslated: $labels->isTooltipTranslated(),
             );
         }
 

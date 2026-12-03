@@ -18,6 +18,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinition\Helper
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\Configuration\KeyGroupRelationHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyOptionsResolver;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizerInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\SelectOptionHydrator;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\SelectOption;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -132,7 +133,8 @@ final class RelationOverridePublicationTest extends Unit
         return new KeyOptionsResolver(
             $serviceResolver,
             $this->createMock(OptionsProviderResolverInterface::class),
-            new SelectOptionHydrator()
+            new SelectOptionHydrator(),
+            $this->createMock(OptionLabelLocalizerInterface::class)
         );
     }
 

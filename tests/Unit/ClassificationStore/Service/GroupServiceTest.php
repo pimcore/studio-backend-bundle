@@ -33,8 +33,10 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\VariantLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -43,6 +45,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\MultiValue;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Pimcore\Model\DataObject\Concrete;
 use Psr\Log\NullLogger;
@@ -93,7 +96,11 @@ final class GroupServiceTest extends Unit
      */
     public function testGetLayoutDefinitionExposesTheTitleOfEveryKey(): void
     {
-        $titles = [11 => 'Weight', 12 => null, 13 => ''];
+        $keyConfigs = [
+            11 => $this->createKeyConfig(11, 'weight'),
+            12 => $this->createKeyConfig(12, 'height'),
+            13 => $this->createKeyConfig(13, 'depth', 'depth'),
+        ];
 
         $keyRelationResolver = $this->createMock(KeyRelationResolverInterface::class);
         $keyRelationResolver
@@ -107,21 +114,38 @@ final class GroupServiceTest extends Unit
 
         $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
         $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturn(self::unlabelledKey());
+        $keyGroupLayoutService
             ->method('getLayoutDefinition')
             ->willReturn(new Input());
-        $keyGroupLayoutService
-            ->method('getKeyTitle')
-            ->willReturnCallback(static fn (int $keyId, string $language): ?string => $titles[$keyId]);
 
         $keys = $this
-            ->createService($keyRelationResolver, $keyGroupLayoutService)
+            ->createService(
+                $keyRelationResolver,
+                $keyGroupLayoutService,
+                keyTitleResolver: $this->createKeyTitleResolver(
+                    $keyConfigs,
+                    [11 => [self::LANGUAGE => 'Gewicht']]
+                )
+            )
             ->getLayoutDefinition(self::GROUP_ID, new LayoutParameter(self::FIELD_NAME, self::OBJECT_ID))
             ->getKeys();
 
         $this->assertCount(3, $keys);
-        $this->assertSame('Weight', $keys[0]->getTitle());
+
+        $this->assertSame('Gewicht', $keys[0]->getTitle());
+        $this->assertTrue($keys[0]->isTitleTranslated(), 'a label row is the one translated rung');
+
         $this->assertNull($keys[1]->getTitle());
-        $this->assertSame('', $keys[2]->getTitle());
+        $this->assertFalse($keys[1]->isTitleTranslated());
+
+        // the key's own title column, which the create path fills with the technical name
+        $this->assertSame('depth', $keys[2]->getTitle());
+        $this->assertFalse(
+            $keys[2]->isTitleTranslated(),
+            'a stored title is not a translation unless a label row supplied it'
+        );
     }
 
     /**
@@ -146,6 +170,9 @@ final class GroupServiceTest extends Unit
             ]);
 
         $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
+        $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturn(self::unlabelledKey());
         $keyGroupLayoutService
             ->method('getLayoutDefinition')
             ->willReturn(new Input());
@@ -275,6 +302,7 @@ final class GroupServiceTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
 
@@ -323,6 +351,9 @@ final class GroupServiceTest extends Unit
             ]);
 
         $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
+        $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturn(self::unlabelledKey());
         $keyGroupLayoutService
             ->method('getLayoutDefinition')
             ->willReturn(new Input());
@@ -379,14 +410,52 @@ final class GroupServiceTest extends Unit
      *
      * @throws Exception
      */
-    private function createServiceWithRealKeyLabels(array $labels): GroupService
+    /**
+     * The group endpoint is the one the object editor lays a classification store out from, so the
+     * resolved description and the provenance of it and of the composed tooltip have to arrive on
+     * its payload as well: a member the key layout declares and this path never fills renders
+     * nowhere, which is the state this whole change is about.
+     *
+     * @throws Exception
+     */
+    public function testGetLayoutDefinitionPublishesTheResolvedDescriptionOfEveryKey(): void
     {
+        $keys = $this
+            ->createServiceWithRealKeyLabels(
+                [1 => [self::LANGUAGE => 'Bauhöhe'], 2 => []],
+                [1 => [self::LANGUAGE => 'Höhe des Rades']],
+                'Height of the wheel'
+            )
+            ->getLayoutDefinition(self::GROUP_ID, new LayoutParameter(self::FIELD_NAME))
+            ->getKeys();
+
+        $this->assertSame('Höhe des Rades', $keys[0]->getDescription());
+        $this->assertTrue($keys[0]->isDescriptionTranslated());
+        $this->assertTrue($keys[0]->isTooltipTranslated(), 'both halves came from a label row');
+
+        $this->assertSame(
+            'Height of the wheel',
+            $keys[1]->getDescription(),
+            "a key with no label row keeps publishing its own description column"
+        );
+        $this->assertFalse($keys[1]->isDescriptionTranslated());
+        $this->assertFalse($keys[1]->isTooltipTranslated());
+    }
+
+    private function createServiceWithRealKeyLabels(
+        array $labels,
+        array $descriptions = [],
+        string $ownDescription = ''
+    ): GroupService {
         $relations = [];
         $keyConfigs = [];
         foreach (array_keys($labels) as $keyId) {
             $keyName = sprintf('key%d', $keyId);
             $relations[$keyId] = $this->createRelation($keyId, $keyName);
+            // the assignment reads the key's own description column through its join, so both carry it
+            $relations[$keyId]->setDescription($ownDescription);
             $keyConfigs[$keyId] = $this->createKeyConfig($keyId, $keyName);
+            $keyConfigs[$keyId]->setDescription($ownDescription === '' ? null : $ownDescription);
         }
 
         $keyRelationResolver = $this->createMock(KeyRelationResolverInterface::class);
@@ -419,15 +488,20 @@ final class GroupServiceTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
-            $this->createLabelResolver($labels),
+            $this->createLabelResolver($labels, [], $descriptions),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
 
-        return $this->createService($keyRelationResolver, $keyGroupLayoutService);
+        return $this->createService(
+            $keyRelationResolver,
+            $keyGroupLayoutService,
+            keyTitleResolver: $this->createKeyTitleResolver($keyConfigs, $labels)
+        );
     }
 
     /**
@@ -534,6 +608,9 @@ final class GroupServiceTest extends Unit
 
         $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
         $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturn(self::unlabelledKey());
+        $keyGroupLayoutService
             ->expects($this->once())
             ->method('getLayoutDefinition')
             ->with($this->anything(), 'classificationStore', null)
@@ -594,6 +671,9 @@ final class GroupServiceTest extends Unit
 
         $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
         $keyGroupLayoutService
+            ->method('resolveKeyLabels')
+            ->willReturn(self::unlabelledKey());
+        $keyGroupLayoutService
             ->method('getLayoutDefinition')
             ->willReturn(new Input());
 
@@ -620,6 +700,7 @@ final class GroupServiceTest extends Unit
         KeyGroupLayoutServiceInterface $keyGroupLayoutService,
         ?ConcreteObjectResolverInterface $concreteObjectResolver = null,
         ?SubGroupRepositoryInterface $subGroupRepository = null,
+        ?KeyTitleResolverInterface $keyTitleResolver = null,
     ): GroupService {
         if (!$concreteObjectResolver) {
             $concreteObjectResolver = $this->createMock(ConcreteObjectResolverInterface::class);
@@ -647,10 +728,13 @@ final class GroupServiceTest extends Unit
             $this->createMock(GroupHydratorInterface::class),
             $keyRelationResolver,
             $keyGroupLayoutService,
-            new GroupLayoutHydrator(),
+            $this->createGroupLayoutHydrator(),
             $this->createMock(ClassDefinitionResolverInterface::class),
-            new SubGroupLayoutResolver($subGroupRepository ?? $this->createMock(SubGroupRepositoryInterface::class)),
+            $this->createSubGroupLayoutResolver(
+                $subGroupRepository ?? $this->createMock(SubGroupRepositoryInterface::class)
+            ),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
+            $keyTitleResolver ?? $this->createKeyTitleResolver(),
         );
     }
 
@@ -676,5 +760,14 @@ final class GroupServiceTest extends Unit
         $config->setIdentifier($identifier);
 
         return $config;
+    }
+
+    /**
+     * What the layout service answers for a key no label row covers: nothing stored above the
+     * columns the payload already carried, and so nothing that is already translated.
+     */
+    private static function unlabelledKey(): KeyLabels
+    {
+        return new KeyLabels(ResolvedLabel::none(), ResolvedLabel::none(), null, false);
     }
 }

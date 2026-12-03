@@ -389,6 +389,7 @@ final class ArtifactBuilderTest extends Unit
 
         return new ArtifactBuilder(
             new ArtifactEntryMapper(new InMemoryKeyLocalizationResolver()),
+            new InMemoryTransferLabelReader(),
             $collectionRepository,
             $collectionRelationRepository,
             $groupRepository,

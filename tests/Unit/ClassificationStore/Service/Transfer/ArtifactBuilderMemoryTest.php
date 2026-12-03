@@ -222,6 +222,7 @@ final class ArtifactBuilderMemoryTest extends Unit
 
         return new ArtifactBuilder(
             new ArtifactEntryMapper(new InMemoryKeyLocalizationResolver()),
+            new InMemoryTransferLabelReader(),
             $collections,
             $collectionRelations,
             $groups,

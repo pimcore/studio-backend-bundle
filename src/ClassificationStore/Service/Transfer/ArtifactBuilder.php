@@ -27,12 +27,15 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configurat
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ConflictException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use function array_map;
+use function array_values;
 use function count;
 use function implode;
 use function json_encode;
@@ -60,6 +63,7 @@ final readonly class ArtifactBuilder implements ArtifactBuilderInterface
 
     public function __construct(
         private ArtifactEntryMapperInterface $entryMapper,
+        private TransferLabelReaderInterface $labelReader,
         private CollectionRepositoryInterface $collectionRepository,
         private CollRelationRepositoryInterface $collectionRelationRepository,
         private GroupRepositoryInterface $groupRepository,
@@ -86,9 +90,10 @@ final readonly class ArtifactBuilder implements ArtifactBuilderInterface
             ArtifactSection::SUB_GROUPS,
             $this->remember(
                 ArtifactSection::SUB_GROUPS,
-                $this->walk(
+                $this->walkLabelled(
                     fn (?SubGroupConfig $after, int $limit): array => $this->subGroupRepository
                         ->getChunkAfterIdentifier($storeId, $after?->getIdentifier(), (int) $after?->getId(), $limit),
+                    LabelEntityType::SubGroup,
                     $this->entryMapper->mapSubGroup(...)
                 ),
                 $written
@@ -99,9 +104,10 @@ final readonly class ArtifactBuilder implements ArtifactBuilderInterface
             ArtifactSection::COLLECTIONS,
             $this->remember(
                 ArtifactSection::COLLECTIONS,
-                $this->walk(
+                $this->walkLabelled(
                     fn (?CollectionConfig $after, int $limit): array => $this->collectionRepository
                         ->getChunkAfterIdentifier($storeId, $after?->getIdentifier(), (int) $after?->getId(), $limit),
+                    LabelEntityType::Collection,
                     $this->entryMapper->mapCollection(...)
                 ),
                 $written
@@ -112,9 +118,10 @@ final readonly class ArtifactBuilder implements ArtifactBuilderInterface
             ArtifactSection::GROUPS,
             $this->remember(
                 ArtifactSection::GROUPS,
-                $this->walk(
+                $this->walkLabelled(
                     fn (?GroupConfig $after, int $limit): array => $this->groupRepository
                         ->getChunkAfterIdentifier($storeId, $after?->getIdentifier(), (int) $after?->getId(), $limit),
+                    LabelEntityType::Group,
                     $this->entryMapper->mapGroup(...)
                 ),
                 $written
@@ -182,9 +189,80 @@ final readonly class ArtifactBuilder implements ArtifactBuilderInterface
                 ->getChunkAfterIdentifier($storeId, true, $after?->getIdentifier(), (int) $after?->getId(), $limit)
         );
 
+        $buffered = [];
         foreach ($this->mergeByIdentifier($enabled, $disabled) as $key) {
-            yield $this->entryMapper->mapKey($key);
+            $buffered[] = $key;
+
+            if (count($buffered) === self::CHUNK_SIZE) {
+                yield from $this->mapKeyChunk($buffered);
+                $buffered = [];
+            }
         }
+
+        yield from $this->mapKeyChunk($buffered);
+    }
+
+    /**
+     * One chunk of key rows as entries, with the two label tables read once for the whole chunk.
+     *
+     * @param list<KeyConfig> $keys
+     *
+     * @return Generator<array<string, mixed>>
+     *
+     * @throws DatabaseException
+     */
+    private function mapKeyChunk(array $keys): Generator
+    {
+        if ($keys === []) {
+            return;
+        }
+
+        $ids = $this->idsOf($keys);
+        $labels = $this->labelReader->readEntityLabels(LabelEntityType::Key, $ids);
+        $optionLabels = $this->labelReader->readOptionLabels($ids);
+
+        foreach ($keys as $key) {
+            $id = (int) $key->getId();
+
+            yield $this->entryMapper->mapKey($key, $labels[$id] ?? [], $optionLabels[$id] ?? []);
+        }
+    }
+
+    /**
+     * The same walk as {@see self::walk()} for the three levels whose rows carry stored labels: the
+     * chunk's labels are read in one query and ride out in the entry's `customMetadata`.
+     *
+     * @param Closure(mixed, int): array<int, mixed> $chunk
+     * @param Closure(mixed, list<ArtifactLabelText>): array<string, mixed> $map
+     *
+     * @return Generator<array<string, mixed>>
+     *
+     * @throws DatabaseException
+     */
+    private function walkLabelled(Closure $chunk, LabelEntityType $entityType, Closure $map): Generator
+    {
+        $after = null;
+
+        do {
+            $items = $chunk($after, self::CHUNK_SIZE);
+            $labels = $this->labelReader->readEntityLabels($entityType, $this->idsOf($items));
+
+            foreach ($items as $item) {
+                $after = $item;
+
+                yield $map($item, $labels[(int) $item->getId()] ?? []);
+            }
+        } while (count($items) === self::CHUNK_SIZE);
+    }
+
+    /**
+     * @param array<int, CollectionConfig|GroupConfig|KeyConfig|SubGroupConfig> $items
+     *
+     * @return list<int>
+     */
+    private function idsOf(array $items): array
+    {
+        return array_values(array_map(static fn (object $item): int => (int) $item->getId(), $items));
     }
 
     /**

@@ -14,23 +14,35 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator;
 
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\GroupLayout;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 
 /**
  * @internal
  */
-final class GroupLayoutHydrator implements GroupLayoutHydratorInterface
+final readonly class GroupLayoutHydrator implements GroupLayoutHydratorInterface
 {
+    public function __construct(
+        private ResolvedLabelProviderInterface $labelResolver,
+        private LabelLanguageResolverInterface $labelLanguageResolver,
+    ) {
+    }
+
     public function hydrate(array $keys, GroupConfig $group, array $subGroups = []): GroupLayout
     {
-        // classificationstore_groups has no title column: the title is the group name until package 16 lands.
+        $resolved = $this->labelResolver->resolveTitle($group, $this->labelLanguageResolver->getLabelLanguage());
+
         return new GroupLayout(
             id: $group->getId(),
             name: $group->getName(),
             description: $group->getDescription(),
             keys: $keys,
-            title: $group->getName(),
+            // the group's own label row, falling back to its name, which is what it rendered before
+            title: $resolved->getValue() ?? $group->getName(),
             subGroups: $subGroups,
+            // only a label row is a translation; a name is the same string in every language
+            titleTranslated: $resolved->isFromLabelRow(),
         );
     }
 }

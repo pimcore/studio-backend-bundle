@@ -31,6 +31,7 @@ final readonly class ArtifactEntryMapper implements ArtifactEntryMapperInterface
 {
     public function __construct(
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
+        private MetadataLabelCodecInterface $metadataLabelCodec = new MetadataLabelCodec(),
     ) {
     }
 
@@ -49,46 +50,55 @@ final readonly class ArtifactEntryMapper implements ArtifactEntryMapperInterface
     /**
      * {@inheritdoc}
      */
-    public function mapSubGroup(SubGroupConfig $config): array
+    public function mapSubGroup(SubGroupConfig $config, array $labels = []): array
     {
         return [
             ArtifactField::IDENTIFIER->value => $config->getIdentifier(),
             ArtifactField::NAME->value => $config->getName(),
             ArtifactField::DESCRIPTION->value => $config->getDescription(),
-            ArtifactField::CUSTOM_METADATA->value => $config->getCustomMetadata(),
+            ArtifactField::CUSTOM_METADATA->value => $this->metadataLabelCodec->writeReservedPairs(
+                $config->getCustomMetadata(),
+                $labels
+            ),
         ];
     }
 
     /**
      * {@inheritdoc}
      */
-    public function mapCollection(CollectionConfig $config): array
+    public function mapCollection(CollectionConfig $config, array $labels = []): array
     {
         return [
             ArtifactField::IDENTIFIER->value => $config->getIdentifier(),
             ArtifactField::NAME->value => $config->getName(),
             ArtifactField::DESCRIPTION->value => $config->getDescription(),
-            ArtifactField::CUSTOM_METADATA->value => $config->getCustomMetadata(),
+            ArtifactField::CUSTOM_METADATA->value => $this->metadataLabelCodec->writeReservedPairs(
+                $config->getCustomMetadata(),
+                $labels
+            ),
         ];
     }
 
     /**
      * {@inheritdoc}
      */
-    public function mapGroup(GroupConfig $config): array
+    public function mapGroup(GroupConfig $config, array $labels = []): array
     {
         return [
             ArtifactField::IDENTIFIER->value => $config->getIdentifier(),
             ArtifactField::NAME->value => $config->getName(),
             ArtifactField::DESCRIPTION->value => $config->getDescription(),
-            ArtifactField::CUSTOM_METADATA->value => $config->getCustomMetadata(),
+            ArtifactField::CUSTOM_METADATA->value => $this->metadataLabelCodec->writeReservedPairs(
+                $config->getCustomMetadata(),
+                $labels
+            ),
         ];
     }
 
     /**
      * {@inheritdoc}
      */
-    public function mapKey(KeyConfig $config): array
+    public function mapKey(KeyConfig $config, array $labels = [], array $optionLabels = []): array
     {
         $definition = json_decode($config->getDefinition(), true);
 
@@ -100,7 +110,10 @@ final readonly class ArtifactEntryMapper implements ArtifactEntryMapperInterface
             ArtifactField::TYPE->value => $config->getType(),
             ArtifactField::DEFINITION->value => is_array($definition) ? $definition : null,
             ArtifactField::ENABLED->value => $config->getEnabled(),
-            ArtifactField::CUSTOM_METADATA->value => $config->getCustomMetadata(),
+            ArtifactField::CUSTOM_METADATA->value => $this->metadataLabelCodec->writeReservedPairs(
+                $config->getCustomMetadata(),
+                $labels
+            ),
         ];
 
         $localized = $this->keyLocalizationResolver->getLocalized($config);
@@ -109,6 +122,11 @@ final readonly class ArtifactEntryMapper implements ArtifactEntryMapperInterface
         // that says nothing, which is the entry a file written before the flag existed carries
         if ($localized !== null) {
             $entry[ArtifactField::LOCALIZED->value] = $localized;
+        }
+
+        // left out where the key labels no option: an absent member and an empty one read the same
+        if ($optionLabels !== []) {
+            $entry[ArtifactField::OPTION_LABELS->value] = $optionLabels;
         }
 
         return $entry;

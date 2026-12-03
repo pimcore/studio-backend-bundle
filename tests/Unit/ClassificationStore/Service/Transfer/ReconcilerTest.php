@@ -24,11 +24,13 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configurat
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyWriteResult;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\StoreRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\Configuration\ImportReport;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyTypeEngineFitResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyDiagnostics;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyRefusals;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactAssignmentEntry;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactBuilderInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDocument;
@@ -36,10 +38,15 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryMapper;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGeneratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersisterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Reconciler;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedCollectionRelation;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedKeyAssignment;
@@ -47,6 +54,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Stor
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\StoreTransferService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ConflictException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\InMemoryKeyLocalizationResolver;
@@ -55,6 +63,7 @@ use Pimcore\Model\DataObject\Classificationstore\CollectionGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use ReflectionMethod;
@@ -123,6 +132,13 @@ final class ReconcilerTest extends Unit
 
     private const string KEY_DEFINITION = '{"fieldtype":"input","title":"Weight"}';
 
+    private const string FREE_FORM_METADATA_KEY = 'title.de';
+
+    private const string FREE_FORM_METADATA_VALUE = 'nicht der Titel';
+
+
+    private const string GERMAN_GROUP_TITLE = 'Abmessungen';
+
     /**
      * The mark the trigger answers the apply with, non-zero so that a test can tell the apply took
      * its notes back to the mark it read rather than to the beginning of the request.
@@ -133,6 +149,20 @@ final class ReconcilerTest extends Unit
      * @var list<string>
      */
     private array $writes = [];
+
+    /**
+     * The label rows the apply wrote, as entity type, row id, language and title.
+     *
+     * @var list<string>
+     */
+    private array $labelWrites = [];
+
+    /**
+     * The free metadata the group save was handed, which is where routing out is observable.
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $appliedGroupMetadata = null;
 
     /**
      * @var list<KeyGroupRelation>
@@ -1674,6 +1704,127 @@ final class ReconcilerTest extends Unit
     }
 
     /**
+     * The reserved pairs of an entry become label rows, one per language the entry names, and the
+     * store is not among the levels any more: it carries no `customMetadata` to name one in.
+     */
+    public function testAnApplyWritesTheReservedPairsAsLabelRows(): void
+    {
+        $this->importWithLabels(dryRun: false);
+
+        $this->assertSame(
+            ['group:' . self::GROUP_ID . ':de:' . self::GERMAN_GROUP_TITLE],
+            $this->labelWrites
+        );
+    }
+
+    /**
+     * A dry run decides the same and writes no label.
+     */
+    public function testADryRunWritesNoLabel(): void
+    {
+        $this->importWithLabels(dryRun: true);
+
+        $this->assertSame([], $this->labelWrites);
+    }
+
+    /**
+     * The whole point of routing the pairs out: the row's `customMetadata` is written wholesale, so
+     * a file carrying one language must not hand the column a map that is only that language's.
+     */
+    public function testTheReservedPairsDoNotReachTheMetadataColumn(): void
+    {
+        $this->importWithLabels(dryRun: false);
+
+        $this->assertSame(
+            [self::FREE_FORM_METADATA_KEY => self::FREE_FORM_METADATA_VALUE],
+            $this->appliedGroupMetadata
+        );
+    }
+
+    /**
+     * A file whose store identifier is not the target's is duplicated before it is applied, and the
+     * labels ride along with the entries: the group the duplicate creates carries the German title.
+     */
+    public function testADuplicateWritesTheLabelsOfItsMembers(): void
+    {
+        $this->importWithLabels(dryRun: false, store: $this->createStore(self::FOREIGN_STORE_IDENTIFIER));
+
+        $this->assertContains(
+            'group:' . self::GROUP_ID . ':de:' . self::GERMAN_GROUP_TITLE,
+            $this->labelWrites
+        );
+    }
+
+    /**
+     * No apply writes a store label, duplicate or not: the store stopped being a localized level.
+     */
+    public function testNoApplyWritesAStoreLabel(): void
+    {
+        $this->importWithLabels(dryRun: false, store: $this->createStore(self::FOREIGN_STORE_IDENTIFIER));
+
+        foreach ($this->labelWrites as $write) {
+            $this->assertStringStartsNotWith('store:', $write);
+        }
+    }
+
+    private function importWithLabels(bool $dryRun, ?StoreConfig $store = null): ImportReport
+    {
+        $this->labelWrites = [];
+        $json = (string) json_encode($this->createArtifactWithLabels(), JSON_THROW_ON_ERROR);
+
+        $service = $this->createTransferService(
+            $this->createReconciler(
+                groups: [$this->createGroup(self::GROUP_IDENTIFIER, self::GROUP_NAME, id: self::GROUP_ID)],
+                labelWriter: new ArtifactLabelWriter(
+                    new ArtifactParser(),
+                    $this->createLabelPersister(),
+                    $this->makeEmpty(OptionLabelPersisterInterface::class)
+                )
+            ),
+            $store
+        );
+
+        return $service->importStore(self::STORE_ID, $json, $dryRun);
+    }
+
+    /**
+     * One group whose free metadata carries a German title pair beside a key the prefixes do not
+     * claim; the store entry carries nothing, because it cannot.
+     *
+     * @return array<string, mixed>
+     */
+    private function createArtifactWithLabels(): array
+    {
+        $artifact = $this->createArtifact();
+        $artifact['groups'][0][ArtifactField::CUSTOM_METADATA->value] = [
+            self::FREE_FORM_METADATA_KEY => self::FREE_FORM_METADATA_VALUE,
+            MetadataLabelCodecInterface::TITLE_PREFIX . 'de' => self::GERMAN_GROUP_TITLE,
+        ];
+
+        return $artifact;
+    }
+
+    private function createLabelPersister(): LabelPersisterInterface
+    {
+        return $this->makeEmpty(LabelPersisterInterface::class, [
+            'persist' => function (
+                LabelEntityType $entityType,
+                int $entityId,
+                string $language,
+                ?string $title,
+            ): void {
+                $this->labelWrites[] = sprintf(
+                    '%s:%d:%s:%s',
+                    $entityType->value,
+                    $entityId,
+                    $language,
+                    (string) $title
+                );
+            },
+        ]);
+    }
+
+    /**
      * @param array<string, mixed> $overrides
      */
     private function createDocument(array $overrides = []): ArtifactDocument
@@ -1778,6 +1929,7 @@ final class ReconcilerTest extends Unit
         bool $subGroupNameIsTaken = false,
         bool $failingSubGroupWrite = false,
         ?KeyTypeEngineFitResolverInterface $keyTypeEngineFit = null,
+        ?ArtifactLabelWriterInterface $labelWriter = null,
     ): Reconciler {
         $storeRepository = $this->createMock(StoreRepositoryInterface::class);
         $storeRepository->method('isNameTaken')->willReturn($storeNameIsTaken);
@@ -1871,8 +2023,17 @@ final class ReconcilerTest extends Unit
             }
         );
         $groupRepository->method('saveFromArtifact')->willReturnCallback(
-            function (?GroupConfig $config, int $storeId, string $identifier, string $name): GroupConfig {
+            function (
+                ?GroupConfig $config,
+                int $storeId,
+                string $identifier,
+                string $name,
+                ?string $description = null,
+                bool $customMetadataSupplied = false,
+                ?array $customMetadata = null,
+            ): GroupConfig {
                 $this->recordWrite(sprintf('group:%s:%s', $identifier, $name));
+                $this->appliedGroupMetadata = $customMetadata;
                 $saved = $config ?? new GroupConfig();
                 $saved->setId(self::GROUP_ID);
 
@@ -1979,6 +2140,7 @@ final class ReconcilerTest extends Unit
                     $collectionRelationRepository,
                     $keyGroupRelationRepository
                 ),
+                $labelWriter ??= $this->makeEmpty(ArtifactLabelWriterInterface::class),
                 $keyRepository,
                 $remapTrigger
             ),

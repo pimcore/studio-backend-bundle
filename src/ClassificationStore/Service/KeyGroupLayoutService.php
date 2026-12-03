@@ -29,7 +29,8 @@ use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelationCache;
 use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
-use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Pimcore\Model\DataObject\Concrete;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -41,16 +42,22 @@ use function sprintf;
  */
 final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInterface
 {
+    /**
+     * What has always separated the two halves of a composed key tooltip.
+     */
+    private const string TOOLTIP_SEPARATOR = ' - ';
+
     public function __construct(
         private ServiceResolverInterface $serviceResolver,
         private KeyRelationResolverInterface $keyRelationResolver,
         private ConcreteObjectResolver $concreteObjectResolver,
         private KeyConfigResolverInterface $keyConfigResolver,
-        private LabelResolverInterface $labelResolver,
+        private ResolvedLabelProviderInterface $labelResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
         private KeyQualifierResolverInterface $keyQualifierResolver,
         private ProvidedOptionNarrowerInterface $providedOptionNarrower,
+        private OptionLabelLocalizerInterface $optionLabelLocalizer,
         private LoggerInterface $logger,
     ) {
     }
@@ -72,13 +79,10 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         // ({@see Classificationstore::enrichLayoutDefinition()}): a key laid out here answered with no
         // tooltip and without the mandatory flag its assignment carries, so an editor that replaced an
         // open layout with this one lost the help marker of every key and could hide a mandatory one
-        // as empty. Both read members already in hand - no query and no resolver.
-        $fallbackTooltip = $definition->getName();
-        if (!empty($keyGroupRelation->getDescription())) {
-            $fallbackTooltip .= ' - ' . $keyGroupRelation->getDescription();
-        }
-
-        $definition->setTooltip($definition->getTooltip() ?: $fallbackTooltip);
+        // as empty.
+        $definition->setTooltip(
+            $definition->getTooltip() ?: $this->resolveKeyLabels($keyGroupRelation, $definition)->getTooltip()
+        );
 
         if (method_exists($definition, '__wakeup')) {
             $definition->__wakeup();
@@ -104,6 +108,9 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
 
             // the provider has just replaced the list wholesale, so the subset is applied to what it handed over
             $this->providedOptionNarrower->narrow($definition, $keyGroupRelation);
+
+            // and the options that survived it are the ones worth a stored label
+            $this->optionLabelLocalizer->localize($definition, $keyGroupRelation);
         } elseif ($answering instanceof LayoutDefinitionEnrichmentInterface) {
             // the grid's field-filter panel asks without an object, and the stored blob carries no list
             $this->enrichWithoutObject($definition, $fieldName, $keyGroupRelation);
@@ -114,8 +121,8 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
 
     /**
      * Core's object-less entry point, {@see FieldDefinitionEnrichmentInterface::enrichFieldDefinition()},
-     * followed by the same subset the object branch applies - so an endpoint called without an object
-     * offers the editor the list it offers with one.
+     * followed by the same subset and the same option labels the object branch applies - so an endpoint
+     * called without an object offers the editor the list it offers with one.
      *
      * It is the type that answers for the value which implements it: a wrapper forwards the layout
      * enrichment to its delegate and has no object-less counterpart of its own.
@@ -152,6 +159,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         }
 
         $this->providedOptionNarrower->narrow($definition, $keyGroupRelation);
+        $this->optionLabelLocalizer->localize($definition, $keyGroupRelation);
     }
 
     /**
@@ -177,17 +185,62 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         $key = $this->keyRelationResolver->getByGroupAndKey($groupId, $keyId);
         $definition = $this->getLayoutDefinition($key, $layoutParameter->getFieldName(), $object);
 
+        // one walk, so a value and whether a label row supplied it cannot drift apart
+        $labels = $this->resolveKeyLabels($key, $definition);
+        $title = $labels->getTitle();
+        $description = $labels->getDescription();
+
         return new KeyLayout(
             id: $key->getKeyId(),
             name: $key->getName(),
-            description: $key->getDescription(),
+            description: $description->getValue() ?? '',
             definition: $definition,
-            title: $this->getKeyTitle($key->getKeyId(), $this->labelLanguageResolver->getLabelLanguage()),
+            title: $title->getValue(),
             subGroup: $key->getSubGroup(),
             localized: $this->getKeyLocalized($key->getKeyId()),
             variants: $this->getKeyVariants($key->getKeyId()),
             defaultVariant: $this->getKeyDefaultVariant($key->getKeyId()),
             defaultVariantLabel: $this->getKeyDefaultVariantLabel($key->getKeyId()),
+            titleTranslated: $title->isFromLabelRow(),
+            descriptionTranslated: $description->isFromLabelRow(),
+            tooltipTranslated: $labels->isTooltipTranslated(),
+        );
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function resolveKeyLabels(
+        KeyGroupRelation $keyGroupRelation,
+        EncryptedField|Data $definition
+    ): KeyLabels {
+        $language = $this->labelLanguageResolver->getLabelLanguage();
+        // one key configuration read for both halves, so composing costs no lookup of its own
+        $keyConfig = $this->keyConfigResolver->getById($keyGroupRelation->getKeyId());
+
+        $title = $keyConfig instanceof KeyConfig
+            ? $this->labelResolver->resolveTitle($keyConfig, $language)
+            : ResolvedLabel::none();
+        $description = $this->resolveKeyDescription($keyConfig, $keyGroupRelation, $language);
+
+        // A label row is the only rung written in the requested language, so it is the only one the
+        // composition may take: below it the title half stays the technical name this path has
+        // always shown, which is what keeps an installation with no label row rendering unchanged.
+        $tooltip = $title->isFromLabelRow() ? $title->getValue() : $definition->getName();
+        $translated = $title->isFromLabelRow();
+
+        $descriptionValue = $description->getValue();
+        if ($descriptionValue !== null && $descriptionValue !== '') {
+            $tooltip .= self::TOOLTIP_SEPARATOR . $descriptionValue;
+            $translated = $translated && $description->isFromLabelRow();
+        }
+
+        return new KeyLabels(
+            $title,
+            $description,
+            $tooltip,
+            // a definition that brought its own tooltip keeps it, and that one still wants translating
+            $translated && $definition->getTooltip() === $tooltip
         );
     }
 
@@ -204,13 +257,49 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
      */
     public function getKeyTitle(int $keyId, string $language): ?string
     {
+        return $this->resolveKeyTitle($keyId, $language)->getValue();
+    }
+
+    /**
+     * The key's description, which the label chain ends on the very column the assignment carries:
+     * `classificationstore_relations` has no description of its own, so
+     * {@see KeyGroupRelation::getDescription()} is `classificationstore_keys`.`description` arriving
+     * through the join the assignment is read with - the same column
+     * {@see ResolvedLabelProviderInterface::resolveDescription()} falls through to. There is nothing to
+     * override and nothing to prefer: the resolution only adds the label rows above it.
+     *
+     * The assignment is still read back below the chain, for the two cases the chain cannot see: a
+     * key whose configuration does not load, and an assignment handed a description in memory.
+     */
+    private function resolveKeyDescription(
+        ?KeyConfig $keyConfig,
+        KeyGroupRelation $keyGroupRelation,
+        string $language
+    ): ResolvedLabel {
+        $resolved = $keyConfig instanceof KeyConfig
+            ? $this->labelResolver->resolveDescription($keyConfig, $language)
+            : ResolvedLabel::none();
+
+        if ($resolved->getValue() !== null) {
+            return $resolved;
+        }
+
+        // the chain ends on the same column the assignment carries, so this rung only answers where
+        // the chain had no entity to walk or the assignment was handed one in memory
+        $own = $keyGroupRelation->getDescription();
+
+        return $own === '' ? ResolvedLabel::none() : ResolvedLabel::fromOwnColumn($own);
+    }
+
+    private function resolveKeyTitle(int $keyId, string $language): ResolvedLabel
+    {
         $keyConfig = $this->keyConfigResolver->getById($keyId);
 
         if (!$keyConfig instanceof KeyConfig) {
-            return null;
+            return ResolvedLabel::none();
         }
 
-        return $this->labelResolver->getStoredTitle($keyConfig, $language);
+        return $this->labelResolver->resolveTitle($keyConfig, $language);
     }
 
     /**

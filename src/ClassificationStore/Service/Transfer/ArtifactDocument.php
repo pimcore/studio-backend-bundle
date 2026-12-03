@@ -16,8 +16,8 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfe
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 
 /**
- * A parsed store configuration artifact: the store entry, and every section keyed by what matches
- * an entry to a row - the identifier for an entity, the identifier pair for a relation.
+ * A parsed store configuration artifact: the store's own three columns, and every section keyed by
+ * what matches an entry to a row - the identifier for an entity, the identifier pair for a relation.
  *
  * @internal
  */

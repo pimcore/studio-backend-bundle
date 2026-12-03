@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
@@ -34,6 +35,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
 use Psr\Log\NullLogger;
 
 /**
@@ -171,7 +173,8 @@ final class KeyLabelPathAgreementTest extends Unit
             $labelLanguageResolver,
             $this->createMock(KeyRelationResolverInterface::class),
             $keyGroupLayoutService,
-            new SubGroupLayoutResolver($this->createMock(SubGroupRepositoryInterface::class))
+            $this->createSubGroupLayoutResolver($this->createMock(SubGroupRepositoryInterface::class)),
+            $this->createMock(GroupConfigResolverInterface::class)
         );
     }
 
@@ -210,7 +213,7 @@ final class KeyLabelPathAgreementTest extends Unit
      * @throws Exception
      */
     private function createKeyGroupLayoutService(
-        LabelResolverInterface $labelResolver,
+        ResolvedLabelProviderInterface $labelResolver,
         KeyConfigResolverInterface $keyConfigResolver,
         LabelLanguageResolverInterface $labelLanguageResolver
     ): KeyGroupLayoutService {
@@ -243,6 +246,7 @@ final class KeyLabelPathAgreementTest extends Unit
             new InMemoryKeyLocalizationResolver(),
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
+            $this->createOptionLabelLocalizer(),
             new NullLogger()
         );
     }

@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParserInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGeneratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use function array_keys;
@@ -58,6 +59,10 @@ final class ArtifactDuplicatorTest extends Unit
     private const string GROUP_FRESH = '01GENERATED3';
 
     private const string KEY_FRESH = '01GENERATED4';
+
+    private const string FRENCH = 'fr';
+
+    private const string FRENCH_GROUP_TITLE = 'Mesures';
 
     public function testEveryEntityIsRekeyedUnderAFreshIdentifier(): void
     {
@@ -161,6 +166,20 @@ final class ArtifactDuplicatorTest extends Unit
     }
 
     /**
+     * The reserved label pairs ride along with the entry the rekeying copies - asserted rather than
+     * assumed, because a label is a translation of the entry, not of the identifier it is held under.
+     */
+    public function testAnEntryKeepsItsLabelsUnderTheFreshIdentifier(): void
+    {
+        $entries = $this->duplicate($this->createArtifactWithLabels())->getEntries(ArtifactSection::GROUPS);
+
+        $this->assertSame(
+            [MetadataLabelCodecInterface::TITLE_PREFIX . self::FRENCH => self::FRENCH_GROUP_TITLE],
+            $entries[self::GROUP_FRESH][ArtifactField::CUSTOM_METADATA->value]
+        );
+    }
+
+    /**
      * @param array<string, mixed> $artifact
      */
     private function duplicate(array $artifact): ArtifactDocument
@@ -179,6 +198,21 @@ final class ArtifactDuplicatorTest extends Unit
         return $duplicator->duplicate(
             (new ArtifactParser())->parse((string) json_encode($artifact, JSON_THROW_ON_ERROR))
         );
+    }
+
+    /**
+     * The same file with one reserved label pair on the group.
+     *
+     * @return array<string, mixed>
+     */
+    private function createArtifactWithLabels(): array
+    {
+        $artifact = $this->createArtifact();
+        $artifact[ArtifactSection::GROUPS->value][0][ArtifactField::CUSTOM_METADATA->value] = [
+            MetadataLabelCodecInterface::TITLE_PREFIX . self::FRENCH => self::FRENCH_GROUP_TITLE,
+        ];
+
+        return $artifact;
     }
 
     /**

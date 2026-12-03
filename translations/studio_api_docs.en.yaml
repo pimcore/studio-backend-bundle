@@ -2278,6 +2278,33 @@ classification_store_configuration_get_page_description: |
 classification_store_configuration_get_page_disabled_only: Locate a key in the list of disabled keys instead of the enabled ones (keys only)
 classification_store_configuration_get_page_summary: Get page number for a specific item
 classification_store_configuration_get_page_success_response: Page number where the item is located
+classification_store_label_update_description: |
+  Stores the title and the description of the given classification store entity for every language
+  in the body, in one request. <br>
+  A language the body does not name is left untouched. <br>
+  An entry whose title and description are both empty removes that language, which makes the entity
+  fall back again rather than storing an empty text. <br>
+  The locale is stored as given: a label for one the installation has not enabled yet is kept and
+  simply not reached until it is.
+classification_store_label_update_summary: Write the labels of a classification store entity
+classification_store_label_update_success_response: Labels of the entity after the write
+classification_store_label_store_languages_description: |
+  Lists every language the given store already holds a label in, across its collections, groups,
+  sub groups and keys, each language once. <br>
+  The store entry itself carries no labels and is not read. <br>
+  This is what a language picker offers to read from; a language the installation has not enabled
+  is listed too, because the store holds it.
+classification_store_label_store_languages_summary: Get the label languages of a classification store
+classification_store_label_store_languages_success_response: Languages the store holds labels in, ordered by language
+classification_store_label_store_entities_description: |
+  Answers the labels of the entities named by <code>entityIds</code>, for one entity kind of one
+  store, in a single read. <br>
+  A language-column grid needs a row's labels in every language at once, and asking per row costs
+  one request per row; this costs one for the whole page. <br>
+  Only entities that belong to the given store are answered, and an entity carrying no label is
+  answered with an empty list rather than being left out.
+classification_store_label_store_entities_summary: Get the labels of several classification store entities
+classification_store_label_store_entities_success_response: Labels of the entities asked for, each entity's ordered by language
 data_object_get_grid_preview_description: Gives you a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_summary: Get a preview of an Advanced Column Grid for a given Data Object.
 data_object_get_grid_preview_success_response: Preview of an Advanced Column Grid for a given Data Object.
@@ -2438,3 +2465,23 @@ notification_get_subscriptions_success_response: Notification preferences for th
 notification_update_subscriptions_description: Store the current user's notification preferences. Sent as a single bulk request; the stored state is returned so the client can re-seed from the server.
 notification_update_subscriptions_summary: Update notification preferences for the current user
 notification_update_subscriptions_success_response: The stored notification preferences for the current user
+classification_store_option_label_collection_description: |
+  Lists every option label the given classification store key carries, one entry per option value
+  and language. <br>
+  A pair with nothing stored is left out rather than returned empty. <br>
+  <strong>authorsOwnOptions</strong> says whether the key's option list is its own authored data:
+  a provider-backed list and a locale-backed one such as country, language or gender are reported
+  false, and a write against them is refused.
+classification_store_option_label_collection_summary: Get the option labels of a classification store key
+classification_store_option_label_collection_success_response: Option labels of the key, ordered by option value and language
+classification_store_option_label_update_description: |
+  Stores the label of every option and language in the body for the given classification store key,
+  in one request. <br>
+  A pair the body does not name is left untouched. <br>
+  An entry whose label is empty removes that pair, which makes the option fall back to its authored
+  label rather than storing an empty text. <br>
+  The locale is stored as given: a label for one the installation has not enabled yet is kept and
+  simply not reached until it is. <br>
+  Refused for a key whose option list is not its own authored data.
+classification_store_option_label_update_summary: Write the option labels of a classification store key
+classification_store_option_label_update_success_response: Option labels of the key after the write

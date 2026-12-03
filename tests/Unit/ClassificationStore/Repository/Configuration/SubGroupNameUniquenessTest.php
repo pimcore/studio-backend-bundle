@@ -27,6 +27,8 @@ use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Cache\RuntimeCache;
 use Pimcore\Model\Dao\AbstractDao;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelationCache;
+use Pimcore\Model\DataObject\Classificationstore\LabelResolver;
+use Pimcore\Model\DataObject\Classificationstore\LanguageChainResolver;
 use Pimcore\Model\DataObject\Classificationstore\StoreConfig\Dao as StoreConfigDao;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig\Dao as SubGroupConfigDao;
 use ReflectionProperty;
@@ -386,6 +388,9 @@ final class SubGroupNameUniquenessTest extends Unit
         $container->set(self::CONNECTION_SERVICE_ID, $connection);
         // final and constructor-less, so core gets the real one to drop its groups from
         $container->set(KeyGroupRelationCache::class, new KeyGroupRelationCache());
+        // core drops a sub group's labels with it now, and invalidates the request-scoped resolver
+        // in the same transaction; both are final, so core gets the real ones here too
+        $container->set(LabelResolver::class, new LabelResolver(new LanguageChainResolver()));
 
         $this->kernelBeforeStub = Pimcore::getKernel();
         $this->kernelStubbed = true;
