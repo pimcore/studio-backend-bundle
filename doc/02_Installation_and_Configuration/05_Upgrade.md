@@ -3,16 +3,6 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
-- [Configuration] Changed: a write refused because the configuration is read-only (defined in the Symfony config, or
-  its write target is disabled) answers `422` (before: `500`), e.g. for perspectives, tree widgets, MCP servers,
-  predefined asset metadata and properties, thumbnails, custom reports, select options, class definitions and document
-  types. The message names the configuration; without a specific one it reads `<type> is not writeable.` (before:
-  `Cannot create: <type>`, also on update and delete). A failure of the storage itself, e.g. a file that cannot be
-  deleted, still answers `500`.
-- [Assets] [Custom Reports] Changed: a predefined asset metadata definition or custom report without a creation or
-  modification date, e.g. one defined in the Symfony config, is read with `creationDate` and `modificationDate`
-  `null`. Before, reading it answered `500`. `PredefinedMetadata::getCreationDate()`, `getModificationDate()` and the
-  same getters of `CustomReportDetails` return `?int`.
 - [Assets] Changed: a list or object sent as the value of a metadata which stores a single value (e.g. `input`,
   `textarea`, `select`, `checkbox`, or `numeric`, `country`, `language`, `wysiwyg` and `user` of
   `pimcore/asset-metadata-class-definitions`) is refused, and nothing of that asset is saved. Before, the call answered
