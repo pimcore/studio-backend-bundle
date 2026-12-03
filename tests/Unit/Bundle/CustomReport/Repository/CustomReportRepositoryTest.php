@@ -18,7 +18,9 @@ use Pimcore\Bundle\CustomReportsBundle\Tool\Config;
 use Pimcore\Bundle\StaticResolverBundle\Models\Tool\CustomReportResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Repository\CustomReportRepository;
 use Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Util\TransferableProperties;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use ReflectionProperty;
 
 /**
  * @internal
@@ -94,6 +96,21 @@ final class CustomReportRepositoryTest extends Unit
         $this->assertSame('report', $target->getName());
         $this->assertNull($target->getCreationDate());
         $this->assertNull($target->getModificationDate());
+    }
+
+    public function testARefusedUpdateNamesTheUpdate(): void
+    {
+        $config = new Config();
+        $config->setName('vendor_report');
+        $dao = $this->createMock(Config\Dao::class);
+        $dao->method('isWriteable')->willReturn(false);
+        // the location aware daos are no AbstractDao, so setDao() does not take them
+        (new ReflectionProperty($config, 'dao'))->setValue($config, $dao);
+
+        $this->expectException(NotWriteableException::class);
+        $this->expectExceptionMessage('Cannot update custom report configuration: repository is not writeable.');
+
+        $this->createRepository()->update($config);
     }
 
     private function createRepository(): CustomReportRepository

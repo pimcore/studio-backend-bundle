@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementPublishingFailedExce
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\RateLimitException;
 use Pimcore\Model\Element\StructuredValidationException;
 use Pimcore\Model\Element\ValidationMessageKey;
@@ -85,6 +86,27 @@ final class ApiExceptionSubscriberTest extends Unit
         $this->assertSame(422, $response->getStatusCode());
         $payload = json_decode((string)$response->getContent(), true);
         $this->assertSame('Date metadata must be a timestamp', $payload['message']);
+    }
+
+    public function testARefusedWriteToAReadOnlyConfigurationIsAnsweredAsUnprocessable(): void
+    {
+        $event = $this->createEvent(
+            '/pimcore-studio/api/perspectives/configuration/studio_default_perspective',
+            new NotWriteableException('perspective', 'Perspective configuration (studio_default_perspective) is not writeable.')
+        );
+
+        $this->createSubscriber()->onKernelException($event);
+
+        $response = $event->getResponse();
+        $this->assertInstanceOf(JsonResponse::class, $response);
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertSame(
+            [
+                'message' => 'Perspective configuration (studio_default_perspective) is not writeable.',
+                'errorKey' => 'error_something_generic_went_wrong',
+            ],
+            json_decode((string)$response->getContent(), true)
+        );
     }
 
     /**

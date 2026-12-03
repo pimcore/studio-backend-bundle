@@ -46,10 +46,10 @@ final class PredefinedMetadata implements AdditionalAttributesInterface
         private readonly ?string $language,
         #[Property(description: 'Group', type: 'string', example: 'group', nullable: true)]
         private readonly ?string $group,
-        #[Property(description: 'Creation Date', type: 'integer', example: 1634025600)]
-        private readonly int $creationDate,
-        #[Property(description: 'Modfication Date', type: 'integer', example: 1634025600)]
-        private readonly int $modificationDate,
+        #[Property(description: 'Creation Date', type: 'integer', example: 1634025600, nullable: true)]
+        private readonly ?int $creationDate,
+        #[Property(description: 'Modfication Date', type: 'integer', example: 1634025600, nullable: true)]
+        private readonly ?int $modificationDate,
         #[Property(description: 'Writable', type: 'bool', example: false)]
         private readonly bool $isWriteable = false,
     ) {
@@ -100,12 +100,12 @@ final class PredefinedMetadata implements AdditionalAttributesInterface
         return $this->group;
     }
 
-    public function getCreationDate(): int
+    public function getCreationDate(): ?int
     {
         return $this->creationDate;
     }
 
-    public function getModificationDate(): int
+    public function getModificationDate(): ?int
     {
         return $this->modificationDate;
     }
