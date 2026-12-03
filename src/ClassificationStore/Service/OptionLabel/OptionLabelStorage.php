@@ -57,10 +57,15 @@ final readonly class OptionLabelStorage implements OptionLabelStorageInterface
         $optionLabel->setLabel($label);
 
         // the row is the translation, so a label that is not there is a row that is not there
-        $this->guarded(
-            $optionLabel,
-            static fn (OptionLabel $row): mixed => $row->getLabel() === null ? $row->delete() : $row->save()
-        );
+        $this->guarded($optionLabel, static function (OptionLabel $row): void {
+            if ($row->getLabel() === null) {
+                $row->delete();
+
+                return;
+            }
+
+            $row->save();
+        });
     }
 
     /**
@@ -68,10 +73,9 @@ final readonly class OptionLabelStorage implements OptionLabelStorageInterface
      */
     public function remove(int $keyId, string $optionValue, string $language): void
     {
-        $this->guarded(
-            $this->model($keyId, $optionValue, $language),
-            static fn (OptionLabel $row): mixed => $row->delete()
-        );
+        $this->guarded($this->model($keyId, $optionValue, $language), static function (OptionLabel $row): void {
+            $row->delete();
+        });
     }
 
     /**
@@ -95,7 +99,7 @@ final readonly class OptionLabelStorage implements OptionLabelStorageInterface
     }
 
     /**
-     * @param callable(OptionLabel): mixed $write
+     * @param callable(OptionLabel): void $write
      *
      * @throws ElementSavingFailedException
      */

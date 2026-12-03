@@ -65,7 +65,15 @@ final readonly class LabelStorage implements LabelStorageInterface
         $label->setTitle($title);
         $label->setDescription($description);
 
-        $this->guarded($label, static fn (Label $row): mixed => $row->isEmpty() ? $row->delete() : $row->save());
+        $this->guarded($label, static function (Label $row): void {
+            if ($row->isEmpty()) {
+                $row->delete();
+
+                return;
+            }
+
+            $row->save();
+        });
     }
 
     /**
@@ -89,7 +97,7 @@ final readonly class LabelStorage implements LabelStorageInterface
     }
 
     /**
-     * @param callable(Label): mixed $write
+     * @param callable(Label): void $write
      *
      * @throws ElementSavingFailedException
      */
