@@ -42,6 +42,17 @@ final class UndeclaredToolArgumentsTest extends Unit
         );
     }
 
+    public function testArgumentsTheCallerInjectsAreNotRefused(): void
+    {
+        $tool = $this->tool(self::SCHEMA);
+
+        $this->assertNull(UndeclaredToolArguments::refusal($tool, ['id' => 1, '_session' => 1], ['_session']));
+        $this->assertSame(
+            'Unknown argument(s): "vendorUnknown". Accepted arguments: id, data. Nothing was done.',
+            UndeclaredToolArguments::refusal($tool, ['_session' => 1, 'vendorUnknown' => 1], ['_session'])
+        );
+    }
+
     public function testAnExplicitlyClosedSchemaIsChecked(): void
     {
         $this->assertNotNull(UndeclaredToolArguments::refusal(

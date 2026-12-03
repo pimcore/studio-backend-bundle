@@ -27,23 +27,25 @@ use function sprintf;
  * The SDK binds tool arguments by parameter name and drops any other one, so the tool would run
  * without it and the call would report success.
  *
- * @internal
+ * Every MCP server that serves Pimcore tools calls this one check, so that they refuse the same calls
+ * with the same message.
  */
 final class UndeclaredToolArguments
 {
     /**
      * @param array<array-key, mixed> $arguments
+     * @param list<string> $injected names the caller adds to the arguments itself, never refused
      *
      * @return string|null the refusal naming the undeclared arguments and the accepted ones, null when all are declared
      */
-    public static function refusal(Tool $tool, array $arguments): ?string
+    public static function refusal(Tool $tool, array $arguments, array $injected = []): ?string
     {
         $accepted = self::declaredArguments($tool->inputSchema);
         if ($accepted === null) {
             return null;
         }
 
-        $unknown = array_values(array_diff(array_map('strval', array_keys($arguments)), $accepted));
+        $unknown = array_values(array_diff(array_map('strval', array_keys($arguments)), $accepted, $injected));
         if ($unknown === []) {
             return null;
         }

@@ -15,7 +15,8 @@ The following steps are necessary during updating to newer versions.
 - [MCP] Changed: a tool call to a configured MCP server (`/pimcore-mcp/studio/<slug>`) with an argument the tool does
   not declare answers a tool error naming it and the accepted arguments, and the tool does not run. Before, the argument
   was dropped and the call reported success. A tool whose input schema allows additional properties still receives
-  them. Prompts and MCP clients that send other arguments must leave them out.
+  them. Prompts and MCP clients that send other arguments must leave them out. A bundle with an MCP server of its own
+  refuses the same calls with `UndeclaredToolArguments::refusal()`.
 - [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
   `^0.7 || ^0.8 || ^0.9`).
   - Update with `composer update -W`, so that a locked older SDK is replaced.
