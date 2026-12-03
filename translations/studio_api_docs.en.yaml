@@ -1336,6 +1336,11 @@ user_token_link_get_success_response: Token login link for the user
 user_token_link_get_summary: Generate login link and token for a user by ID
 user_update_active_perspective_summary: Update the active perspective for the current user.
 user_update_active_perspective_success_response: Updated active perspective for the current user.
+user_update_by_id_description: |
+  Update the user with the given <strong>{id}</strong>. <br>
+  Changing the <strong>email</strong> of the own account requires the current password in <strong>oldPassword</strong>,
+  also for administrators and users with the <strong>users</strong> permission. A session opened with
+  <strong>/login/token</strong> needs it too: set a password first.
 user_update_by_id_success_response: Updated data.
 user_update_by_id_summary: Update user by id.
 user_update_password_by_id_description: |
@@ -1346,6 +1351,9 @@ user_update_password_by_id_description: |
 user_update_password_by_id_summary: Update password for a User by the User id.
 user_update_profile_description: |
   Update the current user profile. <br> See the full description of updatable fields with the schema <strong>UpdateUserProfile</strong>
+  <br> Changing the <strong>email</strong> requires the current password in <strong>oldPassword</strong>, also for
+  administrators and users with the <strong>users</strong> permission. A session opened with
+  <strong>/login/token</strong> needs it too: set a password first.
 user_update_profile_success_response: Successfully updated user profile
 user_update_profile_summary: Update the current user profile
 version_asset_download_by_id_description: |

@@ -58,6 +58,13 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
             throw new ForbiddenException('Only admin can update admin user');
         }
 
+        // the password reset goes to the email: the own one needs the current password
+        if ($this->securityService->getCurrentUser()->getId() === $user->getId()
+            && $this->isEmailChanged($updateUserParameter->getEmail(), $user)
+        ) {
+            $this->oldPasswordService->validateEmailChange($updateUserParameter->getOldPassword());
+        }
+
         if ($this->securityService->getCurrentUser()->isAdmin()) {
             $user->setAdmin($updateUserParameter->isAdmin());
         }
@@ -112,6 +119,10 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
      */
     public function updateUserProfile(User $user, UpdateUserProfile $params): void
     {
+        if ($this->isEmailChanged($params->getEmail(), $user)) {
+            $this->oldPasswordService->validateEmailChange($params->getOldPassword());
+        }
+
         $user->setFirstName($params->getFirstName());
         $user->setLastName($params->getLastName());
         $user->setEmail($params->getEmail());
@@ -173,6 +184,14 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
     {
         $user = $this->securityService->getCurrentUser();
         $this->userPerspectiveService->updateActivePerspective($perspectiveId, $user);
+    }
+
+    /**
+     * No email and an empty one are the same.
+     */
+    private function isEmailChanged(?string $email, UserInterface $user): bool
+    {
+        return (string) $email !== (string) $user->getEmail();
     }
 
     /**

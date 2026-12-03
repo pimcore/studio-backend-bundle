@@ -55,12 +55,18 @@ final readonly class UpdateUserParameter
         private array $documentWorkspaces,
         private array $perspectives = [],
         private string $theme = 'default',
+        private ?string $oldPassword = null,
     ) {
     }
 
     public function getEmail(): ?string
     {
         return $this->email;
+    }
+
+    public function getOldPassword(): ?string
+    {
+        return $this->oldPassword;
     }
 
     public function getFirstname(): ?string

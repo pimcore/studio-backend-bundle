@@ -19,9 +19,9 @@ use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UpdatePasswordParame
 use Pimcore\Model\UserInterface;
 
 /**
- * Rules for the old password of a password change. Everybody needs it for the own password, administrators and user
- * managers included. A session opened by a login token (password reset, invitation or login link) may set the password
- * of that user once without it.
+ * Rules for the old (current) password of the own account. Everybody needs it to change the own password or email,
+ * administrators and user managers included. A session opened by a login token (password reset, invitation or login
+ * link) may set the password of that user once without it; an email change needs it there too.
  *
  * @internal
  */
@@ -34,6 +34,13 @@ interface OldPasswordServiceInterface
      * @throws InvalidArgumentException|NoRequestException
      */
     public function validate(UpdatePasswordParameter $parameter, UserInterface $user): void;
+
+    /**
+     * Checks the current password for a change of the own email. Without the correct one the change is refused.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function validateEmailChange(?string $oldPassword): void;
 
     /**
      * Remembers in the session that it was opened by a login token of this user.

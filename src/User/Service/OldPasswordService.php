@@ -48,7 +48,8 @@ final readonly class OldPasswordService implements OldPasswordServiceInterface
     public function validate(UpdatePasswordParameter $parameter, UserInterface $user): void
     {
         if ($parameter->getOldPassword() !== null) {
-            $this->verify($parameter, $user);
+            $this->verify($parameter->getOldPassword(), 'Old password is incorrect');
+            $this->denyUnchangedPassword($parameter, $user);
 
             return;
         }
@@ -56,6 +57,18 @@ final readonly class OldPasswordService implements OldPasswordServiceInterface
         if ($this->isRequired($user)) {
             throw new InvalidArgumentException('Old password is required');
         }
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function validateEmailChange(?string $oldPassword): void
+    {
+        if ($oldPassword === null) {
+            throw new InvalidArgumentException('Current password is required to change the email');
+        }
+
+        $this->verify($oldPassword, 'Current password is incorrect');
     }
 
     /**
@@ -83,15 +96,23 @@ final readonly class OldPasswordService implements OldPasswordServiceInterface
     }
 
     /**
+     * Checks the password against the one of the current user.
+     *
      * @throws InvalidArgumentException
      */
-    private function verify(UpdatePasswordParameter $parameter, UserInterface $user): void
+    private function verify(string $password, string $message): void
     {
-        $errors = $this->validator->validate($parameter->getOldPassword(), [new UserPassword()]);
+        $errors = $this->validator->validate($password, [new UserPassword()]);
         if (count($errors) > 0) {
-            throw new InvalidArgumentException('Old password is incorrect');
+            throw new InvalidArgumentException($message);
         }
+    }
 
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function denyUnchangedPassword(UpdatePasswordParameter $parameter, UserInterface $user): void
+    {
         /** @var User $user */
         if ($this->authenticationResolver->verifyPassword($user, $parameter->getPassword())) {
             throw new InvalidArgumentException('New password cannot be the same as the old password');

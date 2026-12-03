@@ -7,6 +7,11 @@ The following steps are necessary during updating to newer versions.
   Clients which change the password of the logged-in user must send the current password, also for administrators and
   users with the `users` permission. It is not needed for the password of another user and for the first password change
   of a session opened with `POST /login/token` (password reset, invitation and login links).
+- [Users] Changed: `PUT /user/update-profile` and `PUT /user/{id}` for the own account return `422` and change nothing
+  when the `email` differs from the stored one and `oldPassword` is missing or wrong. Clients which change the email of
+  the logged-in user must send the current password, also for administrators and users with the `users` permission. A
+  session opened with `POST /login/token` needs it too; set a password first. Saving with the stored email needs no
+  password, and changing the email of another user works as before.
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
   spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes

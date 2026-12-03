@@ -40,6 +40,10 @@ final class OldPasswordServiceTest extends Unit
 
     private const string NEW_PASSWORD = 'very-long-password-1';
 
+    private const string CURRENT_PASSWORD = 'current-password';
+
+    private const string EMAIL_REQUIRED = 'Current password is required to change the email';
+
     public function testOwnPasswordNeedsTheOldOne(): void
     {
         $this->assertRefused($this->createService(), null, self::REQUIRED);
@@ -130,6 +134,63 @@ final class OldPasswordServiceTest extends Unit
         $service->markTokenLogin(7);
 
         $this->assertRefused($service, null, self::REQUIRED);
+    }
+
+    public function testEmailChangeNeedsTheCurrentPassword(): void
+    {
+        $this->assertEmailChangeRefused($this->createService(), null, self::EMAIL_REQUIRED);
+    }
+
+    public function testEmailChangeWithTheCurrentPasswordIsAccepted(): void
+    {
+        $this->createService()->validateEmailChange(self::CURRENT_PASSWORD);
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    /**
+     * @dataProvider wrongOldPasswords
+     */
+    public function testEmailChangeWithAWrongOrEmptyPasswordIsRefused(string $oldPassword): void
+    {
+        $violations = new ConstraintViolationList([
+            new ConstraintViolation('invalid', null, [], null, null, $oldPassword),
+        ]);
+
+        // a sent password is checked for administrators and user managers too
+        foreach ([false, true] as $allowed) {
+            $this->assertEmailChangeRefused(
+                $this->createService(allowed: $allowed, violations: $violations),
+                $oldPassword,
+                'Current password is incorrect'
+            );
+        }
+    }
+
+    public function testEmailChangeNeedsTheCurrentPasswordWithEveryPermission(): void
+    {
+        $this->assertEmailChangeRefused($this->createService(allowed: true), null, self::EMAIL_REQUIRED);
+    }
+
+    public function testTokenLoginDoesNotReplaceThePasswordForAnEmailChange(): void
+    {
+        $service = $this->createService();
+        $service->markTokenLogin(self::OWN_ID);
+
+        $this->assertEmailChangeRefused($service, null, self::EMAIL_REQUIRED);
+    }
+
+    private function assertEmailChangeRefused(
+        OldPasswordService $service,
+        ?string $oldPassword,
+        string $message
+    ): void {
+        try {
+            $service->validateEmailChange($oldPassword);
+            $this->fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+        }
     }
 
     private function assertRefused(OldPasswordService $service, ?string $oldPassword, string $message): void
