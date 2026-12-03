@@ -110,8 +110,16 @@ final class PredefinedMetadata implements AdditionalAttributesInterface
         return $this->modificationDate;
     }
 
-    public function isWriteable(): bool
+    public function getIsWriteable(): bool
     {
         return $this->isWriteable;
+    }
+
+    /**
+     * Kept beside getIsWriteable(): it serializes as `writeable`, which existing API clients read.
+     */
+    public function isWriteable(): bool
+    {
+        return $this->getIsWriteable();
     }
 }
