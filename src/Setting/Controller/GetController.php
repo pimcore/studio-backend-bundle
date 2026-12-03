@@ -50,6 +50,7 @@ final class GetController extends AbstractApiController
     #[SuccessResponse(
         description: 'system_settings_get_success_response',
         content: new JsonContent(
+            required: ['isWriteable'],
             properties: [
                 new Property(
                     property: 'isWriteable',
