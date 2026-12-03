@@ -35,9 +35,10 @@ The following steps are necessary during updating to newer versions.
   accepted as date text or timestamp; an empty value or the timestamp `0` stores no date (send 1 January 1970 as date
   text).
 
-> **Note:** `PUT /assets/{id}`, `PUT /documents/{id}` and `PUT /data-objects/{id}` now return `422` and save nothing of
-> the request if a `date` property value cannot be read as a date, or if a property `type` contains other characters
-> than the lowercase letters `a` to `z`.
+> **Note:** `PUT /assets/{id}`, `PUT /documents/{id}` and `PUT /data-objects/{id}` now return `422` and do not save the
+> element if a `date` property value cannot be read as a date, or if a property `type` contains other characters than
+> the lowercase letters `a` to `z`. If the same data object update also changes a reverse relation, the related owner
+> objects may already be saved.
 
 ## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The
