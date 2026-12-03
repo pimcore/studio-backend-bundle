@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
+  `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
+  spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
+  `'-5`).
 - [Assets] Changed: a list or object sent as the value of a metadata which stores a single value (e.g. `input`,
   `textarea`, `select`, `checkbox`, or `numeric`, `country`, `language`, `wysiwyg` and `user` of
   `pimcore/asset-metadata-class-definitions`) is refused, and nothing of that asset is saved. Before, the call answered
@@ -298,10 +302,6 @@ The following steps are necessary during updating to newer versions.
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
 ## Upgrade to 2026.3.9
-- [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
-  `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
-  spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
-  `'-5`).
 - [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
   object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
   image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
