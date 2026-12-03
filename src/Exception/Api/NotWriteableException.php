@@ -31,9 +31,11 @@ final class NotWriteableException extends AbstractApiException
             );
         }
 
-        // a refusal, not a server failure: the configuration is read-only where it is stored
+        // a read-only refusal is a client error; a storage failure it wraps stays a server error
         parent::__construct(
-            HttpResponseCodes::UNPROCESSABLE_CONTENT->value,
+            $previous === null
+                ? HttpResponseCodes::UNPROCESSABLE_CONTENT->value
+                : HttpResponseCodes::INTERNAL_SERVER_ERROR->value,
             $message,
             previous: $previous
         );

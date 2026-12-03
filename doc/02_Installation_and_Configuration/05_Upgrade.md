@@ -7,7 +7,8 @@ The following steps are necessary during updating to newer versions.
   its write target is disabled) answers `422` (before: `500`), e.g. for perspectives, tree widgets, MCP servers,
   predefined asset metadata and properties, thumbnails, custom reports, select options, class definitions and document
   types. The message names the configuration; without a specific one it reads `<type> is not writeable.` (before:
-  `Cannot create: <type>`, also on update and delete).
+  `Cannot create: <type>`, also on update and delete). A failure of the storage itself, e.g. a file that cannot be
+  deleted, still answers `500`.
 - [Assets] [Custom Reports] Changed: a predefined asset metadata definition or custom report without a creation or
   modification date, e.g. one defined in the Symfony config, is read with `creationDate` and `modificationDate`
   `null`. Before, reading it answered `500`. `PredefinedMetadata::getCreationDate()`, `getModificationDate()` and the

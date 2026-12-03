@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Exception\Api;
 
 use Codeception\Test\Unit;
+use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 
 /**
@@ -28,6 +29,17 @@ final class NotWriteableExceptionTest extends Unit
 
         $this->assertSame(422, $exception->getStatusCode());
         $this->assertSame('Predefined Metadata is not writeable.', $exception->getMessage());
+    }
+
+    public function testAStorageFailureItWrapsStaysAServerError(): void
+    {
+        $exception = new NotWriteableException(
+            'mcp_server',
+            'MCP server "vendor-server" could not be deleted: unlink failed',
+            new Exception('unlink failed')
+        );
+
+        $this->assertSame(500, $exception->getStatusCode());
     }
 
     public function testAGivenMessageIsKept(): void
