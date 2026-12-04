@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
@@ -426,6 +427,7 @@ final class OptionLabelLocalizerTest extends Unit
             $this->createMock(KeyRelationResolverInterface::class),
             new ConcreteObjectResolver(),
             $this->createMock(KeyConfigResolverInterface::class),
+            $this->createMock(DefinitionCacheResolverInterface::class),
             $this->createLabelResolver([]),
             $this->createLabelLanguageResolver(self::MOCK_LANGUAGE, self::MOCK_DEFAULT_LANGUAGE),
             new InMemoryKeyLocalizationResolver(),

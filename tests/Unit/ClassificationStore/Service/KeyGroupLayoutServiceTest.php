@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 
 use Codeception\Test\Unit;
 use Exception;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
@@ -869,6 +870,7 @@ final class KeyGroupLayoutServiceTest extends Unit
             $this->createMock(KeyRelationResolverInterface::class),
             new ConcreteObjectResolver(),
             $this->createMock(KeyConfigResolverInterface::class),
+            $this->createMock(DefinitionCacheResolverInterface::class),
             $this->createLabelResolver([]),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             new InMemoryKeyLocalizationResolver(),
@@ -937,6 +939,7 @@ final class KeyGroupLayoutServiceTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
+            $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver($labels),
             $this->createLabelLanguageResolver($userLanguage, self::DEFAULT_LANGUAGE),
             $keyLocalizationResolver,

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service;
 
 use Exception;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
@@ -52,6 +53,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         private KeyRelationResolverInterface $keyRelationResolver,
         private ConcreteObjectResolver $concreteObjectResolver,
         private KeyConfigResolverInterface $keyConfigResolver,
+        private DefinitionCacheResolverInterface $definitionCacheResolver,
         private ResolvedLabelProviderInterface $labelResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
@@ -215,8 +217,8 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         EncryptedField|Data $definition
     ): KeyLabels {
         $language = $this->labelLanguageResolver->getLabelLanguage();
-        // one key configuration read for both halves, so composing costs no lookup of its own
-        $keyConfig = $this->keyConfigResolver->getById($keyGroupRelation->getKeyId());
+        // answers from the batch enrichLayoutDefinition() already filled; loads and caches off that path
+        $keyConfig = $this->definitionCacheResolver->get($keyGroupRelation->getKeyId());
 
         $title = $keyConfig instanceof KeyConfig
             ? $this->labelResolver->resolveTitle($keyConfig, $language)

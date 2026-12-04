@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
@@ -302,6 +303,7 @@ final class CollectionServiceTest extends Unit
                 $keyRelationResolver,
                 new ConcreteObjectResolver(),
                 $keyConfigResolver,
+                $this->createMock(DefinitionCacheResolverInterface::class),
                 $this->createLabelResolver(),
                 $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
                 new InMemoryKeyLocalizationResolver(),
