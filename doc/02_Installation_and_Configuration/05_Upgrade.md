@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Users] Changed: `PUT /user/{id}/password` for the own account requires `oldPassword` and returns `422` without it.
+  Clients which change the password of the logged-in user must send the current password, also for administrators and
+  users with the `users` permission. It is not needed for the password of another user and for the first password change
+  of a session opened with `POST /login/token` (password reset, invitation and login links).
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
   spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
