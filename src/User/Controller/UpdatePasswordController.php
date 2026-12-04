@@ -56,6 +56,7 @@ final class UpdatePasswordController extends AbstractApiController
     #[Put(
         path: self::PREFIX . '/user/{id}/password',
         operationId: 'user_update_password_by_id',
+        description: 'user_update_password_by_id_description',
         summary: 'user_update_password_by_id_summary',
         tags: [Tags::User->value]
     )]

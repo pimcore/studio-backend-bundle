@@ -19,16 +19,17 @@ use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UpdatePasswordParame
 use Pimcore\Model\UserInterface;
 
 /**
- * Rules for the old password of a password change. A session opened by a login token (password reset, invitation or
- * login link) may set the password of that user once without it.
+ * Rules for the old password of a password change. Everybody needs it for the own password, administrators and user
+ * managers included. A session opened by a login token (password reset, invitation or login link) may set the password
+ * of that user once without it.
  *
  * @internal
  */
 interface OldPasswordServiceInterface
 {
     /**
-     * Checks a sent old password. Without one, the change of the own password is refused unless the current user is a
-     * user manager or the session was opened by a login token.
+     * Checks a sent old password. Without one, the change of the own password is refused unless the session was opened
+     * by a login token.
      *
      * @throws InvalidArgumentException|NoRequestException
      */

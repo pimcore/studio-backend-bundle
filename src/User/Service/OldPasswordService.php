@@ -17,7 +17,6 @@ use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationR
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UpdatePasswordParameter;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\RequestTrait;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
@@ -79,10 +78,7 @@ final readonly class OldPasswordService implements OldPasswordServiceInterface
 
     private function isRequired(UserInterface $user): bool
     {
-        $currentUser = $this->securityService->getCurrentUser();
-
-        return $currentUser->getId() === $user->getId()
-            && !$currentUser->isAllowed(UserPermissions::USER_MANAGEMENT->value)
+        return $this->securityService->getCurrentUser()->getId() === $user->getId()
             && $this->getCurrentSession($this->requestStack)->get(self::TOKEN_LOGIN_SESSION_KEY) !== $user->getId();
     }
 

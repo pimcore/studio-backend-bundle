@@ -83,11 +83,13 @@ final class OldPasswordServiceTest extends Unit
         );
     }
 
-    public function testUserManagerNeedsNoOldPassword(): void
+    /**
+     * Administrators and user managers are allowed everything this mock is asked for: it changes nothing for the own
+     * account.
+     */
+    public function testOwnPasswordNeedsTheOldOneWithEveryPermission(): void
     {
-        $this->createService(permission: 'users')->validate($this->createParameter(null), $this->createTarget());
-
-        $this->expectNotToPerformAssertions();
+        $this->assertRefused($this->createService(allowed: true), null, self::REQUIRED);
     }
 
     public function testPasswordOfAnotherUserNeedsNoOldPassword(): void
@@ -152,13 +154,14 @@ final class OldPasswordServiceTest extends Unit
 
     private function createService(
         int $currentUserId = self::OWN_ID,
-        string $permission = '',
+        bool $allowed = false,
         bool $isCurrentPassword = false,
         ?ConstraintViolationList $violations = null
     ): OldPasswordService {
         $currentUser = $this->makeEmpty(UserInterface::class, [
             'getId' => $currentUserId,
-            'isAllowed' => static fn (string $key): bool => $key === $permission,
+            'isAdmin' => $allowed,
+            'isAllowed' => $allowed,
         ]);
         $request = new Request();
         $request->setSession(new Session(new MockArraySessionStorage()));
