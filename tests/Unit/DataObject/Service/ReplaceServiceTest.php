@@ -131,7 +131,7 @@ final class ReplaceServiceTest extends Unit
     {
         $tasks = [new Task(), new Task()];
         // shared by reference, so it also records calls made on a clone of the source
-        $record = new ArrayObject(['set' => [], 'getCalls' => 0]);
+        $record = new ArrayObject(['set' => [], 'receivers' => [], 'getCalls' => 0]);
 
         $source = new class ($record) extends Concrete {
             public function __construct(private readonly ArrayObject $record)
@@ -155,6 +155,9 @@ final class ReplaceServiceTest extends Unit
                 $set = $this->record['set'];
                 $set[] = $scheduledTasks;
                 $this->record['set'] = $set;
+                $receivers = $this->record['receivers'];
+                $receivers[] = spl_object_id($this);
+                $this->record['receivers'] = $receivers;
 
                 return $this;
             }
@@ -176,6 +179,9 @@ final class ReplaceServiceTest extends Unit
         }
 
         $this->assertSame([$tasks], $record['set']);
+        // the tasks go to a distinct clone; the live source object is never touched
+        $this->assertCount(1, $record['receivers']);
+        $this->assertNotSame(spl_object_id($source), $record['receivers'][0]);
         $this->assertSame(0, $record['getCalls']);
     }
 
