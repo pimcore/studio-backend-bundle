@@ -39,7 +39,9 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\AbstractObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
@@ -111,6 +113,16 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
             : ElementPermissions::SAVE_PERMISSION;
 
         if (!$element->isAllowed($permission, $user)) {
+            return;
+        }
+
+        // saving a published element changes it live, which requires the publish permission
+        // (document folders have no published state)
+        if (($element instanceof Concrete
+                || ($element instanceof Document && !$element instanceof DocumentFolder))
+            && $element->isPublished()
+            && !$element->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)
+        ) {
             return;
         }
 
