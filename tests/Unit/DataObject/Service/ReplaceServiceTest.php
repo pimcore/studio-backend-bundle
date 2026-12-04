@@ -133,7 +133,7 @@ final class ReplaceServiceTest extends Unit
         // shared by reference, so it also records calls made on a clone of the source
         $record = new ArrayObject(['set' => [], 'receivers' => [], 'getCalls' => 0]);
 
-        $source = new class ($record) extends Concrete {
+        $source = new class($record) extends Concrete {
             public function __construct(private readonly ArrayObject $record)
             {
             }
