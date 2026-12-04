@@ -22,10 +22,14 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverI
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Hydrator\ElementUsageHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Document\Folder;
+use Pimcore\Model\Document\Hardlink;
+use Pimcore\Model\Document\Link;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\User;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -238,6 +242,128 @@ final class ElementUsageServiceTest extends Unit
 
         $this->assertFalse($saved);
         $this->assertContains(['publish', $user], $checks);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedLinkWithoutPublishPermissionIsNotRewritten(): void
+    {
+        $this->assertDocumentNotRewritten(Link::class);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedHardlinkWithoutPublishPermissionIsNotRewritten(): void
+    {
+        $this->assertDocumentNotRewritten(Hardlink::class);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedLinkWithPublishPermissionIsSaved(): void
+    {
+        $this->assertDocumentRewritten(Link::class, ['save', 'publish']);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedHardlinkWithPublishPermissionIsSaved(): void
+    {
+        $this->assertDocumentRewritten(Hardlink::class, ['save', 'publish']);
+    }
+
+    /**
+     * Guard: folders have no publish state, only save is needed.
+     *
+     * @throws Exception
+     */
+    public function testFolderNeedsOnlySavePermission(): void
+    {
+        $this->assertDocumentRewritten(Folder::class, ['save']);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testMissingCurrentUserDoesNothing(): void
+    {
+        $dependent = $this->makeCustomDependent(Concrete::class, ['save', 'publish'], true, $saved, $checks);
+        $service = new ElementUsageService(
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementUsageHydratorInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => static function (): never {
+                    throw new UserNotFoundException();
+                },
+            ]),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(DocumentServiceResolverInterface::class),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'rewriteIds' => static function (): never {
+                    self::fail('nothing may be rewritten without a user');
+                },
+            ]),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent);
+
+        $this->assertFalse($saved);
+    }
+
+    /**
+     * @param class-string $class
+     *
+     * @throws Exception
+     */
+    private function assertDocumentNotRewritten(string $class): void
+    {
+        $dependent = $this->makeCustomDependent($class, ['save'], true, $saved, $checks);
+        $service = $this->createDocumentService(static function (): never {
+            self::fail('a published document must not be rewritten without publish permission');
+        });
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, new User());
+
+        $this->assertFalse($saved);
+    }
+
+    /**
+     * @param class-string $class
+     * @param string[] $granted
+     *
+     * @throws Exception
+     */
+    private function assertDocumentRewritten(string $class, array $granted): void
+    {
+        $dependent = $this->makeCustomDependent($class, $granted, true, $saved, $checks);
+        $service = $this->createDocumentService(static fn (object $element, array $config): object => $element);
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, new User());
+
+        $this->assertTrue($saved);
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function createDocumentService(callable $rewriteIds): ElementUsageService
+    {
+        return new ElementUsageService(
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementUsageHydratorInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(DocumentServiceResolverInterface::class, ['rewriteIds' => $rewriteIds]),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class),
+        );
     }
 
     /**

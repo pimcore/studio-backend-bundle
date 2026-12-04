@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsage;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsageBaseItem;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsageItem;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -41,7 +42,7 @@ use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
-use Pimcore\Model\Document\PageSnippet;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
@@ -121,7 +122,9 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         }
 
         // saving a published element changes it live, which requires the publish permission
-        if (($element instanceof Concrete || $element instanceof PageSnippet)
+        // (document folders have no published state)
+        if (($element instanceof Concrete
+                || ($element instanceof Document && !$element instanceof DocumentFolder))
             && $element->isPublished()
             && !$element->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)
         ) {
@@ -161,7 +164,11 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
             return $user;
         }
 
-        $currentUser = $this->securityService->getCurrentUser();
+        try {
+            $currentUser = $this->securityService->getCurrentUser();
+        } catch (UserNotFoundException) {
+            return null;
+        }
 
         return $currentUser instanceof User ? $currentUser : null;
     }
