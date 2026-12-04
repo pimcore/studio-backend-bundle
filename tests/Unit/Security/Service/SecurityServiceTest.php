@@ -18,12 +18,14 @@ use Pimcore\Bundle\GenericDataIndexBundle\Service\Permission\ElementPermissionSe
 use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityService;
+use Pimcore\Bundle\StudioBackendBundle\Security\TwoFactor\PendingSessionCheckerInterface;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\Manager;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use function in_array;
 
@@ -94,6 +96,8 @@ final class SecurityServiceTest extends Unit
             $this->makeEmpty(AuthenticationResolverInterface::class),
             $this->makeEmpty(TokenStorageInterface::class),
             $this->makeEmpty(Manager::class),
+            $this->makeEmpty(PendingSessionCheckerInterface::class, ['isCodePending' => false]),
+            new RequestStack(),
         );
     }
 }
