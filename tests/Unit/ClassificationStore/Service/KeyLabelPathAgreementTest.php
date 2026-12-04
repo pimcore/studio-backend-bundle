@@ -240,6 +240,7 @@ final class KeyLabelPathAgreementTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
+            $this->createMock(DefinitionCacheResolverInterface::class),
             $labelResolver,
             $labelLanguageResolver,
             new InMemoryKeyLocalizationResolver(),
