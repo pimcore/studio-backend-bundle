@@ -39,7 +39,9 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\AbstractObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
@@ -99,13 +101,30 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         ElementInterface $element,
         ?User $user = null
     ): void {
+        $user = $this->resolveUser($user);
+        if ($user === null) {
+            return;
+        }
+
         if (!$sourceElement->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
             || !$targetElement->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
         ) {
             return;
         }
 
-        if (!$element->isAllowed('save')) {
+        // assets have no "save" workspace permission, saving an asset requires "publish"
+        $permission = $element instanceof Asset
+            ? ElementPermissions::PUBLISH_PERMISSION
+            : ElementPermissions::SAVE_PERMISSION;
+        if (!$element->isAllowed($permission, $user)) {
+            return;
+        }
+
+        // saving a published element changes it live, which requires the publish permission
+        if (($element instanceof Concrete || $element instanceof PageSnippet)
+            && $element->isPublished()
+            && !$element->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)
+        ) {
             return;
         }
 
@@ -132,10 +151,19 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
                 throw new InvalidArgumentException('Invalid element type.'),
         };
 
-        $element->setUserModification(
-            $user === null ? $this->securityService->getCurrentUser()->getId() : $user->getId()
-        );
+        $element->setUserModification($user->getId());
         $element->save();
+    }
+
+    private function resolveUser(?User $user): ?User
+    {
+        if ($user !== null) {
+            return $user;
+        }
+
+        $currentUser = $this->securityService->getCurrentUser();
+
+        return $currentUser instanceof User ? $currentUser : null;
     }
 
     public function getElementById(
