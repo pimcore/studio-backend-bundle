@@ -118,6 +118,7 @@ final class AdvancedColumnCollectorTest extends Unit
             $this->makeEmpty(SystemColumnServiceInterface::class, [
                 'getSystemColumnsForDataObjects' => [],
             ]),
+            $this->createTranslator(),
         );
         $collector->setClassId('CAR');
         $collector->setFolderId(1);
