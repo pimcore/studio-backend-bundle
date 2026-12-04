@@ -939,7 +939,7 @@ final class KeyGroupLayoutServiceTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
-            $this->createMock(DefinitionCacheResolverInterface::class),
+            $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver($labels),
             $this->createLabelLanguageResolver($userLanguage, self::DEFAULT_LANGUAGE),
             $keyLocalizationResolver,

@@ -394,7 +394,7 @@ final class KeyTooltipCompositionTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
-            $this->createMock(DefinitionCacheResolverInterface::class),
+            $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver($labels, [], $descriptions),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             new InMemoryKeyLocalizationResolver(),

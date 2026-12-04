@@ -212,27 +212,13 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
     /**
      * {@inheritdoc}
      */
-    /**
-     * The key's configuration, from the batch the layout has already paid for where there is one.
-     *
-     * `KeyConfig::getById()` consults the runtime cache, which that batch never fills, so on the
-     * object layout path it missed once per key and went to the shared item pool - one statement
-     * per key, twice over, since the labels are composed and then read back. The definition cache
-     * is the array `enrichLayoutDefinition()` fills for exactly these ids; off that path it is
-     * empty and the resolver answers as it always did.
-     */
-    private function keyConfigFor(int $keyId): ?KeyConfig
-    {
-        return $this->definitionCacheResolver->get($keyId) ?? $this->keyConfigResolver->getById($keyId);
-    }
-
     public function resolveKeyLabels(
         KeyGroupRelation $keyGroupRelation,
         EncryptedField|Data $definition
     ): KeyLabels {
         $language = $this->labelLanguageResolver->getLabelLanguage();
-        // one key configuration read for both halves, so composing costs no lookup of its own
-        $keyConfig = $this->keyConfigFor($keyGroupRelation->getKeyId());
+        // answers from the batch enrichLayoutDefinition() already filled; loads and caches off that path
+        $keyConfig = $this->definitionCacheResolver->get($keyGroupRelation->getKeyId());
 
         $title = $keyConfig instanceof KeyConfig
             ? $this->labelResolver->resolveTitle($keyConfig, $language)

@@ -47,12 +47,14 @@ final class KeyConfigBatchReuseTest extends Unit
 
     private const string KEY_NAME = 'weight';
 
-    public function testTheBatchTheLayoutFilledIsWhatTheLabelReads(): void
+    public function testTheLabelReadsTheKeyConfigurationOnceFromTheDefinitionCache(): void
     {
-        $batched = $this->keyConfig('From the batch');
-
         $definitionCache = $this->createMock(DefinitionCacheResolverInterface::class);
-        $definitionCache->method('get')->with(self::KEY_ID)->willReturn($batched);
+        // composing both halves must cost one read, not one per half
+        $definitionCache->expects($this->once())
+            ->method('get')
+            ->with(self::KEY_ID)
+            ->willReturn($this->keyConfig('From the batch'));
 
         $resolver = $this->createMock(KeyConfigResolverInterface::class);
         // the point of the change: the batch answers, so the per-key read never happens
@@ -61,16 +63,18 @@ final class KeyConfigBatchReuseTest extends Unit
         $this->resolve($definitionCache, $resolver);
     }
 
-    public function testACallerWithNoBatchStillGetsItsKeyConfiguration(): void
+    /**
+     * The definition cache answers null only for a key that does not exist - its miss path
+     * loads and returns the configuration itself - so this is the unknown-key case, and it
+     * must compose empty labels rather than fail.
+     */
+    public function testAnUnknownKeyComposesEmptyLabelsWithoutAPerKeyRead(): void
     {
         $definitionCache = $this->createMock(DefinitionCacheResolverInterface::class);
-        $definitionCache->method('get')->willReturn(null);
+        $definitionCache->method('get')->with(self::KEY_ID)->willReturn(null);
 
         $resolver = $this->createMock(KeyConfigResolverInterface::class);
-        $resolver->expects($this->once())
-            ->method('getById')
-            ->with(self::KEY_ID)
-            ->willReturn($this->keyConfig('From the resolver'));
+        $resolver->expects($this->never())->method('getById');
 
         $this->resolve($definitionCache, $resolver);
     }

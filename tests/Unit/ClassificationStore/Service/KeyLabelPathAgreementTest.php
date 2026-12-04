@@ -191,9 +191,9 @@ final class KeyLabelPathAgreementTest extends Unit
     }
 
     /**
-     * The enricher reads the key config from the definition cache the layout has already
-     * filled; the layout service beside it still resolves through KeyConfigResolver. Both
-     * must answer with the same KeyConfig, which is the agreement this test is about.
+     * Both the enricher and the layout service read the key config from the definition cache
+     * the layout has already filled, and must answer with the same KeyConfig - the agreement
+     * this test is about.
      */
     private function createDefinitionCacheResolver(string $titleColumn): DefinitionCacheResolverInterface
     {
@@ -240,7 +240,7 @@ final class KeyLabelPathAgreementTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
-            $this->createMock(DefinitionCacheResolverInterface::class),
+            $this->definitionCacheAgreeingWith($keyConfigResolver),
             $labelResolver,
             $labelLanguageResolver,
             new InMemoryKeyLocalizationResolver(),

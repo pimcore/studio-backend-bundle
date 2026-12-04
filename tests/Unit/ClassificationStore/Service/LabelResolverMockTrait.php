@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service;
 
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
@@ -338,4 +339,23 @@ trait LabelResolverMockTrait
             $entity instanceof KeyConfig => LabelEntityType::Key,
         };
     }
+
+    /**
+     * A definition cache that agrees with the given key config resolver, because the real one
+     * does: its miss path loads the configuration itself and returns it, never null for a key
+     * that exists. A bare double would answer null and make the layout compose empty labels.
+     */
+    private function definitionCacheAgreeingWith(
+        KeyConfigResolverInterface $keyConfigResolver
+    ): DefinitionCacheResolverInterface {
+        $definitionCacheResolver = $this->createMock(DefinitionCacheResolverInterface::class);
+        $definitionCacheResolver
+            ->method('get')
+            ->willReturnCallback(
+                static fn (int $keyId): ?KeyConfig => $keyConfigResolver->getById($keyId)
+            );
+
+        return $definitionCacheResolver;
+    }
+
 }

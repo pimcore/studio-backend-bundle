@@ -461,7 +461,7 @@ final class GroupLayoutPathAgreementTest extends Unit
             $keyRelationResolver,
             new ConcreteObjectResolver(),
             $keyConfigResolver,
-            $this->createMock(DefinitionCacheResolverInterface::class),
+            $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver([], $labelsByEntityType),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             new InMemoryKeyLocalizationResolver(),
