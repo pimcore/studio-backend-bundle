@@ -22,6 +22,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverI
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Hydrator\ElementUsageHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Asset;
@@ -244,6 +245,43 @@ final class ElementUsageServiceTest extends Unit
     public function testFolderNeedsOnlySavePermission(): void
     {
         $this->assertDocumentRewritten(Folder::class, ['save']);
+    }
+
+    /**
+     * Without a passed user and without a current user nothing may be rewritten or saved,
+     * and the missing user must not escape as an exception.
+     *
+     * @throws Exception
+     */
+    public function testMissingUserSkipsRewriteWithoutException(): void
+    {
+        $dependent = $this->makeDependent(Link::class, ['save', 'publish'], true, $saved, $checks);
+        $rewritten = false;
+        $service = new ElementUsageService(
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementUsageHydratorInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => static function (): never {
+                    throw new UserNotFoundException();
+                },
+            ]),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(DocumentServiceResolverInterface::class, [
+                'rewriteIds' => static function (ElementInterface $element) use (&$rewritten): ElementInterface {
+                    $rewritten = true;
+
+                    return $element;
+                },
+            ]),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14), $this->makeObject(13), $dependent);
+
+        $this->assertFalse($rewritten);
+        $this->assertFalse($saved);
     }
 
     /**
