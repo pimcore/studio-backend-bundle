@@ -72,6 +72,7 @@ final class WorkflowActionService implements WorkflowActionServiceInterface
             $parameters->getElementId(),
         );
 
+        $this->securityService->hasElementModulePermission($element, $user);
         $this->securityService->hasElementPermission(
             $element,
             $user,

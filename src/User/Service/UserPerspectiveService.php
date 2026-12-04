@@ -67,7 +67,9 @@ final readonly class UserPerspectiveService implements UserPerspectiveServiceInt
     public function getConfigPerspectives(UserInterface|UserRoleInterface $user): array
     {
         $allowedPerspectives = [];
-        $userPerspectives = $this->repository->listUserPerspectives($user->getId());
+        $userPerspectives = $this->filterExistingPerspectives(
+            $this->repository->listUserPerspectives($user->getId())
+        );
 
         foreach ($userPerspectives as $userPerspective) {
             $config = $this->configRepository->getConfiguration($userPerspective);
@@ -147,7 +149,19 @@ final readonly class UserPerspectiveService implements UserPerspectiveServiceInt
             return [];
         }
 
-        return $this->getAssignedPerspectives($user);
+        return $this->filterExistingPerspectives($this->getAssignedPerspectives($user));
+    }
+
+    /**
+     * Assignments are kept when a perspective is deleted. Such IDs count as not assigned.
+     */
+    private function filterExistingPerspectives(array $perspectiveIds): array
+    {
+        if ($perspectiveIds === []) {
+            return [];
+        }
+
+        return array_values(array_intersect($perspectiveIds, $this->getAllPerspectiveIds()));
     }
 
     /**

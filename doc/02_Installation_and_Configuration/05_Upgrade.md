@@ -302,6 +302,24 @@ The following steps are necessary during updating to newer versions.
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
 ## Upgrade to 2026.3.9
+- [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
+  `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
+  spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
+  `'-5`).
+- [Schedules] Changed: `PUT /schedules/{elementType}/{id}` returns `422` and changes nothing when a new or an active
+  task has no date (`date` of `0` or lower). Before, such a task was stored and ran at the next scheduled tasks run.
+  To run a task at the next run, send a past or the current timestamp. A stored inactive task with `date` `0` is still
+  accepted.
+- [Workflows] Changed: `GET /workflows/details` and `POST /workflows/action` need the user permission of the element's
+  type (`objects`, `assets` or `documents`) in addition to the workspace permissions on the element and return `403`
+  otherwise. Tools that apply workflow actions through these services (for example the agent and collaboration tools)
+  report a permission error for such users.
+- [Versions, Export] Changed: the version routes (`GET`, `PUT`, `POST` and `DELETE /versions/{id}` and the version
+  download and preview routes) and the CSV and XLSX export of elements and folders require the `objects`, `assets` or
+  `documents` permission of the element's type, as the element routes do, in addition to the workspace permissions.
+  Without it, `403` is returned and no export job is created. The folder export now asks for the permission of the
+  exported type instead of always `assets`: an object folder needs `objects`, a document folder `documents`. An unknown
+  element type returns `422`. Deleting an auto-save version stays restricted to its owner.
 - [Data Objects] Changed: a relation, image or video target which is sent and cannot be stored is refused, and the
   object is not saved. This covers a target which is not found or has an unusable reference, an asset which is not an
   image in image, hotspot image and image gallery fields, and a class which is not allowed in advanced many-to-many
@@ -330,6 +348,14 @@ The following steps are necessary during updating to newer versions.
   `publish` permission.
 - [Documents] On such a save a boolean `published` takes precedence over `settingsData.published`, which is then
   neither applied nor permission-checked.
+- [Properties] Fixed: updating an asset, document or data object keeps the value of a `date` property. Its `data` is
+  accepted as date text or timestamp; an empty value or the timestamp `0` stores no date (send 1 January 1970 as date
+  text).
+
+> **Note:** `PUT /assets/{id}`, `PUT /documents/{id}` and `PUT /data-objects/{id}` now return `422` and do not save the
+> element if a `date` property value cannot be read as a date, or if a property `type` contains other characters than
+> the lowercase letters `a` to `z`. If the same data object update also changes a reverse relation, the related owner
+> objects may already be saved.
 
 ## Upgrade to 2026.3.8
 - [Documents] Fixed: updating a link document with `settingsData` without `path` keeps the stored link target. The

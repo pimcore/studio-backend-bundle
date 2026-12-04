@@ -24,7 +24,6 @@ use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\DefaultRespons
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\SuccessResponse;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Config\Tags;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
 use Pimcore\Bundle\StudioBackendBundle\Version\Attribute\Request\UpdateVersionRequestBody;
 use Pimcore\Bundle\StudioBackendBundle\Version\MappedParameter\UpdateVersionParameter;
@@ -75,11 +74,7 @@ final class UpdateController extends AbstractApiController
     ): Response {
         $version = $this->repository->getVersionById($id);
 
-        $this->securityService->hasElementPermission(
-            $version->getData(),
-            $this->securityService->getCurrentUser(),
-            ElementPermissions::VERSIONS_PERMISSION
-        );
+        $this->repository->getElementFromVersion($version, $this->securityService->getCurrentUser());
 
         $this->repository->updateVersion($version, $parameters);
 

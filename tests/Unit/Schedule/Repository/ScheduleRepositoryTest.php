@@ -295,6 +295,71 @@ final class ScheduleRepositoryTest extends Unit
         ];
     }
 
+    /**
+     * @dataProvider datelessScheduleProvider
+     */
+    public function testATaskWithoutADateIsRejectedWithoutWritingOrDeleting(?int $id, int $date, bool $active): void
+    {
+        // a stored date 0 is overdue, so such a task would run at the next scheduled tasks run
+        $ownTask = $this->makeEmpty(Task::class, [
+            'getId' => 5,
+            'getCid' => 7,
+            'getCtype' => ElementTypes::TYPE_DOCUMENT,
+            'setDate' => Expected::never(),
+            'save' => Expected::never(),
+        ]);
+        $this->queryBuilder->expects($this->never())->method('executeStatement');
+
+        $repository = $this->createRepository($ownTask);
+
+        $this->expectException(InvalidArgumentException::class);
+
+        // the valid task is submitted first and must not be written either
+        $repository->updateSchedules(ElementTypes::TYPE_DOCUMENT, 7, new UpdateElementSchedules([
+            ['id' => 5, 'date' => 1900000000, 'action' => 'unpublish', 'version' => null, 'active' => true],
+            ['id' => $id, 'date' => $date, 'action' => 'delete', 'version' => null, 'active' => $active],
+        ]));
+    }
+
+    /**
+     * @return array<string, array{?int, int, bool}>
+     */
+    public function datelessScheduleProvider(): array
+    {
+        return [
+            'new active task' => [null, 0, true],
+            'new inactive task' => [null, 0, false],
+            'stored task that is active' => [5, 0, true],
+            'negative date' => [null, -1, true],
+        ];
+    }
+
+    public function testAStoredInactiveTaskWithoutADateIsStillAccepted(): void
+    {
+        // The tab re-submits the whole list: such a row (left after it ran) must not block later saves.
+        $this->queryBuilder->method('where')->willReturnSelf();
+        $this->queryBuilder->method('setParameter')->willReturnSelf();
+
+        $task = $this->makeEmpty(Task::class, [
+            'getId' => 5,
+            'getCid' => 7,
+            'getCtype' => ElementTypes::TYPE_DOCUMENT,
+            'getDate' => 0,
+            'getAction' => 'delete',
+            'getVersion' => null,
+            'getActive' => false,
+            'save' => Expected::once(),
+        ]);
+
+        $this->createRepository($task)->updateSchedules(
+            ElementTypes::TYPE_DOCUMENT,
+            7,
+            new UpdateElementSchedules([
+                ['id' => 5, 'date' => 0, 'action' => 'delete', 'version' => null, 'active' => false],
+            ])
+        );
+    }
+
     public function testDeleteObsoleteTasksOnlyRemovesTasksOfTheSameElementType(): void
     {
         $task = $this->makeEmpty(Task::class, [

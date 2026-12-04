@@ -35,6 +35,7 @@ use Pimcore\Model\DataObject\Data\Video;
 use Pimcore\Model\UserInterface;
 use Pimcore\Normalizer\NormalizerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function in_array;
 use function is_array;
 
 /**
@@ -81,6 +82,15 @@ final readonly class VideoAdapter implements SetterDataInterface, DataNormalizer
         // Mirror Video::getDataFromEditmode(): without an actual video there is no value, so that a
         // mandatory video field is still reported as empty after confirming the settings dialog.
         if (empty($adapterData['data'])) {
+            return null;
+        }
+
+        if (
+            $fieldDefinition instanceof VideoData
+            && !in_array($adapterData['type'] ?? null, $fieldDefinition->getSupportedTypes(), true)
+        ) {
+            $this->targetRefusalService->refuse($key, $data[$key]);
+
             return null;
         }
 

@@ -19,7 +19,11 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\TwoFactor\PendingSessionCheckerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject;
+use Pimcore\Model\DataObject\AbstractObject;
+use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
@@ -109,6 +113,29 @@ final readonly class SecurityService implements SecurityServiceInterface
 
         if ($this->isWorkflowGatedPermission($permission) && $this->workflowManager->isDeniedInWorkflow($element, $permission)) {
             throw new ForbiddenException();
+        }
+    }
+
+    /**
+     * @throws ForbiddenException
+     */
+    public function hasElementModulePermission(
+        ElementInterface $element,
+        UserInterface $user
+    ): void {
+        $elementType = match (true) {
+            $element instanceof Asset => ElementTypes::TYPE_ASSET,
+            $element instanceof Document => ElementTypes::TYPE_DOCUMENT,
+            $element instanceof AbstractObject => ElementTypes::TYPE_DATA_OBJECT,
+            default => null,
+        };
+
+        $permission = $elementType === null ? null : ElementTypes::TYPE_TO_USER_PERMISSION[$elementType];
+
+        if ($permission === null || !$user->isAllowed($permission)) {
+            throw new ForbiddenException(
+                sprintf('User does not have permission: %s', $permission ?? 'unknown element type')
+            );
         }
     }
 

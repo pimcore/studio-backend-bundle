@@ -17,11 +17,15 @@ use const E_USER_DEPRECATED;
 use Codeception\Test\Unit;
 use Error;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContext;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Version\MappedParameter\UpdateVersionParameter;
 use Pimcore\Bundle\StudioBackendBundle\Version\Repository\VersionRepository;
+use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
 use ReflectionClass;
 use function error_reporting;
@@ -140,6 +144,58 @@ final class VersionRepositoryTest extends Unit
         } catch (Error) {
             // save() needs the kernel container; the coauthor fields are already applied by then
         }
+    }
+
+    public function testElementFromVersionChecksModuleAndWorkspacePermission(): void
+    {
+        $user = $this->createMock(UserInterface::class);
+        $element = $this->createMock(Concrete::class);
+        $version = $this->createVersionWithData($element);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->expects($this->once())->method('hasElementModulePermission')->with($element, $user);
+        $securityService->expects($this->once())
+            ->method('hasElementPermission')
+            ->with($element, $user, ElementPermissions::VERSIONS_PERMISSION);
+
+        $repository = new VersionRepository(
+            $securityService,
+            $this->createMock(VersionResolverInterface::class),
+            $this->mcpCallContext,
+        );
+
+        $this->assertSame($element, $repository->getElementFromVersion($version, $user));
+    }
+
+    public function testElementFromVersionIsDeniedWithoutTheModulePermission(): void
+    {
+        $user = $this->createMock(UserInterface::class);
+        $version = $this->createVersionWithData($this->createMock(Concrete::class));
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('hasElementModulePermission')
+            ->willThrowException(new ForbiddenException('User does not have permission: objects'));
+        $securityService->expects($this->never())->method('hasElementPermission');
+
+        $repository = new VersionRepository(
+            $securityService,
+            $this->createMock(VersionResolverInterface::class),
+            $this->mcpCallContext,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $repository->getElementFromVersion($version, $user);
+    }
+
+    /**
+     * Version is final and its constructor needs the kernel: build it without the constructor.
+     */
+    private function createVersionWithData(Concrete $element): Version
+    {
+        /** @var Version $version */
+        $version = (new ReflectionClass(Version::class))->newInstanceWithoutConstructor();
+
+        return $version->setData($element);
     }
 
     /**

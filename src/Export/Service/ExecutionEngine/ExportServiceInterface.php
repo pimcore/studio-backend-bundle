@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Export\Service\ExecutionEngine;
 
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Export\MappedParameter\ExportFolderParameter;
 use Pimcore\Bundle\StudioBackendBundle\Export\MappedParameter\ExportParameter;
 use Pimcore\Model\UserInterface;
@@ -24,7 +26,7 @@ use Pimcore\Model\UserInterface;
 interface ExportServiceInterface
 {
     /**
-     * @throws InvalidArgumentException
+     * @throws ForbiddenException|InvalidArgumentException|InvalidElementTypeException
      */
     public function generateExportFileForElements(
         ExportParameter $exportParameter,
@@ -33,7 +35,7 @@ interface ExportServiceInterface
     ): int;
 
     /**
-     * @throws InvalidArgumentException
+     * @throws ForbiddenException|InvalidArgumentException|InvalidElementTypeException
      */
     public function generateExportFileForFolders(
         int $folderId,
