@@ -357,5 +357,4 @@ trait LabelResolverMockTrait
 
         return $definitionCacheResolver;
     }
-
 }

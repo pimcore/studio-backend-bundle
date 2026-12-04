@@ -25,9 +25,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguage
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
+use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
 use Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface;
-use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Psr\Log\NullLogger;
 
 /**
