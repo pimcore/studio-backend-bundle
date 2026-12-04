@@ -4,7 +4,9 @@
 
 This document is review context for automated Codex security checks and human reviewers. It does not configure or schedule a scanner. The caller must explicitly include it in the review context. Treat scenarios below as hypotheses to investigate, not confirmed vulnerabilities or proof that a control exists.
 
-Baseline: branch `2026.x`, commit `a0bfc2ca`, reviewed on 2026-12-04. Recheck implementation and deployment assumptions when reviewing later changes. This is a repository-level model, not an audit of a deployed Pimcore installation.
+This model applies across branches and releases; it is not tied to a fixed branch or commit. For each review, discover the features, dependencies and configuration present in the checked-out revision. Record the reviewed revision (and base/head commits for a diff review) in the review report, not as a fixed baseline in this document. This is a repository-level model, not an audit of a deployed Pimcore installation.
+
+Paths and symbols below are navigation hints and may differ or be absent in a given revision. Search for equivalent implementations before marking a scenario not applicable. Record why a feature is absent or unreachable; a missing named class alone is neither a vulnerability nor evidence that a control is missing. Apply the relevant threat scenarios to the actual implementation, including older or alternative authentication and permission mechanisms.
 
 In scope: this bundle's REST controllers, services, serializers, security voters and authenticators, embedded OAuth server, MCP runtime and management API, asynchronous jobs, storage access and configuration wiring. Follow calls into Pimcore, Generic Data Index, Symfony and other dependencies where needed to establish an exploit path. A dependency advisory alone does not demonstrate reachability here.
 
@@ -35,15 +37,15 @@ Model unauthenticated remote callers; authenticated editors with limited module,
 | User-controlled URL → outbound HTTP | Remote metadata must not enable private-network access or leak credentials | `src/OAuth/Client/CimdClientMetadataResolver.php`; inspect other HTTP callers in changed paths |
 | Backend → client/event/log output | Prevent secret, cross-user and restricted-field disclosure | `src/EventSubscriber/ApiExceptionSubscriber.php`, `src/Mercure/`, `src/Notification/`, `src/Response/` |
 
-Observed controls are starting points for verification, not blanket guarantees:
+Control checks below describe mechanisms to look for where the corresponding feature exists. Verify their presence and semantics in the reviewed revision; do not assume every branch implements them:
 
-- The supplied Studio firewall is stateful, uses the `pimcore_admin` context, configures login throttling, JSON login, an admin-token authenticator and 2FA handlers. Verify the host application's effective firewall and access-control ordering.
-- `SecurityService::getCurrentUser()` rejects a `TwoFactorTokenInterface` and checks pending session codes before its legacy session fallback. Element authorization, element-type module permission and publish/unpublish workflow denial are distinct checks; callers must apply the required combination.
-- `McpServerAccessResolver` distinguishes View, Access and Edit. Owner/admin status grants View/Edit, not implicit Access. Global sharing grants View/Access, not Edit. Service users are not treated as owners. These grants do not establish anonymous network access or replace content authorization.
-- `McpToolCallScopeGuard` inspects JSON-RPC tool calls, including batches. Its `null`/empty-scope behavior differs from limited nonempty scopes: trace how authenticators produce these values before judging scope bypasses. Verify tool read-only metadata against actual side effects.
-- OAuth endpoints and optional registration/metadata features have configuration gates. Check the effective settings and DI wiring, not just declared routes.
-- The CIMD resolver documents HTTPS enforcement, private-network blocking, redirect rejection, size/time caps and an optional host allowlist. Its insecure development option changes the threat boundary; production assumptions must be explicit.
-- Export downloads call `validateJobRun()` before retrieving an artifact. Trace that check to ownership and effective user permissions; guessing a job ID must not authorize access.
+- Inspect the Studio firewall's statefulness, security context, login throttling, authenticators and any 2FA handlers. Verify the host application's effective firewall and access-control ordering.
+- Trace `SecurityService::getCurrentUser()` or its equivalent through token storage and legacy session fallback. Where 2FA is supported, verify pending tokens and session codes cannot resolve to a fully authenticated user. Check element authorization, element-type module permission and publish/unpublish workflow denial separately; callers must apply the required combination.
+- Where MCP server grants exist, inspect `McpServerAccessResolver` or its equivalent for View, Access and Edit semantics. Verify explicit policy for owner/admin access, global sharing and service-user ownership. Configuration visibility must not silently imply tool invocation rights, and server grants must not replace content authorization.
+- Where MCP scopes exist, inspect `McpToolCallScopeGuard` or its equivalent for individual and batched JSON-RPC calls. Trace how authenticators produce `null`, empty and limited nonempty scopes before judging scope bypasses. Verify tool read-only metadata against actual side effects.
+- Where OAuth endpoints and optional registration/metadata features exist, check configuration gates and effective DI wiring, not just declared routes.
+- Where CIMD or other remote metadata fetching exists, verify HTTPS enforcement, private-network blocking, redirect policy, size/time caps and any host allowlist. Identify insecure development options and make production assumptions explicit.
+- Trace export artifact retrieval through `validateJobRun()` or its equivalent to ownership and effective user permissions; guessing a job ID must not authorize access.
 
 ## Prioritized security review scenarios
 
@@ -69,7 +71,7 @@ For all mutation scenarios, check that rejection occurs before the first durable
 
 ## Instructions for automated Codex reviews
 
-1. Read this model, repository instructions and the diff. Record the base/head commits and changed attack surfaces. Trace callers, security attributes/voters, service guards, DI registration and downstream sinks; security checks may live outside the changed file.
+1. Read this model, repository instructions and the diff. Record the reviewed revision, base/head commits when applicable, available features and relevant attack surfaces. For a full-revision review, inspect all applicable surfaces rather than requiring a diff. Trace callers, security attributes/voters, service guards, DI registration and downstream sinks; security checks may live outside the changed file.
 2. Select relevant threat IDs and state the least-privileged attacker, entry point, required configuration, controlled input, trust boundary and expected impact. Cover new routes and alternate paths to changed services, including jobs and MCP tools.
 3. Distinguish observed protections from assumptions. Missing controller annotations alone do not prove missing authorization; tests with mocked permission checks do not prove deployed enforcement. Validate the complete reachable path.
 4. Prefer existing tests and add targeted regression tests when fixing a confirmed issue. Include a permitted control case and a denied case with no side effects. Keep test fixtures local and use synthetic credentials. Do not contact production services, disclose real secrets or execute destructive payloads.
@@ -92,11 +94,11 @@ Open questions: <unverified assumptions, not counted as findings>
 
 ## Validation map and operational limits
 
-- Existing unit coverage lives under `tests/Unit/Security/`, `tests/Unit/Service/Security/`, `tests/Unit/OAuth/`, `tests/Unit/Mcp/`, `tests/Unit/ServiceUser/`, `tests/Unit/Asset/`, `tests/Unit/Export/` and `tests/Unit/DependencyInjection/`. Search the affected domain for additional tests rather than assuming this list is exhaustive.
-- In a prepared PHP environment, run `composer check-platform-reqs` and `vendor/bin/codecept run Unit --no-colors` from the repository root. See `tests/README.md` for the container workflow. Do not modify dependency constraints or disable security assertions to obtain a passing run.
-- Full HTTP/firewall, database, queue, storage and search behavior needs an integration application; inspect `tests/Api/` and its Docker configuration before running it. Unit mocks cannot validate route exposure or external infrastructure behavior.
+- Look for relevant unit coverage under `tests/Unit/Security/`, `tests/Unit/Service/Security/`, `tests/Unit/OAuth/`, `tests/Unit/Mcp/`, `tests/Unit/ServiceUser/`, `tests/Unit/Asset/`, `tests/Unit/Export/` and `tests/Unit/DependencyInjection/`. Confirm which directories exist and search the affected domain for equivalent or additional tests; this list is neither mandatory nor exhaustive.
+- Confirm the reviewed revision's documented toolchain and test commands first. For revisions using Codeception, in a prepared PHP environment run `composer check-platform-reqs` and `vendor/bin/codecept run Unit --no-colors` from the repository root. See `tests/README.md` for the container workflow. Do not modify dependency constraints or disable security assertions to obtain a passing run.
+- Full HTTP/firewall, database, queue, storage and search behavior needs an integration application; inspect `tests/Api/` and its Docker configuration where present, or the revision's equivalent integration setup, before running it. Unit mocks cannot validate route exposure or external infrastructure behavior.
 - Symfony PHPUnit Bridge deprecation policy can produce a nonzero exit even when assertions pass. Preserve and report that exit and the notices; do not silently relax the policy or conflate deprecations with security findings.
-- Resolve deployment questions explicitly: effective URL prefix/firewall order and public routes; CSRF/cookie/proxy settings; enabled OAuth and MCP modes; storage roots; outbound-network restrictions; worker identity and shared cache/lock topology. No production configuration was verified for this baseline.
+- Resolve deployment questions explicitly: effective URL prefix/firewall order and public routes; CSRF/cookie/proxy settings; enabled OAuth and MCP modes; storage roots; outbound-network restrictions; worker identity and shared cache/lock topology. This document does not establish that any production configuration has been verified.
 
 ## Maintenance and disclosure
 
