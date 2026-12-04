@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 
+use ArrayObject;
 use Codeception\Test\Unit;
 use PHPUnit\Framework\MockObject\MockObject;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectServiceInterface;
@@ -21,8 +22,10 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Schedule\Task;
 use Pimcore\Model\UserInterface;
 use RuntimeException;
+use Throwable;
 use function in_array;
 
 final class ReplaceServiceTest extends Unit
@@ -122,6 +125,64 @@ final class ReplaceServiceTest extends Unit
         $this->assertContains('create', $this->requested);
         $this->assertContains('save', $this->requested);
         $this->assertNotContains('publish', $this->requested);
+    }
+
+    public function testCopyStepReceivesTargetScheduledTasks(): void
+    {
+        $tasks = [new Task(), new Task()];
+        // shared by reference, so it also records calls made on a clone of the source
+        $record = new ArrayObject(['set' => [], 'receivers' => [], 'getCalls' => 0]);
+
+        $source = new class ($record) extends Concrete {
+            public function __construct(private readonly ArrayObject $record)
+            {
+            }
+
+            public function getLatestVersion(...$arguments): mixed
+            {
+                return null;
+            }
+
+            public function getScheduledTasks(): array
+            {
+                $this->record['getCalls'] = $this->record['getCalls'] + 1;
+
+                return [new Task()];
+            }
+
+            public function setScheduledTasks(array $scheduledTasks): static
+            {
+                $set = $this->record['set'];
+                $set[] = $scheduledTasks;
+                $this->record['set'] = $set;
+                $receivers = $this->record['receivers'];
+                $receivers[] = spl_object_id($this);
+                $this->record['receivers'] = $receivers;
+
+                return $this;
+            }
+        };
+
+        $target = $this->createMock(Concrete::class);
+        $target->method('isPublished')->willReturn(false);
+        $target->method('getScheduledTasks')->willReturn($tasks);
+
+        $objectService = $this->createMock(DataObjectServiceInterface::class);
+        $objectService->method('getDataObjectElement')
+            ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
+        $service = new ReplaceService($objectService, $this->securityService);
+
+        try {
+            $service->replaceContents(1, 2);
+        } catch (Throwable) {
+            // the core copy needs a booted kernel; only what happened before it matters here
+        }
+
+        $this->assertSame([$tasks], $record['set']);
+        // the tasks go to a distinct clone; the live source object is never touched
+        $this->assertCount(1, $record['receivers']);
+        $this->assertNotSame(spl_object_id($source), $record['receivers'][0]);
+        $this->assertSame(0, $record['getCalls']);
     }
 
     public function testFullyPermittedReplaceReachesCopyStep(): void
