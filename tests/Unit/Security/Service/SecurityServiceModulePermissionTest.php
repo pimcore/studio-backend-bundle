@@ -18,12 +18,14 @@ use Pimcore\Bundle\GenericDataIndexBundle\Service\Permission\ElementPermissionSe
 use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityService;
+use Pimcore\Bundle\StudioBackendBundle\Security\TwoFactor\PendingSessionCheckerInterface;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\Manager;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
@@ -83,7 +85,9 @@ final class SecurityServiceModulePermissionTest extends Unit
             $this->createMock(ElementPermissionServiceInterface::class),
             $this->createMock(AuthenticationResolverInterface::class),
             $this->createMock(TokenStorageInterface::class),
-            $this->createMock(Manager::class)
+            $this->createMock(Manager::class),
+            $this->createMock(PendingSessionCheckerInterface::class),
+            new RequestStack(),
         );
     }
 }
