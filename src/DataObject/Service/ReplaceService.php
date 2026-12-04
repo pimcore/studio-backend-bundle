@@ -62,7 +62,12 @@ final readonly class ReplaceService implements ReplaceServiceInterface
             if ($source->getLatestVersion()) {
                 $source = $source->getLatestVersion()->loadData();
                 $source->setPublished(false);
+            } else {
+                // do not mutate the (cached) live source object
+                $source = clone $source;
             }
+            // replacing contents keeps the target's own schedule; the source's tasks stay on the source
+            $source->setScheduledTasks($target->getScheduledTasks());
             /** @var User $user */
             (new DataObjectService($user))->copyContents($target, $source);
         } catch (Exception $e) {
