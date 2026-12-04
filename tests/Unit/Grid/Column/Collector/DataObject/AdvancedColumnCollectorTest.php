@@ -22,14 +22,18 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Schema\ColumnConfiguration;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\ClassDefinitionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\SystemColumnServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\TransformerLoaderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Util\ColumnFieldDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\SimpleField;
 use Pimcore\Bundle\StudioBackendBundle\ObjectBrick\Service\ObjectBrickServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyObjectRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Objectbricks;
 use Pimcore\Model\DataObject\ClassDefinition\Layout;
+use Pimcore\Model\DataObject\Objectbrick\Definition as BrickDefinition;
 use Pimcore\Model\UserInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * @internal
@@ -127,6 +131,126 @@ final class AdvancedColumnCollectorTest extends Unit
         $this->assertSame([], $relationFields[0]->getFields());
     }
 
+    public function testGetColumnConfigurationsTranslatesSimpleFieldNames(): void
+    {
+        $collector = $this->createCollector(
+            [
+                $this->createInput('available', 'class.product.label.available', false),
+                $this->createInput('plain', 'Plain title', false),
+            ],
+            translator: $this->createTranslator([
+                'class.product.label.available' => 'Available',
+            ])
+        );
+
+        $simpleFields = $this->getAdvancedConfig($collector)->getConfig()['simpleField'];
+
+        $this->assertSame(
+            ['available' => 'Available', 'plain' => 'Plain title'],
+            $this->extractFieldNames($simpleFields)
+        );
+    }
+
+    public function testGetColumnConfigurationsTranslatesTitlesWithTheAdminDomain(): void
+    {
+        $usedDomains = [];
+        $translator = $this->makeEmpty(TranslatorInterface::class, [
+            'trans' => static function (string $id, array $parameters = [], ?string $domain = null) use (&$usedDomains) {
+                $usedDomains[] = $domain;
+
+                return $id;
+            },
+        ]);
+
+        $collector = $this->createCollector(
+            [$this->createInput('available', 'class.product.label.available', false)],
+            translator: $translator
+        );
+
+        $this->getAdvancedConfig($collector);
+
+        $this->assertNotEmpty($usedDomains);
+        $this->assertSame(['admin'], array_values(array_unique($usedDomains)));
+    }
+
+    public function testGetColumnConfigurationsTranslatesRelationFieldNameAndNestedFieldNames(): void
+    {
+        $relation = new ManyToManyObjectRelation();
+        $relation->setName('related');
+        $relation->setTitle('class.product.label.related');
+        $relation->setClasses([['classes' => 'Product']]);
+
+        $relatedClass = new ClassDefinition();
+        $relatedClass->setId('PRD');
+
+        $classRepository = $this->makeEmpty(ClassDefinitionRepositoryInterface::class, [
+            'getClassDefinition' => $relatedClass,
+        ]);
+
+        $collector = $this->createCollector(
+            [$relation, $this->createInput('available', 'class.product.label.available', false)],
+            $classRepository,
+            translator: $this->createTranslator([
+                'class.product.label.related' => 'Related products',
+                'class.product.label.available' => 'Available',
+            ])
+        );
+
+        $relationFields = $this->getAdvancedConfig($collector)->getConfig()['relationField'];
+
+        $this->assertCount(1, $relationFields);
+        $this->assertSame('Related products', $relationFields[0]->getName());
+        $this->assertSame('Available', $this->extractFieldNames($relationFields[0]->getFields())['available']);
+    }
+
+    public function testGetColumnConfigurationsTranslatesClassificationStoreName(): void
+    {
+        $classificationStore = new Classificationstore();
+        $classificationStore->setName('csstore');
+        $classificationStore->setTitle('class.product.label.store');
+        $classificationStore->setStoreId(2);
+
+        $collector = $this->createCollector(
+            [$classificationStore],
+            translator: $this->createTranslator(['class.product.label.store' => 'Store'])
+        );
+
+        $simpleFields = $this->getAdvancedConfig($collector)->getConfig()['simpleField'];
+
+        $this->assertSame('Store', $this->extractFieldNames($simpleFields)['csstore']);
+    }
+
+    public function testGetColumnConfigurationsTranslatesObjectBrickFieldNames(): void
+    {
+        // setAllowedTypes() would try to load the brick definition from disk, so stub the getters instead
+        $brickField = $this->makeEmpty(Objectbricks::class, [
+            'getName' => 'bricks',
+            'getTitle' => 'class.product.label.bricks',
+            'getAllowedTypes' => ['PromoBrick'],
+        ]);
+
+        $brickDefinition = $this->makeEmpty(BrickDefinition::class, [
+            'getLayoutDefinitions' => $this->makeEmpty(Layout::class),
+        ]);
+
+        $brickInput = $this->createInput('brickField', 'class.product.label.brick-field', false);
+
+        $collector = $this->createCollector(
+            [$brickField],
+            objectBrickDefinitionResolver: $this->makeEmpty(DefinitionResolverInterface::class, [
+                'getByKey' => $brickDefinition,
+            ]),
+            objectBrickService: $this->makeEmpty(ObjectBrickServiceInterface::class, [
+                'getDataFields' => [new ColumnFieldDefinition($brickInput, ['PromoBrick'], false)],
+            ]),
+            translator: $this->createTranslator(['class.product.label.brick-field' => 'Brick field'])
+        );
+
+        $simpleFields = $this->getAdvancedConfig($collector)->getConfig()['simpleField'];
+
+        $this->assertSame('Brick field', $this->extractFieldNames($simpleFields)['bricks.PromoBrick.brickField']);
+    }
+
     private function createInput(string $name, string $title, bool $invisible): Input
     {
         $field = new Input();
@@ -143,6 +267,9 @@ final class AdvancedColumnCollectorTest extends Unit
     private function createCollector(
         array $children,
         ?ClassDefinitionRepositoryInterface $classRepository = null,
+        ?DefinitionResolverInterface $objectBrickDefinitionResolver = null,
+        ?ObjectBrickServiceInterface $objectBrickService = null,
+        ?TranslatorInterface $translator = null,
     ): AdvancedColumnCollector {
         $layout = $this->makeEmpty(Layout::class, [
             'getChildren' => $children,
@@ -156,11 +283,12 @@ final class AdvancedColumnCollectorTest extends Unit
             $this->makeEmpty(TransformerLoaderInterface::class, [
                 'loadTransformers' => [],
             ]),
-            $this->makeEmpty(DefinitionResolverInterface::class),
-            $this->makeEmpty(ObjectBrickServiceInterface::class),
+            $objectBrickDefinitionResolver ?? $this->makeEmpty(DefinitionResolverInterface::class),
+            $objectBrickService ?? $this->makeEmpty(ObjectBrickServiceInterface::class),
             $this->makeEmpty(SystemColumnServiceInterface::class, [
                 'getSystemColumnsForDataObjects' => [],
             ]),
+            $translator ?? $this->createTranslator(),
         );
 
         $collector->setClassId('CAR');
@@ -181,6 +309,16 @@ final class AdvancedColumnCollectorTest extends Unit
     }
 
     /**
+     * @param array<string, string> $translations
+     */
+    private function createTranslator(array $translations = []): TranslatorInterface
+    {
+        return $this->makeEmpty(TranslatorInterface::class, [
+            'trans' => static fn (string $id): string => $translations[$id] ?? $id,
+        ]);
+    }
+
+    /**
      * @param SimpleField[] $fields
      *
      * @return string[]
@@ -188,5 +326,20 @@ final class AdvancedColumnCollectorTest extends Unit
     private function extractFieldKeys(array $fields): array
     {
         return array_map(static fn (SimpleField $field) => $field->getKey(), $fields);
+    }
+
+    /**
+     * @param SimpleField[] $fields
+     *
+     * @return array<string, string> field key => name
+     */
+    private function extractFieldNames(array $fields): array
+    {
+        $names = [];
+        foreach ($fields as $field) {
+            $names[$field->getKey()] = $field->getName();
+        }
+
+        return $names;
     }
 }
