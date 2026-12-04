@@ -102,7 +102,6 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         ElementInterface $element,
         ?User $user = null
     ): void {
-        // without a user, the core permission checks pass for everything in CLI (worker) context
         $user = $this->resolveUser($user);
         if ($user === null) {
             return;
@@ -118,7 +117,6 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         $permission = $element instanceof Asset
             ? ElementPermissions::PUBLISH_PERMISSION
             : ElementPermissions::SAVE_PERMISSION;
-
         if (!$element->isAllowed($permission, $user)) {
             return;
         }

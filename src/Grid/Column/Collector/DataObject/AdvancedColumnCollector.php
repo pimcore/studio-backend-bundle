@@ -38,6 +38,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Objectbricks;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Relations\AbstractRelations;
 use Pimcore\Model\DataObject\ClassDefinition\Layout;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use function count;
 use function in_array;
 
@@ -54,6 +55,8 @@ final class AdvancedColumnCollector implements
     use UseFolderIdTrait;
     use UseUserTrait;
 
+    private const string TITLE_TRANSLATION_DOMAIN = 'admin';
+
     public function __construct(
         private readonly ClassDefinitionServiceInterface $classDefinitionService,
         private readonly ClassDefinitionRepositoryInterface $classRepository,
@@ -61,6 +64,7 @@ final class AdvancedColumnCollector implements
         private readonly DefinitionResolverInterface $objectBrickdefinitionResolver,
         private readonly ObjectBrickServiceInterface $objectBrickService,
         private readonly SystemColumnServiceInterface $systemColumnService,
+        private readonly TranslatorInterface $translator,
     ) {
     }
 
@@ -187,7 +191,7 @@ final class AdvancedColumnCollector implements
                 }
 
                 $simpleFields[] = new SimpleField(
-                    name: $definition->getTitle(),
+                    name: $this->translateTitle($definition->getTitle()),
                     key: $definition->getName(),
                 );
             }
@@ -199,7 +203,7 @@ final class AdvancedColumnCollector implements
     private function buildClassificationStoreField(Classificationstore $definition): SimpleField
     {
         return new SimpleField(
-            name: $definition->getTitle(),
+            name: $this->translateTitle($definition->getTitle()),
             key: $definition->getName(),
             config: [
                 'classificationStore' => true,
@@ -255,7 +259,7 @@ final class AdvancedColumnCollector implements
                 }
 
                 $fields[] = new SimpleField(
-                    name: $fieldDefinition->getTitle(),
+                    name: $this->translateTitle($fieldDefinition->getTitle()),
                     key: $brick->getName() . '.' . $brickType . '.' . $fieldDefinition->getName()
                 );
             }
@@ -313,7 +317,7 @@ final class AdvancedColumnCollector implements
         $fields = $this->intersectFieldsByKey($fieldsByClass);
 
         return new RelationField(
-            name: $definition->getTitle(),
+            name: $this->translateTitle($definition->getTitle()),
             key: $definition->getName(),
             classIds: $classIds,
             fields: $fields
@@ -375,5 +379,18 @@ final class AdvancedColumnCollector implements
         return $this->getDefaultFields(
             $this->collectSupportedDefinitions($filteredLayoutDefinitions->getChildren())
         );
+    }
+
+    /**
+     * Field titles of a class definition can be translation keys (e.g. `class.product.label.name`),
+     * the same way they are resolved in the admin translations everywhere else.
+     */
+    private function translateTitle(?string $title): string
+    {
+        if ($title === null || $title === '') {
+            return '';
+        }
+
+        return $this->translator->trans($title, [], self::TITLE_TRANSLATION_DOMAIN);
     }
 }
