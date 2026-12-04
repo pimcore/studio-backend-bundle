@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsage;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsageBaseItem;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsageItem;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -101,6 +102,12 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         ElementInterface $element,
         ?User $user = null
     ): void {
+        // without a user, the core permission checks pass for everything in CLI (worker) context
+        $user = $this->resolveUser($user);
+        if ($user === null) {
+            return;
+        }
+
         if (!$sourceElement->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
             || !$targetElement->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
         ) {
@@ -149,10 +156,23 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
                 throw new InvalidArgumentException('Invalid element type.'),
         };
 
-        $element->setUserModification(
-            $user === null ? $this->securityService->getCurrentUser()->getId() : $user->getId()
-        );
+        $element->setUserModification($user->getId());
         $element->save();
+    }
+
+    private function resolveUser(?User $user): ?User
+    {
+        if ($user !== null) {
+            return $user;
+        }
+
+        try {
+            $currentUser = $this->securityService->getCurrentUser();
+        } catch (UserNotFoundException) {
+            return null;
+        }
+
+        return $currentUser instanceof User ? $currentUser : null;
     }
 
     public function getElementById(
