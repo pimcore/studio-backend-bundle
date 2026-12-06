@@ -83,6 +83,8 @@ final class MailService implements MailServiceInterface
             try {
                 $mail = $this->toolResolver->getMail([$user->getEmail()], 'Pimcore lost password service');
                 $mail->setIgnoreDebugMode(true);
+                // The body holds a login credential (the reset link with its token), it must never reach email_log.
+                $mail->disableLogging();
                 $mail->addFrom($this->fromEmail);
                 $mail->text(sprintf(self::RESET_MAIL_TEXT, $loginUrl));
                 // The text holds a link the caller has a say in, it must never be compiled as a Twig template.
