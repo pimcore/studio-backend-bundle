@@ -53,6 +53,34 @@ final class MailServiceTest extends Unit
         $this->assertStringEndsWith(self::TEMPLATE_URL, $text, 'The link must reach the mail unchanged.');
     }
 
+    public function testResetPasswordMailDisablesLoggingBeforeSending(): void
+    {
+        $calls = [];
+        $mail = $this->createMock(Mail::class);
+        $mail->method('disableLogging')->willReturnCallback(
+            static function () use (&$calls, $mail): Mail {
+                $calls[] = 'disableLogging';
+
+                return $mail;
+            }
+        );
+        $mail->method('sendWithoutRendering')->willReturnCallback(
+            static function () use (&$calls, $mail): Mail {
+                $calls[] = 'sendWithoutRendering';
+
+                return $mail;
+            }
+        );
+
+        $this->createService($mail)->sendResetPasswordMail($this->createUser(), 'abc', self::TEMPLATE_URL);
+
+        $this->assertSame(
+            ['disableLogging', 'sendWithoutRendering'],
+            $calls,
+            'The reset mail holds a login token and must not be written to the e-mail log.'
+        );
+    }
+
     public function testFailureToSendDoesNotExposeTheCauseInTheApiMessage(): void
     {
         $cause = new RuntimeException('Route "secret-value-read-from-the-system" not found');
