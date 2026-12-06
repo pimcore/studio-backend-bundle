@@ -3,6 +3,9 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.3.9
+- [Users] Changed: the reset-password mail is no longer written to the e-mail log, because its link contains a login
+  token. It can no longer be read or resent from the e-mail log. We recommend deleting existing e-mail log entries with
+  the subject `Pimcore lost password service`, as they may contain login links.
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
   spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
