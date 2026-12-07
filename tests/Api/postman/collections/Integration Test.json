@@ -181,7 +181,7 @@
 													"",
 													"pm.test(\"Check Response message\", function () {",
 													"    var jsonData = pm.response.json();",
-													"    pm.expect(jsonData.message).to.contains(\"Could not save user\")",
+													"    pm.expect(jsonData.message).to.eql(\"Database error, see logs for details\")",
 													"});"
 												],
 												"type": "text/javascript",
