@@ -28,9 +28,6 @@ use Pimcore\Bundle\StudioBackendBundle\User\Schema\UpdateUserProfile;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\CacheKeys;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
-use Symfony\Component\Security\Core\Validator\Constraints\UserPassword;
-use Symfony\Component\Validator\Validator\ValidatorInterface;
-use function count;
 use function sprintf;
 use function strlen;
 
@@ -46,7 +43,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
         private UserRepositoryInterface $userRepository,
         private UpdateServiceInterface $updateService,
         private UserPerspectiveServiceInterface $userPerspectiveService,
-        private ValidatorInterface $validator,
+        private OldPasswordServiceInterface $oldPasswordService,
     ) {
     }
 
@@ -59,6 +56,13 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
 
         if ($user->isAdmin() && !$this->securityService->getCurrentUser()->isAdmin()) {
             throw new ForbiddenException('Only admin can update admin user');
+        }
+
+        // the password reset goes to the email: the own one needs the current password
+        if ($this->securityService->getCurrentUser()->getId() === $user->getId()
+            && $this->isEmailChanged($updateUserParameter->getEmail(), $user)
+        ) {
+            $this->oldPasswordService->validateEmailChange($updateUserParameter->getOldPassword());
         }
 
         if ($this->securityService->getCurrentUser()->isAdmin()) {
@@ -115,6 +119,10 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
      */
     public function updateUserProfile(User $user, UpdateUserProfile $params): void
     {
+        if ($this->isEmailChanged($params->getEmail(), $user)) {
+            $this->oldPasswordService->validateEmailChange($params->getOldPassword());
+        }
+
         $user->setFirstName($params->getFirstName());
         $user->setLastName($params->getLastName());
         $user->setEmail($params->getEmail());
@@ -157,9 +165,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
             throw new InvalidArgumentException('Passwords have to be at least 10 characters long');
         }
 
-        if ($updateParameter->getOldPassword() !== null) {
-            $this->validateOldPassword($updateParameter, $user);
-        }
+        $this->oldPasswordService->validate($updateParameter, $user);
 
         $passwordHash = $this->authenticationResolver->getPasswordHash(
             $user->getName(),
@@ -168,6 +174,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
 
         $user->setPassword($passwordHash);
         $this->userRepository->updateUser($user);
+        $this->oldPasswordService->passwordChanged($user);
     }
 
     /**
@@ -180,6 +187,14 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
     }
 
     /**
+     * No email and an empty one are the same.
+     */
+    private function isEmailChanged(?string $email, UserInterface $user): bool
+    {
+        return (string) $email !== (string) $user->getEmail();
+    }
+
+    /**
      * @throws ForbiddenException
      */
     private function denyForNonAdminUnlessOwnAccount(UserInterface $target, string $message): void
@@ -188,22 +203,6 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
 
         if (!$currentUser->isAdmin() && $currentUser->getId() !== $target->getId()) {
             throw new ForbiddenException($message);
-        }
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    private function validateOldPassword(UpdatePasswordParameter $parameter, UserInterface $user): void
-    {
-        $errors = $this->validator->validate($parameter->getOldPassword(), [new UserPassword()]);
-        if (count($errors) > 0) {
-            throw new InvalidArgumentException('Old password is incorrect');
-        }
-
-        /** @var User $user */
-        if ($this->authenticationResolver->verifyPassword($user, $parameter->getPassword())) {
-            throw new InvalidArgumentException('New password cannot be the same as the old password');
         }
     }
 

@@ -17,24 +17,33 @@ use JsonException;
 use Pimcore\Bundle\StudioBackendBundle\Authorization\Controller\TokenLoginController;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\AccessDeniedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NoRequestException;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordServiceInterface;
 use Pimcore\Security\User\User;
 use Pimcore\Tool\Authentication;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
-use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Http\Authenticator\AbstractAuthenticator;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
 use Symfony\Component\Security\Http\Authenticator\Passport\Passport;
 use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPassport;
+use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
 use function sprintf;
 
 /**
  * @internal
  */
-class AdminTokenAuthenticator extends AbstractAuthenticator
+class AdminTokenAuthenticator extends AbstractAuthenticator implements EventSubscriberInterface
 {
+    private const string TOKEN_LOGIN_USER_ATTRIBUTE = '_pimcore_studio_token_login_user';
+
+    public function __construct(private readonly OldPasswordServiceInterface $oldPasswordService)
+    {
+    }
+
     /**
      *  @throws InvalidArgumentException
      */
@@ -79,16 +88,35 @@ class AdminTokenAuthenticator extends AbstractAuthenticator
     public function onAuthenticationSuccess(Request $request, TokenInterface $token, string $firewallName): ?Response
     {
         $securityUser = $token->getUser();
-        if (!$securityUser instanceof UserInterface) {
+        if (!$securityUser instanceof User) {
             throw new AccessDeniedException(
                 sprintf(
                     'Invalid user object. User has to be instance of %s',
-                    UserInterface::class
+                    User::class
                 )
             );
         }
 
+        $request->attributes->set(self::TOKEN_LOGIN_USER_ATTRIBUTE, (int) $securityUser->getUser()->getId());
+
         return null;
+    }
+
+    public static function getSubscribedEvents(): array
+    {
+        // after Symfony's session strategy (priority 0), which may drop the session data on login
+        return [LoginSuccessEvent::class => ['onLoginSuccess', -10]];
+    }
+
+    /**
+     * @throws NoRequestException
+     */
+    public function onLoginSuccess(LoginSuccessEvent $event): void
+    {
+        $userId = $event->getRequest()->attributes->get(self::TOKEN_LOGIN_USER_ATTRIBUTE);
+        if ($userId !== null) {
+            $this->oldPasswordService->markTokenLogin($userId);
+        }
     }
 
     /**

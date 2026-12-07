@@ -18,6 +18,7 @@ use OpenApi\Attributes\Put;
 use OpenApi\Attributes\RequestBody;
 use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ParseException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\DefaultResponses;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\SuccessResponse;
@@ -51,7 +52,7 @@ final class UpdateProfileController extends AbstractApiController
     }
 
     /**
-     * @throws DatabaseException|ParseException
+     * @throws DatabaseException|InvalidArgumentException|ParseException
      */
     #[Route('/user/update-profile', name: 'pimcore_studio_api_user_update_profile', methods: ['PUT'])]
     #[Put(

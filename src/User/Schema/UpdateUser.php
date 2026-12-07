@@ -97,12 +97,24 @@ final readonly class UpdateUser
         private array $perspectives = [],
         #[Property(description: 'Theme of the User', type: 'string', example: 'default')]
         private string $theme = 'default',
+        #[Property(
+            description: 'Current password of the logged-in user, needed to change the own email.',
+            type: 'string',
+            example: null,
+            nullable: true
+        )]
+        private ?string $oldPassword = null,
     ) {
     }
 
     public function getEmail(): ?string
     {
         return $this->email;
+    }
+
+    public function getOldPassword(): ?string
+    {
+        return $this->oldPassword;
     }
 
     public function getFirstname(): ?string

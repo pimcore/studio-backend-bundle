@@ -63,6 +63,13 @@ final readonly class UpdateUserProfile
         private array $keyBindings,
         #[Property(description: 'Theme of the User', type: 'string', example: 'default')]
         private string $theme = 'default',
+        #[Property(
+            description: 'Current password of the user, needed to change the email.',
+            type: 'string',
+            example: null,
+            nullable: true
+        )]
+        private ?string $oldPassword = null,
     ) {
     }
 
@@ -94,6 +101,11 @@ final readonly class UpdateUserProfile
     public function getTheme(): string
     {
         return $this->theme;
+    }
+
+    public function getOldPassword(): ?string
+    {
+        return $this->oldPassword;
     }
 
     public function isWelcomeScreen(): bool
