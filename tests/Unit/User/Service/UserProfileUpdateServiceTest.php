@@ -96,6 +96,7 @@ final class UserProfileUpdateServiceTest extends Unit
         }
 
         $this->assertSame(self::STORED_EMAIL, $user->getEmail());
+        $this->assertNull($user->getFirstname());
         $this->assertSame(0, $this->saved);
     }
 
@@ -147,18 +148,51 @@ final class UserProfileUpdateServiceTest extends Unit
         $this->assertSame(1, $this->saved);
     }
 
-    public function testEmailIsNotRemovedWithoutTheCurrentPassword(): void
+    /**
+     * @dataProvider changedEmails
+     */
+    public function testEveryEmailChangeInTheProfileNeedsTheCurrentPassword(?string $stored, ?string $sent): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $user = $this->createUser($stored);
 
-        $this->createService()->updateUserProfile($this->createUser(self::STORED_EMAIL), $this->createParams(null));
+        try {
+            $this->createService()->updateUserProfile($user, $this->createParams($sent));
+            $this->fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame(self::REQUIRED, $exception->getMessage());
+        }
+
+        $this->assertSame($stored, $user->getEmail());
+        $this->assertNull($user->getFirstname());
+        $this->assertSame(0, $this->saved);
     }
 
-    public function testFirstEmailIsNotSetWithoutTheCurrentPassword(): void
+    public static function changedEmails(): array
     {
-        $this->expectException(InvalidArgumentException::class);
+        return [
+            'removed' => [self::STORED_EMAIL, null],
+            'emptied' => [self::STORED_EMAIL, ''],
+            'first one set' => [null, self::NEW_EMAIL],
+            'only the case differs' => [self::STORED_EMAIL, 'Test@example.com'],
+        ];
+    }
 
-        $this->createService()->updateUserProfile($this->createUser(null), $this->createParams(self::NEW_EMAIL));
+    public function testProfileKeepsTheEmailWithAWrongPassword(): void
+    {
+        $user = $this->createUser(self::STORED_EMAIL);
+
+        try {
+            $this->createService()->updateUserProfile(
+                $user,
+                $this->createParams(self::NEW_EMAIL, 'not-the-current-password')
+            );
+            $this->fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame('Current password is incorrect', $exception->getMessage());
+        }
+
+        $this->assertSame(self::STORED_EMAIL, $user->getEmail());
+        $this->assertSame(0, $this->saved);
     }
 
     public function testEmailIsChangedWithTheCurrentPassword(): void

@@ -25,6 +25,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\Security\Core\Validator\Constraints\UserPassword;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
@@ -148,6 +149,22 @@ final class OldPasswordServiceTest extends Unit
         $this->expectNotToPerformAssertions();
     }
 
+    public function testEmailChangeChecksTheSentValueAgainstTheUserPassword(): void
+    {
+        $checked = [];
+        $validator = $this->makeEmpty(ValidatorInterface::class, [
+            'validate' => static function (mixed $value, mixed $constraints) use (&$checked): ConstraintViolationList {
+                $checked[] = [$value, array_map(get_class(...), $constraints)];
+
+                return new ConstraintViolationList();
+            },
+        ]);
+
+        $this->createService(validator: $validator)->validateEmailChange(self::CURRENT_PASSWORD);
+
+        $this->assertSame([[self::CURRENT_PASSWORD, [UserPassword::class]]], $checked);
+    }
+
     /**
      * @dataProvider wrongOldPasswords
      */
@@ -217,7 +234,8 @@ final class OldPasswordServiceTest extends Unit
         int $currentUserId = self::OWN_ID,
         bool $allowed = false,
         bool $isCurrentPassword = false,
-        ?ConstraintViolationList $violations = null
+        ?ConstraintViolationList $violations = null,
+        ?ValidatorInterface $validator = null
     ): OldPasswordService {
         $currentUser = $this->makeEmpty(UserInterface::class, [
             'getId' => $currentUserId,
@@ -233,7 +251,7 @@ final class OldPasswordServiceTest extends Unit
             $this->makeEmpty(AuthenticationResolverInterface::class, ['verifyPassword' => $isCurrentPassword]),
             $requestStack,
             $this->makeEmpty(SecurityServiceInterface::class, ['getCurrentUser' => $currentUser]),
-            $this->makeEmpty(ValidatorInterface::class, [
+            $validator ?? $this->makeEmpty(ValidatorInterface::class, [
                 'validate' => $violations ?? new ConstraintViolationList(),
             ]),
         );
