@@ -68,7 +68,7 @@ tests, and documentation across file boundaries.
 
 ### Security-sensitive changes
 
-- Consult the [Studio Backend threat model](docs/security/threat-model.md) for the trust
+- Consult the [Studio Backend threat model](doc/security/threat-model.md) for the trust
   boundaries affected by the diff. Verify the controls and configuration
   against the reviewed branch.
 - Trace the initiating identity from the effective Symfony authentication
