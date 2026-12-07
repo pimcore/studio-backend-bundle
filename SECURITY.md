@@ -8,7 +8,7 @@ Avoid sharing vulnerability details in public issues, pull requests, or discussi
 
 ## Threat model
 
-The [Studio Backend threat model](threat-model.md) describes the bundle's
+The [Studio Backend threat model](docs/security/threat-model.md) describes the bundle's
 trust boundaries and security review checks. Use it when reviewing
 security-sensitive changes and verify the relevant controls against the
 branch under review.
