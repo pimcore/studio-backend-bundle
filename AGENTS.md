@@ -1,0 +1,83 @@
+# Pimcore Studio Backend Bundle
+
+## Review guidelines
+
+Apply these guidelines to changes in PHP or in the bundle's runtime behaviour.
+Follow affected callers, Symfony configuration, request and response schemas,
+tests, and documentation across file boundaries.
+
+### Findings
+
+- Use the PR title, description, and discussion to understand the intended
+  behaviour. Verify it against the diff and relevant repository code.
+- Report actionable issues introduced or exposed by the PR, including P2
+  findings with concrete impact. Anchor each finding to the narrowest relevant
+  changed line range. Explain what fails, under which conditions, and how to
+  address it. State material verification gaps in the summary.
+- Skip unrelated legacy issues, formatting, and routine diagnostics covered
+  by CI. Report correctness, security, and compatibility defects even when
+  static analysis passes.
+
+### Behaviour and API compatibility
+
+- Check the original failure across affected routes, callers, and execution
+  paths. Keep shared rules in the service, hydrator, or other component that
+  owns them. Flag duplicated rules when their behaviour can diverge.
+- Compare OpenAPI declarations with actual request validation, serialization,
+  responses, and errors. Check status codes, required fields, nullability,
+  DTO shapes, and events. Name the affected Studio client or integration
+  when reporting a compatibility break.
+- For persisted or cached data, follow write, rename, and delete paths through
+  cleanup and invalidation. Verify what later requests and workers see.
+  Check that PHP validation matches persisted constraints, including character
+  versus byte limits.
+- For observable changes, check the relevant API documentation or the
+  [upgrade notes](doc/02_Installation_and_Configuration/05_Upgrade.md) on the
+  target branch. For schema changes, check fresh installation and upgrade paths.
+
+### Regression tests
+
+- Check that the regression test would fail on the previous implementation.
+  Inspect the Codeception suite, fixtures, and required services, including
+  database setup for tests that persist data. Use the narrowest layer that
+  exercises the actual failure, with API coverage when the HTTP contract or
+  framework wiring is the behaviour under test.
+- Check assertions for the observable result and resulting state. For
+  permission changes, look for allowed and denied cases with appropriately
+  scoped users. Distinguish tests inspected from tests actually executed.
+
+### PHP and Symfony
+
+- Require `declare(strict_types=1);` in new PHP files and typed signatures
+  compatible with inherited and public contracts. Follow the PHP and dependency
+  constraints in the target branch's `composer.json`.
+- Use the narrowest visibility. Prefer final classes, `@internal` for new
+  classes outside the public API, interface dependencies, constructor
+  injection, and `readonly` where the lifecycle permits it.
+- Declare new public constants only in interfaces. Check compatibility before
+  proposing to move or remove an existing public constant. Prefer enums for
+  closed sets and immutable value objects for internal invariants while
+  preserving public boundary contracts.
+- Use guard clauses and explicit checks where PHP would conflate distinct
+  values. Catch specific exceptions where recovery is possible and preserve
+  the original when wrapping it. Reserve `Throwable` for boundaries that
+  deliberately handle all failures.
+- Bind DBAL values as parameters. Validate or allowlist dynamic identifiers
+  and quote them with `quoteIdentifier()`. Keep a single placeholder style
+  per query.
+
+### Security-sensitive changes
+
+- Consult the [Studio Backend threat model](doc/security/threat-model.md) for the trust
+  boundaries affected by the diff. Verify the controls and configuration
+  against the reviewed branch.
+- Trace the initiating identity from the effective Symfony authentication
+  path to the permission check and final response or side effect. For element
+  operations, check the target, action, workspace, and relevant source and
+  destination permissions. Include batch, asynchronous, or alternate entry
+  points where they share the changed behaviour.
+- For OAuth, MCP, uploads, downloads, exports, or other sensitive boundaries,
+  check the relevant scope, validation, and disclosure rules where the feature
+  exists on the target branch. Describe the affected path and concrete impact.
+  Request maintainer review for material security assumptions that remain
+  unverified.

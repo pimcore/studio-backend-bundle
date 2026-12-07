@@ -22,13 +22,19 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverI
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Hydrator\ElementUsageHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Document\Folder;
+use Pimcore\Model\Document\Hardlink;
+use Pimcore\Model\Document\Link;
+use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use function in_array;
 
 /**
  * @internal
@@ -150,6 +156,319 @@ final class ElementUsageServiceTest extends Unit
 
         $this->assertSame([], $calls);
         $this->assertFalse($saved);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedConcreteWithoutPublishPermissionIsNotRewritten(): void
+    {
+        $user = new User();
+        $dependent = $this->makeCustomDependent(Concrete::class, ['save'], true, $saved, $checks);
+        $service = $this->createService(
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'rewriteIds' => static function (): never {
+                    self::fail('rewriteIds must not be called without publish permission on a published element');
+                },
+            ]),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, $user);
+
+        $this->assertFalse($saved);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedPageWithoutPublishPermissionIsNotRewritten(): void
+    {
+        $user = new User();
+        $dependent = $this->makeCustomDependent(Page::class, ['save'], true, $saved, $checks);
+        $service = new ElementUsageService(
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementUsageHydratorInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(DocumentServiceResolverInterface::class, [
+                'rewriteIds' => static function (): never {
+                    self::fail('a published page must not be rewritten without publish permission');
+                },
+            ]),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, $user);
+
+        $this->assertFalse($saved);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedConcreteWithPublishPermissionIsRewrittenAndSaved(): void
+    {
+        $user = new User();
+        $dependent = $this->makeCustomDependent(Concrete::class, ['save', 'publish'], true, $saved, $checks);
+        $service = $this->createService(
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'rewriteIds' => static fn (Concrete $element, array $config): Concrete => $element,
+            ]),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, $user);
+
+        $this->assertTrue($saved);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testUnpublishedConcreteNeedsOnlySavePermission(): void
+    {
+        $user = new User();
+        $dependent = $this->makeCustomDependent(Concrete::class, ['save'], false, $saved, $checks);
+        $service = $this->createService(
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'rewriteIds' => static fn (Concrete $element, array $config): Concrete => $element,
+            ]),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, $user);
+
+        $this->assertTrue($saved);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPermissionChecksOnDependentCarryTheUser(): void
+    {
+        $user = new User();
+        $dependent = $this->makeCustomDependent(Concrete::class, ['save', 'publish'], true, $saved, $checks);
+        $service = $this->createService(
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'rewriteIds' => static fn (Concrete $element, array $config): Concrete => $element,
+            ]),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, $user);
+
+        $this->assertNotEmpty($checks);
+        foreach ($checks as [$type, $checkedUser]) {
+            $this->assertSame($user, $checkedUser, 'permission ' . $type . ' must be checked for the job owner');
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testDependentWithoutSavePermissionIsSkipped(): void
+    {
+        $user = new User();
+        $dependent = $this->makeCustomDependent(Concrete::class, [], false, $saved, $checks);
+        $service = $this->createService(
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'rewriteIds' => static function (): never {
+                    self::fail('rewriteIds must not be called without save permission');
+                },
+            ]),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, $user);
+
+        $this->assertFalse($saved);
+        $this->assertNotEmpty($checks);
+        foreach ($checks as [, $checkedUser]) {
+            $this->assertSame($user, $checkedUser);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testAssetDependentIsCheckedWithPublishPermission(): void
+    {
+        $user = new User();
+        $dependent = $this->makeCustomDependent(Asset::class, ['save'], true, $saved, $checks);
+        $service = new ElementUsageService(
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementUsageHydratorInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(AssetServiceResolverInterface::class, [
+                'rewriteIds' => static function (): never {
+                    self::fail('an asset must not be rewritten with only the save permission');
+                },
+            ]),
+            $this->makeEmpty(DocumentServiceResolverInterface::class),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, $user);
+
+        $this->assertFalse($saved);
+        $this->assertContains(['publish', $user], $checks);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedLinkWithoutPublishPermissionIsNotRewritten(): void
+    {
+        $this->assertDocumentNotRewritten(Link::class);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedHardlinkWithoutPublishPermissionIsNotRewritten(): void
+    {
+        $this->assertDocumentNotRewritten(Hardlink::class);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedLinkWithPublishPermissionIsSaved(): void
+    {
+        $this->assertDocumentRewritten(Link::class, ['save', 'publish']);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPublishedHardlinkWithPublishPermissionIsSaved(): void
+    {
+        $this->assertDocumentRewritten(Hardlink::class, ['save', 'publish']);
+    }
+
+    /**
+     * Guard: folders have no publish state, only save is needed.
+     *
+     * @throws Exception
+     */
+    public function testFolderNeedsOnlySavePermission(): void
+    {
+        $this->assertDocumentRewritten(Folder::class, ['save']);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testMissingCurrentUserDoesNothing(): void
+    {
+        $dependent = $this->makeCustomDependent(Concrete::class, ['save', 'publish'], true, $saved, $checks);
+        $service = new ElementUsageService(
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementUsageHydratorInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => static function (): never {
+                    throw new UserNotFoundException();
+                },
+            ]),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(DocumentServiceResolverInterface::class),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'rewriteIds' => static function (): never {
+                    self::fail('nothing may be rewritten without a user');
+                },
+            ]),
+        );
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent);
+
+        $this->assertFalse($saved);
+    }
+
+    /**
+     * @param class-string $class
+     *
+     * @throws Exception
+     */
+    private function assertDocumentNotRewritten(string $class): void
+    {
+        $dependent = $this->makeCustomDependent($class, ['save'], true, $saved, $checks);
+        $service = $this->createDocumentService(static function (): never {
+            self::fail('a published document must not be rewritten without publish permission');
+        });
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, new User());
+
+        $this->assertFalse($saved);
+    }
+
+    /**
+     * @param class-string $class
+     * @param string[] $granted
+     *
+     * @throws Exception
+     */
+    private function assertDocumentRewritten(string $class, array $granted): void
+    {
+        $dependent = $this->makeCustomDependent($class, $granted, true, $saved, $checks);
+        $service = $this->createDocumentService(static fn (object $element, array $config): object => $element);
+
+        $service->replaceElementUsage($this->makeObject(14, true), $this->makeObject(13, true), $dependent, new User());
+
+        $this->assertTrue($saved);
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function createDocumentService(callable $rewriteIds): ElementUsageService
+    {
+        return new ElementUsageService(
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class),
+            $this->makeEmpty(ElementUsageHydratorInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(DocumentServiceResolverInterface::class, ['rewriteIds' => $rewriteIds]),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class),
+        );
+    }
+
+    /**
+     * @param class-string $class
+     * @param string[] $granted
+     *
+     * @throws Exception
+     */
+    private function makeCustomDependent(
+        string $class,
+        array $granted,
+        bool $published,
+        ?bool &$saved,
+        ?array &$checks
+    ): object {
+        $saved = false;
+        $checks = [];
+        $element = null;
+
+        $element = $this->makeEmpty($class, [
+            'getId' => 6,
+            'isPublished' => $published,
+            'isAllowed' => static function (string $type, ?User $user = null) use (&$checks, $granted): bool {
+                $checks[] = [$type, $user];
+
+                return in_array($type, $granted, true);
+            },
+            'save' => static function () use (&$saved, &$element): object {
+                $saved = true;
+
+                return $element;
+            },
+        ]);
+
+        return $element;
     }
 
     /**

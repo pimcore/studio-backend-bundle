@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsage;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsageBaseItem;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsageItem;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -39,7 +40,9 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\AbstractObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
@@ -99,6 +102,11 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         ElementInterface $element,
         ?User $user = null
     ): void {
+        $user = $this->resolveUser($user);
+        if ($user === null) {
+            return;
+        }
+
         if (!$sourceElement->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
             || !$targetElement->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
         ) {
@@ -109,8 +117,17 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         $permission = $element instanceof Asset
             ? ElementPermissions::PUBLISH_PERMISSION
             : ElementPermissions::SAVE_PERMISSION;
-
         if (!$element->isAllowed($permission, $user)) {
+            return;
+        }
+
+        // saving a published element changes it live, which requires the publish permission
+        // (document folders have no published state)
+        if (($element instanceof Concrete
+                || ($element instanceof Document && !$element instanceof DocumentFolder))
+            && $element->isPublished()
+            && !$element->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)
+        ) {
             return;
         }
 
@@ -137,10 +154,23 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
                 throw new InvalidArgumentException('Invalid element type.'),
         };
 
-        $element->setUserModification(
-            $user === null ? $this->securityService->getCurrentUser()->getId() : $user->getId()
-        );
+        $element->setUserModification($user->getId());
         $element->save();
+    }
+
+    private function resolveUser(?User $user): ?User
+    {
+        if ($user !== null) {
+            return $user;
+        }
+
+        try {
+            $currentUser = $this->securityService->getCurrentUser();
+        } catch (UserNotFoundException) {
+            return null;
+        }
+
+        return $currentUser instanceof User ? $currentUser : null;
     }
 
     public function getElementById(
