@@ -59,12 +59,18 @@ final readonly class UpdateUserParameter
         private string $theme = 'default',
         #[Length(max: UserWelcomeScreen::MAX_TARGET_LENGTH)]
         private ?string $welcomeScreenTarget = null,
+        private ?string $oldPassword = null,
     ) {
     }
 
     public function getEmail(): ?string
     {
         return $this->email;
+    }
+
+    public function getOldPassword(): ?string
+    {
+        return $this->oldPassword;
     }
 
     public function getFirstname(): ?string

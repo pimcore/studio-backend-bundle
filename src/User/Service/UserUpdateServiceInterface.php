@@ -13,9 +13,10 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\User\Service;
 
-use Pimcore\Bundle\GenericDataIndexBundle\Exception\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NoRequestException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ParseException;
@@ -31,17 +32,17 @@ use Pimcore\Model\User;
 interface UserUpdateServiceInterface
 {
     /**
-     * @throws NotFoundException|DatabaseException|ForbiddenException|ParseException
+     * @throws NotFoundException|DatabaseException|ForbiddenException|InvalidArgumentException|ParseException
      */
     public function updateUserById(UpdateUserParameter $updateUserParameter, int $userId): void;
 
     /**
-     * @throws DatabaseException|ParseException
+     * @throws DatabaseException|InvalidArgumentException|ParseException
      */
     public function updateUserProfile(User $user, UpdateUserProfile $params): void;
 
     /**
-     * @throws NotFoundException|DatabaseException|ForbiddenException|InvalidArgumentException
+     * @throws NotFoundException|DatabaseException|ForbiddenException|InvalidArgumentException|NoRequestException
      */
     public function updatePasswordById(UpdatePasswordParameter $updateParameter, int $userId): void;
 
