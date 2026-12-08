@@ -302,6 +302,15 @@ The following steps are necessary during updating to newer versions.
 > answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
 > Connect (SSO) login.
 ## Upgrade to 2026.3.9
+- [Users] Changed: `PUT /user/{id}/password` for the own account requires `oldPassword` and returns `422` without it.
+  Clients which change the password of the logged-in user must send the current password, also for administrators and
+  users with the `users` permission. It is not needed for the password of another user and for the first password change
+  of a session opened with `POST /login/token` (password reset, invitation and login links).
+- [Users] Changed: `PUT /user/update-profile` and `PUT /user/{id}` for the own account return `422` and change nothing
+  when the `email` differs from the stored one and `oldPassword` is missing or wrong. Clients which change the email of
+  the logged-in user must send the current password, also for administrators and users with the `users` permission. A
+  session opened with `POST /login/token` needs it too; set a password first. Saving with the stored email needs no
+  password, and changing the email of another user works as before.
 - [Users] Changed: the reset-password mail is no longer written to the e-mail log, because its link contains a login
   token. It can no longer be read or resent from the e-mail log. We recommend deleting existing e-mail log entries with
   the subject `Pimcore lost password service`, as they may contain login links.

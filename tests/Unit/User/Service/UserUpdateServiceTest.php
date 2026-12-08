@@ -28,12 +28,15 @@ use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UpdateUserParameter;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\PermissionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\UpdateUserProfile;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordService;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateService;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserPerspectiveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserUpdateService;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
@@ -275,6 +278,49 @@ final class UserUpdateServiceTest extends Unit
         $this->assertSame('hashed-password', $target->getPassword());
     }
 
+    public function testPasswordIsNotSavedWhenTheOldPasswordRulesRefuseIt(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false);
+        $changed = 0;
+        $service = $this->createPasswordService(
+            $target,
+            $this->createNonAdmin(id: 42),
+            $this->makeEmpty(OldPasswordServiceInterface::class, [
+                'validate' => static fn () => throw new InvalidArgumentException('Old password is required'),
+                'passwordChanged' => static function () use (&$changed): void {
+                    ++$changed;
+                },
+            ])
+        );
+
+        try {
+            $service->updatePasswordById($this->createPasswordParams(), 42);
+            $this->fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException) {
+            $this->assertNull($target->getPassword());
+            $this->assertSame(0, $changed);
+        }
+    }
+
+    public function testSavedPasswordIsReportedToTheOldPasswordRules(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false);
+        $changed = [];
+        $service = $this->createPasswordService(
+            $target,
+            $this->createNonAdmin(id: 42),
+            $this->makeEmpty(OldPasswordServiceInterface::class, [
+                'passwordChanged' => static function (UserInterface $user) use (&$changed): void {
+                    $changed[] = $user->getPassword();
+                },
+            ])
+        );
+
+        $service->updatePasswordById($this->createPasswordParams(), 42);
+
+        $this->assertSame(['hashed-password'], $changed);
+    }
+
     public function testAdminCanUpdatePasswordOfAnotherUser(): void
     {
         $target = $this->createTargetUser(isAdmin: false);
@@ -357,8 +403,11 @@ final class UserUpdateServiceTest extends Unit
         return new UpdatePasswordParameter('very-long-password-1', 'very-long-password-1', null);
     }
 
-    private function createPasswordService(User $targetUser, UserInterface $currentUser): UserUpdateService
-    {
+    private function createPasswordService(
+        User $targetUser,
+        UserInterface $currentUser,
+        ?OldPasswordServiceInterface $oldPasswordService = null
+    ): UserUpdateService {
         $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
             'getCurrentUser' => $currentUser,
         ]);
@@ -381,7 +430,7 @@ final class UserUpdateServiceTest extends Unit
                 $securityService,
             ),
             $this->makeEmpty(UserPerspectiveServiceInterface::class),
-            $this->makeEmpty(ValidatorInterface::class),
+            $oldPasswordService ?? $this->makeEmpty(OldPasswordServiceInterface::class),
         );
     }
 
@@ -474,7 +523,14 @@ final class UserUpdateServiceTest extends Unit
             ]),
             $updateService,
             $this->makeEmpty(UserPerspectiveServiceInterface::class),
-            $validator ?? $this->makeEmpty(ValidatorInterface::class),
+            $validator === null
+                ? $this->makeEmpty(OldPasswordServiceInterface::class)
+                : new OldPasswordService(
+                    $authenticationResolver ?? $this->makeEmpty(AuthenticationResolverInterface::class),
+                    new RequestStack(),
+                    $this->makeEmpty(SecurityServiceInterface::class),
+                    $validator,
+                ),
         );
     }
 }
