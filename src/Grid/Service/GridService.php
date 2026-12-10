@@ -784,7 +784,7 @@ final class GridService implements GridServiceInterface
         }
 
         $title = $fieldDefinition->getTitle();
-        if ($title === null || $title === '') {
+        if ($title === '') {
             return $column;
         }
 
