@@ -628,6 +628,38 @@ final class GridServiceTest extends Unit
         $this->assertSame(['data_object~productName'], $service->getColumnKeys($collection, true));
     }
 
+    public function testExportColumnKeysKeepTheQualifiedKeyOfObjectBrickColumnsForNames(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('attribute');
+        $fieldDefinition->setTitle('Attribute');
+        $definition = new ColumnConfiguration(
+            'outerBrick.BrickType.attribute',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [[
+            'key' => 'outerBrick.BrickType.attribute',
+            'type' => 'dataobject.adapter',
+            'group' => ['data_object'],
+            'config' => [],
+        ]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['Attribute'], $service->getColumnKeys($collection));
+        $this->assertSame(['data_object~outerBrick.BrickType.attribute'], $service->getColumnKeys($collection, true));
+    }
+
     public static function invalidColumnConfigProvider(): array
     {
         return [

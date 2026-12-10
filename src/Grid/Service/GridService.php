@@ -488,8 +488,9 @@ final class GridService implements GridServiceInterface
     }
 
     /**
-     * The export request does not carry the field definition of a column, so the header names (field title / name)
-     * are taken from the column definition the request column was matched with.
+     * The export request does not carry the field definition of a column, so the header title is taken from the
+     * column definition the request column was matched with. The name header keeps the request key, which is
+     * qualified for object brick columns, unlike the name of the field definition.
      */
     private function withFieldDefinitionLabels(array $column, ColumnConfiguration $columnConfig): array
     {
@@ -499,15 +500,12 @@ final class GridService implements GridServiceInterface
             return $column;
         }
 
-        $labels = array_filter([
-            'name' => $fieldDefinition->getName(),
-            'title' => $fieldDefinition->getTitle(),
-        ]);
-        if ($labels === []) {
+        $title = $fieldDefinition->getTitle();
+        if (empty($title)) {
             return $column;
         }
 
-        $column['config'] = [...$config, 'fieldDefinition' => $labels];
+        $column['config'] = [...$config, 'fieldDefinition' => ['title' => $title]];
 
         return $column;
     }
