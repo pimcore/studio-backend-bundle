@@ -24,7 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Schema\Column;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\Document;
-use Pimcore\Model\UserInterface;
+use Pimcore\Model\User;
 
 final class ExportViewPermissionTest extends Unit
 {
@@ -68,7 +68,7 @@ final class ExportViewPermissionTest extends Unit
 
     private function export(object $resolver, string $targetClass, bool $viewable): string
     {
-        $user = $this->createMock(UserInterface::class);
+        $user = new User();
         $target = $this->createMock($targetClass);
         $target->method('getFullPath')->willReturn(self::PATH);
         $target->method('isAllowed')->willReturn($viewable);
