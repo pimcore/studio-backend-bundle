@@ -27,6 +27,8 @@ use Pimcore\Model\Dao\AbstractDao;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig\Dao as GroupConfigDao;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation\Dao as KeyGroupRelationDao;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelationCache;
+use Pimcore\Model\DataObject\Classificationstore\LabelResolver;
+use Pimcore\Model\DataObject\Classificationstore\LanguageChainResolver;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig\Dao as SubGroupConfigDao;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Container;
@@ -453,6 +455,8 @@ final class SubGroupRepositoryTest extends Unit
         $container->set(self::CONNECTION_SERVICE_ID, $connection);
         // final and constructor-less, so core's delete gets the real one to drop its groups from
         $container->set(KeyGroupRelationCache::class, new KeyGroupRelationCache());
+        // Core's label Dao invalidates this request-scoped resolver on every config save/delete.
+        $container->set(LabelResolver::class, new LabelResolver(new LanguageChainResolver()));
 
         // A test may build several repositories; only the first sees the real kernel to put back.
         if (!$this->kernelStubbed) {

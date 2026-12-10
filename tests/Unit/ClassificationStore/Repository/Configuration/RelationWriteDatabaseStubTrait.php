@@ -20,6 +20,8 @@ use Pimcore\Model\Dao\AbstractDao;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig\Dao as KeyConfigDao;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation\Dao;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelationCache;
+use Pimcore\Model\DataObject\Classificationstore\LabelResolver;
+use Pimcore\Model\DataObject\Classificationstore\LanguageChainResolver;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpKernel\KernelInterface;
@@ -203,6 +205,8 @@ trait RelationWriteDatabaseStubTrait
         $container = new Container();
         $container->set(self::CONNECTION_SERVICE_ID, $connection);
         $container->set(KeyGroupRelationCache::class, new KeyGroupRelationCache());
+        // Core's label Dao invalidates this request-scoped resolver on every config save/delete.
+        $container->set(LabelResolver::class, new LabelResolver(new LanguageChainResolver()));
 
         $this->kernelBeforeStub = Pimcore::getKernel();
         $this->kernelStubbed = true;
