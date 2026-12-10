@@ -2,6 +2,12 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2025.4.23
+- [Elements] Security: workflow place permissions (`save`, `delete`, `rename`, `view`, `settings`, `versions`,
+  `properties` and `modify`) are now enforced on all Studio API element permission checks, not only `publish` and
+  `unpublish`. Requests that the current workflow place denies (for example updating, patching, renaming, moving or
+  locking an element, or reading its versions) now return `403`, like the core `isAllowed()` and the Classic admin UI.
+
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
   `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
