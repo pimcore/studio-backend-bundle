@@ -96,10 +96,17 @@ final readonly class ColumnHydrator implements ColumnHydratorInterface
 
     private function getMetadataMap(Config $report): array
     {
-        $adapter = $this->adapterService->getAdapter($report);
+        $dataSourceConfig = $report->getDataSourceConfig();
+        if ($dataSourceConfig === null) {
+            // the report has no data source yet (e.g. it was just created), so there is no adapter to ask
+            return [];
+        }
 
         try {
-            $metadata = $adapter->getColumnsWithMetadata($report->getDataSourceConfig());
+            $adapter = $this->adapterService->getAdapter($report);
+            // the metadata only enriches the stored columns: a report whose adapter is not available
+            // (e.g. disabled in the configuration) can still be listed and opened
+            $metadata = $adapter->getColumnsWithMetadata($dataSourceConfig);
             $columnNames = array_map(static fn ($column) => $column->getName(), $metadata);
 
             return array_combine($columnNames, $metadata);
