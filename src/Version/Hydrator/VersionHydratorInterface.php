@@ -25,6 +25,7 @@ interface VersionHydratorInterface
         PimcoreVersion $version,
         array $scheduledTasks,
         int $elementVersionCount,
-        ?int $elementModificationDate
+        ?int $elementModificationDate,
+        bool $isDraft = false
     ): Version;
 }

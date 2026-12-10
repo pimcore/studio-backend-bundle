@@ -26,7 +26,8 @@ final class VersionHydrator implements VersionHydratorInterface
         PimcoreVersion $version,
         array $scheduledTasks,
         int $elementVersionCount,
-        ?int $elementModificationDate
+        ?int $elementModificationDate,
+        bool $isDraft = false
     ): Version {
         $user = new VersionUser();
         if ($version->getUser()) {
@@ -57,7 +58,8 @@ final class VersionHydrator implements VersionHydratorInterface
             user: $user,
             scheduled: $scheduledTasks[$versionId] ?? null,
             coauthorType: $version->getCoauthorType(),
-            coauthor: $version->getCoauthor()
+            coauthor: $version->getCoauthor(),
+            draft: $isDraft
         );
     }
 }

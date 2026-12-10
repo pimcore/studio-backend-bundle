@@ -16,16 +16,21 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Version\Service;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
+use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionParameters;
+use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Version\Hydrator\VersionHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Version\Publisher\DataObjectVersionPublisherInterface;
 use Pimcore\Bundle\StudioBackendBundle\Version\Repository\VersionRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Version\Schema\Version as HydratedVersion;
+use Pimcore\Bundle\StudioBackendBundle\Version\Schema\VersionUser;
 use Pimcore\Bundle\StudioBackendBundle\Version\Service\VersionService;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
+use Pimcore\Model\Version\Listing as VersionListing;
 use ReflectionClass;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
@@ -237,11 +242,79 @@ final class VersionServiceTest extends Unit
         $service->publishVersion(self::VERSION_ID, $user);
     }
 
+    public function draftVersionProvider(): array
+    {
+        return [
+            'newer version count' => [self::ELEMENT_VERSION_COUNT + 1, self::ELEMENT_MODIFICATION_DATE, false, true],
+            'newer date' => [self::ELEMENT_VERSION_COUNT, self::ELEMENT_MODIFICATION_DATE + 60, false, true],
+            'the saved state' => [self::ELEMENT_VERSION_COUNT, self::ELEMENT_MODIFICATION_DATE, false, false],
+            'older version' => [self::ELEMENT_VERSION_COUNT - 1, self::ELEMENT_MODIFICATION_DATE - 60, false, false],
+            'auto-save version' => [self::ELEMENT_VERSION_COUNT + 1, self::ELEMENT_MODIFICATION_DATE + 60, true, false],
+        ];
+    }
+
+    /**
+     * A version is listed as a draft by the rule which publishes it in place: it is newer than the saved state of
+     * the element and is not an auto-save version.
+     *
+     * @dataProvider draftVersionProvider
+     */
+    public function testGetVersionsMarksVersionsNewerThanTheElementAsDraft(
+        int $versionCount,
+        int $date,
+        bool $autoSave,
+        bool $expectedDraft
+    ): void {
+        $user = $this->createMock(UserInterface::class);
+        $version = $this->createVersion(versionCount: $versionCount, date: $date);
+        $version->setAutoSave($autoSave);
+        $currentElement = $this->createCurrentElement();
+        $currentElement->method('getScheduledTasks')->willReturn([]);
+
+        // load() and getTotalCount() of the listing are routed through __call
+        $list = $this->makeEmpty(VersionListing::class, [
+            '__call' => static fn (string $method) => match ($method) {
+                'load' => [$version],
+                'getTotalCount' => 1,
+            },
+        ]);
+
+        $repository = $this->createMock(VersionRepositoryInterface::class);
+        $repository->method('listVersions')->willReturn($list);
+
+        $serviceResolver = $this->createMock(ServiceResolverInterface::class);
+        $serviceResolver->method('getElementById')->with('object', self::ELEMENT_ID)->willReturn($currentElement);
+
+        $hydrator = $this->createMock(VersionHydratorInterface::class);
+        $hydrator->expects($this->once())
+            ->method('hydrate')
+            ->with($version, [], self::ELEMENT_VERSION_COUNT, self::ELEMENT_MODIFICATION_DATE, $expectedDraft)
+            ->willReturn($this->createHydratedVersion($expectedDraft));
+
+        $service = $this->createService(
+            $repository,
+            $serviceResolver,
+            $this->createMock(SecurityServiceInterface::class),
+            null,
+            $hydrator
+        );
+
+        $versions = $service->getVersions(
+            new ElementParameters('object', self::ELEMENT_ID),
+            new CollectionParameters(),
+            $user
+        );
+
+        $this->assertCount(1, $versions->getItems());
+        $this->assertSame($expectedDraft, $versions->getItems()[0]->isDraft());
+    }
+
     private function createService(
         VersionRepositoryInterface $repository,
         ServiceResolverInterface $serviceResolver,
         SecurityServiceInterface $securityService,
-        ?DataObjectVersionPublisherInterface $publisher
+        ?DataObjectVersionPublisherInterface $publisher,
+        ?VersionHydratorInterface $versionHydrator = null
     ): VersionService {
         $locator = $this->createMock(ServiceProviderInterface::class);
         $locator->expects($this->any())->method('has')->with(DataObject::class)->willReturn($publisher !== null);
@@ -252,7 +325,7 @@ final class VersionServiceTest extends Unit
             $repository,
             $serviceResolver,
             $locator,
-            $this->createMock(VersionHydratorInterface::class),
+            $versionHydrator ?? $this->createMock(VersionHydratorInterface::class),
             $securityService
         );
     }
@@ -275,6 +348,24 @@ final class VersionServiceTest extends Unit
         $version->setDate($date);
 
         return $version;
+    }
+
+    private function createHydratedVersion(bool $draft): HydratedVersion
+    {
+        return new HydratedVersion(
+            id: self::VERSION_ID,
+            cid: self::ELEMENT_ID,
+            ctype: 'object',
+            note: '',
+            date: self::ELEMENT_MODIFICATION_DATE,
+            public: false,
+            published: false,
+            versionCount: self::ELEMENT_VERSION_COUNT,
+            autosave: false,
+            user: new VersionUser(),
+            scheduled: null,
+            draft: $draft
+        );
     }
 
     private function createCurrentElement(): Concrete
