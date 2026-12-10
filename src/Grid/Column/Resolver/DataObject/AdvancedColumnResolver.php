@@ -17,8 +17,10 @@ use Exception;
 use JsonException;
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\LocalizedFieldResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\TransformerException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ColumnResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\CoreElementColumnResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ExportResolverInterface;
@@ -35,6 +37,8 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Service\TransformerLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedValue;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\FieldDefinitionTrait;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\LocalizedValueTrait;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
@@ -76,6 +80,7 @@ final class AdvancedColumnResolver implements
         private readonly ResolverTypeGuesserInterface $resolverTypeGuesser,
         private readonly ToolResolverInterface $toolResolver,
         private readonly LocalizedFieldResolverInterface $localizedFieldResolver,
+        private readonly SecurityServiceInterface $securityService,
     ) {
     }
 
@@ -108,6 +113,8 @@ final class AdvancedColumnResolver implements
      */
     public function resolveForCoreElement(Column $column, ElementInterface $element): ColumnData
     {
+        // Never reuse a user cached by an earlier export call on this shared service
+        $this->user = null;
         $this->doResolve($column, $element);
 
         $this->doApplyTransformers($column);
@@ -321,7 +328,7 @@ final class AdvancedColumnResolver implements
         );
 
         if (is_array($relation)) {
-            return array_values(
+            return $this->filterViewableElements(
                 array_filter($relation, static fn ($relationElement) => $relationElement instanceof Concrete)
             );
         }
@@ -330,7 +337,55 @@ final class AdvancedColumnResolver implements
             return [];
         }
 
-        return [$relation];
+        return $this->filterViewableElements([$relation]);
+    }
+
+    /**
+     * Keeps only the related elements the acting user may view.
+     *
+     * @param Concrete[] $elements
+     *
+     * @return Concrete[]
+     */
+    private function filterViewableElements(array $elements): array
+    {
+        if ($elements === []) {
+            return [];
+        }
+
+        $user = $this->getActingUser();
+        if ($user === null) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $elements,
+            fn (Concrete $relationElement) => $this->isElementViewable($relationElement, $user)
+        ));
+    }
+
+    private function isElementViewable(Concrete $element, UserInterface $user): bool
+    {
+        try {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::VIEW_PERMISSION);
+        } catch (ForbiddenException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function getActingUser(): ?UserInterface
+    {
+        if ($this->user !== null) {
+            return $this->user;
+        }
+
+        try {
+            return $this->securityService->getCurrentUser();
+        } catch (UserNotFoundException) {
+            return null;
+        }
     }
 
     /**
