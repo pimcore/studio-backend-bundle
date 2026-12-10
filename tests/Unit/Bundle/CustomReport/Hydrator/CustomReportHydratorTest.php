@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Bundle\CustomReport\Hydrator;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\CustomReportsBundle\Tool\Adapter\CustomReportAdapterInterface;
 use Pimcore\Bundle\CustomReportsBundle\Tool\Config;
 use Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Hydrator\ColumnHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Hydrator\CustomReportHydrator;
+use Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Schema\CustomReportUpdate;
 use Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Service\AdapterServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use ReflectionProperty;
 
 /**
@@ -49,6 +52,65 @@ final class CustomReportHydratorTest extends Unit
         $this->assertTrue($details->getWriteable());
     }
 
+    public function testTheAdapterIsResolvedFromTheDataSourceOfTheUpdate(): void
+    {
+        // a report that was just created has no data source yet: the adapter that is asked for must be the one of
+        // the data source that is saved, not an assumed default one
+        $resolvedTypes = [];
+        $adapter = $this->createMock(CustomReportAdapterInterface::class);
+        $adapter->method('getPagination')->willReturn(false);
+        $adapterService = $this->createMock(AdapterServiceInterface::class);
+        $adapterService->method('getAdapter')->willReturnCallback(
+            static function (Config $report) use (&$resolvedTypes, $adapter): CustomReportAdapterInterface {
+                $resolvedTypes[] = $report->getDataSourceConfig()?->type;
+
+                return $adapter;
+            }
+        );
+
+        $config = $this->createConfig(true);
+        $this->createHydrator($adapterService)->dehydrateReportDetails(
+            $config,
+            $this->createUpdate([['type' => 'otherAdapter', 'sql' => 'id']])
+        );
+
+        $this->assertSame(['otherAdapter'], $resolvedTypes);
+        $this->assertFalse($config->getPagination());
+        $this->assertSame('otherAdapter', $config->getDataSourceConfig()?->type);
+    }
+
+    public function testAnUpdateForAnUnavailableAdapterIsRejected(): void
+    {
+        $adapterService = $this->createMock(AdapterServiceInterface::class);
+        $adapterService->method('getAdapter')->willThrowException(new NotFoundException('Adapter', 'gone', 'type'));
+
+        $this->expectException(NotFoundException::class);
+
+        $this->createHydrator($adapterService)->dehydrateReportDetails(
+            $this->createConfig(true),
+            $this->createUpdate([['type' => 'gone']])
+        );
+    }
+
+    private function createUpdate(array $dataSourceConfig): CustomReportUpdate
+    {
+        return new CustomReportUpdate(
+            sql: '',
+            columnConfigurations: [],
+            niceName: 'Report',
+            group: '',
+            groupIconClass: '',
+            iconClass: '',
+            menuShortcut: false,
+            reportClass: '',
+            chartType: '',
+            sharedUserNames: [],
+            sharedRoleNames: [],
+            sharedGlobally: false,
+            dataSourceConfig: $dataSourceConfig,
+        );
+    }
+
     private function createConfig(bool $isWriteable): Config
     {
         $dao = $this->createMock(Config\Dao::class);
@@ -62,11 +124,15 @@ final class CustomReportHydratorTest extends Unit
         return $config;
     }
 
-    private function createHydrator(): CustomReportHydrator
+    private function createHydrator(?AdapterServiceInterface $adapterService = null): CustomReportHydrator
     {
         $columnHydrator = $this->createMock(ColumnHydratorInterface::class);
         $columnHydrator->method('getCustomReportColumnConfiguration')->willReturn([]);
+        $columnHydrator->method('dehydrateColumnConfiguration')->willReturn([]);
 
-        return new CustomReportHydrator($columnHydrator, $this->createMock(AdapterServiceInterface::class));
+        return new CustomReportHydrator(
+            $columnHydrator,
+            $adapterService ?? $this->createMock(AdapterServiceInterface::class)
+        );
     }
 }

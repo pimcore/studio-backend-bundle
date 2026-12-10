@@ -118,6 +118,9 @@ final readonly class CustomReportHydrator implements CustomReportHydratorInterfa
         Config $config,
         CustomReportUpdate $customReportUpdate
     ): Config {
+        // the adapter has to be the one of the data source that is saved, not the one of the stored report
+        // (a report that was just created has no data source yet)
+        $config->setDataSourceConfig($customReportUpdate->getDataSourceConfig());
         $adapter = $this->adapterService->getAdapter($config);
 
         $config->setSql($customReportUpdate->getSql());
@@ -126,7 +129,6 @@ final readonly class CustomReportHydrator implements CustomReportHydratorInterfa
                 $customReportUpdate->getColumnConfigurations()
             )
         );
-        $config->setDataSourceConfig($customReportUpdate->getDataSourceConfig());
         $config->setNiceName($customReportUpdate->getNiceName());
         $config->setGroup($customReportUpdate->getGroup());
         $config->setGroupIconClass($customReportUpdate->getGroupIconClass());
