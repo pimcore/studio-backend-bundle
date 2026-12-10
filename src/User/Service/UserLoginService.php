@@ -31,6 +31,7 @@ use Pimcore\Model\UserInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use function in_array;
+use function is_string;
 use function rtrim;
 use function sprintf;
 use function urlencode;
@@ -89,7 +90,7 @@ final readonly class UserLoginService implements UserLoginServiceInterface
 
     public function getLoginTokenUrl(int $id): string
     {
-        $user = $this->userRepository->getUserById($id);
+        $user = $this->userRepository->getPersonById($id);
         $currentUser = $this->securityService->getCurrentUser();
 
         if ($user->isAdmin() && !$currentUser->isAdmin()) {
@@ -117,13 +118,99 @@ final readonly class UserLoginService implements UserLoginServiceInterface
         /** @var User $user */
         $token = $this->authenticationResolver->generateTokenByUser($user);
 
+        return $this->buildStudioTokenUrl('/login/', $token);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function sendInvitation(int $id): void
+    {
+        // getPersonById, not getUserById: a service user must not be invited either
+        $user = $this->userRepository->getPersonById($id);
+
+        if ($user->isAdmin() && !$this->securityService->getCurrentUser()->isAdmin()) {
+            throw new ForbiddenException(
+                'Cannot invite this user',
+                HttpResponseErrorKeys::INVITATION_NON_ADMIN->value
+            );
+        }
+
+        if (!$user->isActive()) {
+            throw new InvalidArgumentException(
+                'Cannot invite an inactive user',
+                errorKey: HttpResponseErrorKeys::INVITATION_USER_INACTIVE->value
+            );
+        }
+
+        $email = $user->getEmail();
+        if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException(
+                'Cannot invite a user without a valid email address',
+                errorKey: HttpResponseErrorKeys::INVITATION_NO_EMAIL->value
+            );
+        }
+
+        // Resolved before anything is written: without a main domain no safe link can be built, and the
+        // placeholder password must not be stored for an invitation that is never sent.
+        $origin = $this->getMainDomainOrigin();
+
+        /** @var User $user */
+        // The token is only accepted for a user that has a password: Tool\Authentication::isValidUser()
+        // requires one. An invited user usually has none, so give them one they will never learn. It is
+        // stored verbatim - hashing happens in the update service - so it can never satisfy password_verify
+        // and the account stays password-less in practice. The Classic UI does the same.
+        if (!$user->getPassword()) {
+            $user->setPassword(bin2hex(random_bytes(16)));
+            $this->userRepository->updateUser($user);
+        }
+
+        $token = $this->authenticationResolver->generateTokenByUser($user);
+
+        // The reset password route logs the invitee in with the token and opens the profile in reset
+        // mode, so they set a password of their own. The plain login route would drop them at the root
+        // holding a password they do not know.
+        $this->mailService->sendInvitationMail(
+            $user,
+            $this->buildStudioTokenUrl('/reset-password/', $token, $origin)
+        );
+    }
+
+    /**
+     * A Studio URL carrying the token. Without an explicit origin it is taken from the router context,
+     * which follows the current request: only use that for a link handed back to the caller themselves.
+     */
+    private function buildStudioTokenUrl(string $path, string $token, ?string $origin = null): string
+    {
         return sprintf(
-            '%s%s%s/login/?token=%s',
-            $this->getOrigin(),
+            '%s%s%s%s?token=%s',
+            $origin ?? $this->getOrigin(),
             $this->urlGenerator->getContext()->getBaseUrl(),
             rtrim($this->studioPath, '/'),
+            $path,
             urlencode($token)
         );
+    }
+
+    /**
+     * The origin for a link mailed to someone other than the caller. Its host must never come from the
+     * request, because the Host header is chosen by the caller; only the configured main domain is used,
+     * including a port it may carry.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function getMainDomainOrigin(): string
+    {
+        $mainDomain = $this->settingsProvider->getSettings()['main_domain'] ?? '';
+
+        if (!is_string($mainDomain) || $mainDomain === '') {
+            throw new InvalidArgumentException(
+                'Cannot invite a user while no main domain is set in the system settings',
+                errorKey: HttpResponseErrorKeys::INVITATION_NO_MAIN_DOMAIN->value
+            );
+        }
+
+        return sprintf('%s://%s', $this->urlGenerator->getContext()->getScheme(), $mainDomain);
     }
 
     /**
@@ -181,7 +268,8 @@ final readonly class UserLoginService implements UserLoginServiceInterface
         $settings = $this->settingsProvider->getSettings();
         $mainDomain = $settings['main_domain'] ?? '';
 
-        if ($mainDomain !== '' && $host === $mainDomain) {
+        // The main domain may carry a port (the invitation link keeps it), the host compared here never does
+        if (is_string($mainDomain) && $mainDomain !== '' && $host === $this->getHostname($mainDomain)) {
             return true;
         }
 
@@ -196,6 +284,16 @@ final readonly class UserLoginService implements UserLoginServiceInterface
         }
 
         return false;
+    }
+
+    /**
+     * The hostname of a configured domain, without the port it may carry.
+     */
+    private function getHostname(string $domain): string
+    {
+        $host = parse_url('//' . $domain, PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? $host : $domain;
     }
 
     /**

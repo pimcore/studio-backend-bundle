@@ -55,6 +55,7 @@ final class BatchOperationController extends AbstractApiController
         methods: ['POST']
     )]
     #[IsGranted(UserPermissions::TAGS_ASSIGNMENT->value)]
+    #[IsGranted(UserPermissions::ELEMENT_TYPE_PERMISSION->value)]
     #[Post(
         path: self::PREFIX . '/tags/batch/{operation}/{elementType}/{id}',
         operationId: 'tag_batch_operation_to_elements_by_type_and_id',

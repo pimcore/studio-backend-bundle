@@ -134,7 +134,8 @@ final readonly class ColumnConfigurationForRelationService implements ColumnConf
     ): array {
         $allowedClassId = $fieldDefinition->getAllowedClassId();
 
-        if ($allowedClassId === ElementTypes::TYPE_FOLDER) {
+        // a relation that names no class has no columns to offer, and the resolver takes a string
+        if ($allowedClassId === null || $allowedClassId === '' || $allowedClassId === ElementTypes::TYPE_FOLDER) {
             return [];
         }
 

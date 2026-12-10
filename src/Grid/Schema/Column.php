@@ -39,14 +39,21 @@ final readonly class Column
     public function __construct(
         #[Property(description: 'Key', type: 'string', example: 'id')]
         private string $key,
-        #[Property(description: 'Locale', type: 'string', example: 'en')]
+        #[Property(description: 'Locale', type: 'string', example: 'en', nullable: true)]
         private ?string $locale,
         #[Property(description: 'Type', type: 'string', example: 'system.id')]
         private string $type,
-        #[Property(description: 'Group', type: 'array', items: new Items(type: 'string'), example: ['system'])]
+        #[Property(
+            description: 'Group',
+            type: 'array',
+            items: new Items(type: 'string'),
+            example: ['system'],
+            nullable: true
+        )]
         private ?array $group,
         #[Property(
-            description: 'Config',
+            description: 'Config; a classification store column names its key by ID or identifier'
+                . ' and may name a variant',
             type: 'array',
             items: new Items(
                 anyOf: [
@@ -105,6 +112,8 @@ final readonly class Column
                     field: $advancedColumn['config']['field'],
                     groupId: $advancedColumn['config']['groupId'] ?? null,
                     keyId: $advancedColumn['config']['keyId'] ?? null,
+                    groupIdentifier: $advancedColumn['config']['groupIdentifier'] ?? null,
+                    keyIdentifier: $advancedColumn['config']['keyIdentifier'] ?? null,
                 );
 
                 continue;
@@ -123,6 +132,8 @@ final readonly class Column
                     field: $advancedColumn['config']['field'],
                     groupId: $advancedColumn['config']['groupId'] ?? null,
                     keyId: $advancedColumn['config']['keyId'] ?? null,
+                    groupIdentifier: $advancedColumn['config']['groupIdentifier'] ?? null,
+                    keyIdentifier: $advancedColumn['config']['keyIdentifier'] ?? null,
                 );
 
                 continue;

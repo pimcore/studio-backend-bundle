@@ -105,4 +105,4 @@ Open questions: <unverified assumptions, not counted as findings>
 
 Update this model when adding authentication mechanisms, public routes, token types, tools, grants, file/URL inputs, queued operations or new storage/integration boundaries. Keep repository anchors current and document intentional policy exceptions with their scope and rationale.
 
-Follow [SECURITY.md](https://github.com/pimcore/studio-backend-bundle/blob/2026.3/SECURITY.md) for private vulnerability reporting. Do not publish exploit details, credentials or sensitive customer data in public issues or PRs.
+Follow [SECURITY.md](https://github.com/pimcore/studio-backend-bundle/blob/2026.x/SECURITY.md) for private vulnerability reporting. Do not publish exploit details, credentials or sensitive customer data in public issues or PRs.

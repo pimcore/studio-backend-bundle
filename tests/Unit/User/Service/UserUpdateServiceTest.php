@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\User\Service;
 
+use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Lib\CacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationResolverInterface;
@@ -26,6 +27,8 @@ use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UpdatePasswordParame
 use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UpdateUserParameter;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\PermissionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Schema\UpdateUserProfile;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordService;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\OldPasswordServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateService;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateServiceInterface;
@@ -33,12 +36,18 @@ use Pimcore\Bundle\StudioBackendBundle\User\Service\UserPerspectiveServiceInterf
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserUpdateService;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * @internal
  */
 final class UserUpdateServiceTest extends Unit
 {
+    private const string WELCOME_SCREEN_TARGET = 'studio-dashboards:019c7555_49f6_712b_af5f_bd0c22b3d1f7';
+
     public function testNonAdminCannotUpdateAdminUser(): void
     {
         $targetUser = $this->createTargetUser(isAdmin: true);
@@ -105,6 +114,143 @@ final class UserUpdateServiceTest extends Unit
         $service = $this->createService($targetUser, $currentUser);
 
         $service->updateUserById($this->createUpdateParams(), 42);
+    }
+
+    public function testPasswordResetWithoutOldPasswordRejectsUnchangedPassword(): void
+    {
+        $targetUser = $this->createTargetUser(isAdmin: false);
+        $authenticationResolver = $this->createAuthenticationResolver(isSamePassword: true, expectedUser: $targetUser);
+        $service = $this->createService(
+            $targetUser,
+            $this->createNonAdmin(id: 42),
+            $authenticationResolver
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('New password cannot be the same as the old password');
+        $service->updatePasswordById(new UpdatePasswordParameter('new-password-1', 'new-password-1'), 42);
+    }
+
+    public function testPasswordResetWithoutOldPasswordAcceptsDifferentPassword(): void
+    {
+        $targetUser = $this->createTargetUser(isAdmin: false);
+        $service = $this->createService(
+            $targetUser,
+            $this->createNonAdmin(id: 42),
+            $this->createAuthenticationResolver(isSamePassword: false)
+        );
+
+        $service->updatePasswordById(new UpdatePasswordParameter('new-password-1', 'new-password-1'), 42);
+
+        $this->assertSame('hash-of-new-password', $targetUser->getPassword());
+    }
+
+    public function testPasswordChangeWithCorrectOldPasswordAcceptsDifferentPassword(): void
+    {
+        $targetUser = $this->createTargetUser(isAdmin: false);
+        $service = $this->createService(
+            $targetUser,
+            $this->createNonAdmin(id: 42),
+            $this->createAuthenticationResolver(isSamePassword: false),
+            $this->createValidator(violations: 0)
+        );
+
+        $service->updatePasswordById(
+            new UpdatePasswordParameter('new-password-1', 'new-password-1', 'old-password-1'),
+            42
+        );
+
+        $this->assertSame('hash-of-new-password', $targetUser->getPassword());
+    }
+
+    public function testPasswordChangeWithWrongOldPasswordIsRejected(): void
+    {
+        $targetUser = $this->createTargetUser(isAdmin: false);
+        $service = $this->createService(
+            $targetUser,
+            $this->createNonAdmin(id: 42),
+            $this->createAuthenticationResolver(isSamePassword: false),
+            $this->createValidator(violations: 1)
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Old password is incorrect');
+        $service->updatePasswordById(
+            new UpdatePasswordParameter('new-password-1', 'new-password-1', 'wrong-password'),
+            42
+        );
+    }
+
+    /**
+     * @dataProvider welcomeScreenTargetProvider
+     */
+    public function testUpdateUserAppliesTheWelcomeScreenTarget(
+        ?string $stored,
+        ?string $sent,
+        ?string $expected
+    ): void {
+        $targetUser = $this->createTargetUser(isAdmin: false)->setWelcomeScreenTarget($stored);
+        $service = $this->createService($targetUser, $this->makeEmpty(UserInterface::class, ['isAdmin' => true]));
+
+        $service->updateUserById($this->createUpdateParams(welcomeScreenTarget: $sent), 42);
+
+        $this->assertSame($expected, $targetUser->getWelcomeScreenTarget());
+    }
+
+    /**
+     * @dataProvider welcomeScreenTargetProvider
+     */
+    public function testUpdateProfileAppliesTheWelcomeScreenTarget(
+        ?string $stored,
+        ?string $sent,
+        ?string $expected
+    ): void {
+        $user = $this->createTargetUser(isAdmin: false)->setWelcomeScreenTarget($stored);
+        $service = $this->createService($user, $user);
+
+        $service->updateUserProfile($user, $this->createProfileParams($sent));
+
+        $this->assertSame($expected, $user->getWelcomeScreenTarget());
+    }
+
+    public static function welcomeScreenTargetProvider(): array
+    {
+        return [
+            'a new target is stored' => [null, self::WELCOME_SCREEN_TARGET, self::WELCOME_SCREEN_TARGET],
+            'an empty string clears it' => [self::WELCOME_SCREEN_TARGET, '', null],
+            'an omitted field keeps it' => [self::WELCOME_SCREEN_TARGET, null, self::WELCOME_SCREEN_TARGET],
+        ];
+    }
+
+    private function createValidator(int $violations): ValidatorInterface
+    {
+        $list = new ConstraintViolationList();
+        for ($i = 0; $i < $violations; $i++) {
+            $list->add(new ConstraintViolation('invalid', null, [], null, '', null));
+        }
+
+        return $this->makeEmpty(ValidatorInterface::class, [
+            'validate' => Expected::once($list),
+        ]);
+    }
+
+    private function createAuthenticationResolver(
+        bool $isSamePassword,
+        ?User $expectedUser = null
+    ): AuthenticationResolverInterface {
+        $verifyPassword = $expectedUser === null
+            ? $isSamePassword
+            : Expected::once(function (User $user, string $password) use ($expectedUser, $isSamePassword): bool {
+                $this->assertSame($expectedUser, $user);
+                $this->assertSame('new-password-1', $password);
+
+                return $isSamePassword;
+            });
+
+        return $this->makeEmpty(AuthenticationResolverInterface::class, [
+            'verifyPassword' => $verifyPassword,
+            'getPasswordHash' => 'hash-of-new-password',
+        ]);
     }
 
     public function testNonAdminCannotUpdatePasswordOfAnotherUser(): void
@@ -273,7 +419,7 @@ final class UserUpdateServiceTest extends Unit
             $this->makeEmpty(CacheResolverInterface::class),
             $securityService,
             $this->makeEmpty(UserRepositoryInterface::class, [
-                'getUserById' => $targetUser,
+                'getPersonById' => $targetUser,
             ]),
             new UpdateService(
                 $this->makeEmpty(PermissionRepositoryInterface::class),
@@ -300,8 +446,11 @@ final class UserUpdateServiceTest extends Unit
         return $user;
     }
 
-    private function createUpdateParams(bool $admin = false, string $email = 'test@example.com'): UpdateUserParameter
-    {
+    private function createUpdateParams(
+        bool $admin = false,
+        string $email = 'test@example.com',
+        ?string $welcomeScreenTarget = null
+    ): UpdateUserParameter {
         return new UpdateUserParameter(
             email: $email,
             firstname: 'Test',
@@ -327,11 +476,32 @@ final class UserUpdateServiceTest extends Unit
             assetWorkspaces: [],
             dataObjectWorkspaces: [],
             documentWorkspaces: [],
+            welcomeScreenTarget: $welcomeScreenTarget,
         );
     }
 
-    private function createService(User $targetUser, UserInterface $currentUser): UserUpdateService
+    private function createProfileParams(?string $welcomeScreenTarget): UpdateUserProfile
     {
+        return new UpdateUserProfile(
+            firstname: 'Test',
+            lastname: 'User',
+            email: 'test@example.com',
+            language: 'en',
+            dateTimeLocale: null,
+            welcomeScreen: true,
+            memorizeTabs: false,
+            contentLanguages: [],
+            keyBindings: [],
+            welcomeScreenTarget: $welcomeScreenTarget,
+        );
+    }
+
+    private function createService(
+        User $targetUser,
+        UserInterface $currentUser,
+        ?AuthenticationResolverInterface $authenticationResolver = null,
+        ?ValidatorInterface $validator = null
+    ): UserUpdateService {
         $updateService = $this->makeEmpty(UpdateServiceInterface::class, [
             'updatePermissions' => $targetUser,
             'updateRoles' => $targetUser,
@@ -343,17 +513,24 @@ final class UserUpdateServiceTest extends Unit
         ]);
 
         return new UserUpdateService(
-            $this->makeEmpty(AuthenticationResolverInterface::class),
+            $authenticationResolver ?? $this->makeEmpty(AuthenticationResolverInterface::class),
             $this->makeEmpty(CacheResolverInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $currentUser,
             ]),
             $this->makeEmpty(UserRepositoryInterface::class, [
-                'getUserById' => $targetUser,
+                'getPersonById' => $targetUser,
             ]),
             $updateService,
             $this->makeEmpty(UserPerspectiveServiceInterface::class),
-            $this->makeEmpty(OldPasswordServiceInterface::class),
+            $validator === null
+                ? $this->makeEmpty(OldPasswordServiceInterface::class)
+                : new OldPasswordService(
+                    $authenticationResolver ?? $this->makeEmpty(AuthenticationResolverInterface::class),
+                    new RequestStack(),
+                    $this->makeEmpty(SecurityServiceInterface::class),
+                    $validator,
+                ),
         );
     }
 }

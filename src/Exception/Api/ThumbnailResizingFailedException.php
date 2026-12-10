@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Exception\Api;
 
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
+use Throwable;
 use function sprintf;
 
 /**
@@ -21,14 +22,15 @@ use function sprintf;
  */
 final class ThumbnailResizingFailedException extends AbstractApiException
 {
-    public function __construct(string $message)
+    public function __construct(string $message, ?Throwable $previous = null)
     {
         parent::__construct(
             HttpResponseCodes::BAD_REQUEST->value,
             sprintf(
                 'Thumbnail resizing failed: %s',
                 $message
-            )
+            ),
+            previous: $previous
         );
     }
 }

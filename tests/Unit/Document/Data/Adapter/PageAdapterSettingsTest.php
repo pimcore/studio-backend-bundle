@@ -234,6 +234,25 @@ final class PageAdapterSettingsTest extends Unit
         ], $this->createMock(UserInterface::class));
     }
 
+    public function testMainDocumentWithoutViewPermissionIsRejected(): void
+    {
+        $main = new Page();
+        $main->setId(391);
+        RuntimeCache::set('document_391', $main);
+
+        $page = new Page();
+        $page->setId(392);
+
+        try {
+            $this->createAdapter('view')->setData($page, [
+                'settingsData' => ['contentMainDocumentId' => 391],
+            ], $this->createMock(UserInterface::class));
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertNull($page->getContentMainDocumentId());
+        }
+    }
+
     public function testMainDocumentChangeIsAppliedWithPermissions(): void
     {
         $main = new Page();

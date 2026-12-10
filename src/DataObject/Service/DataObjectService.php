@@ -45,13 +45,16 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementViewPermissionTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\UserPermissionTrait;
+use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowStateServiceInterface;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject as DataObjectModel;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\FactoryInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
@@ -64,6 +67,7 @@ use function sprintf;
  */
 final readonly class DataObjectService implements DataObjectServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
     use ElementViewPermissionTrait;
     use UserPermissionTrait;
@@ -90,7 +94,8 @@ final readonly class DataObjectService implements DataObjectServiceInterface
         private SecurityServiceInterface $securityService,
         private ServiceResolverInterface $serviceResolver,
         private ElementSaveServiceInterface $elementSaveService,
-        private WorkflowPermissionMergerInterface $workflowPermissionMerger
+        private WorkflowPermissionMergerInterface $workflowPermissionMerger,
+        private WorkflowStateServiceInterface $workflowStateService,
     ) {
     }
 
@@ -155,6 +160,8 @@ final readonly class DataObjectService implements DataObjectServiceInterface
         $this->addVariantsQuery($parent, $query, $parameters->getPathIncludeDescendants());
         $result = $this->dataObjectSearchService->searchDataObjects($query);
         $items = $result->getItems();
+
+        $this->workflowStateService->applyVisibleStates($items, ElementTypes::TYPE_DATA_OBJECT);
 
         foreach ($items as $item) {
             $this->dispatchTreeEvent($item);
@@ -339,7 +346,12 @@ final readonly class DataObjectService implements DataObjectServiceInterface
 
             return $object->getId();
         } catch (Exception $exception) {
-            throw new ElementSavingFailedException(null, $exception->getMessage());
+            // Keeps only a validation refusal or the database error: Symfony may answer by the type of a previous one
+            throw new ElementSavingFailedException(
+                null,
+                $exception->getMessage(),
+                $exception instanceof ValidationException ? $exception : $this->databaseCause($exception)
+            );
         }
     }
 

@@ -16,7 +16,13 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Grid;
 use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Asset\AssetSearch;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\DataObject\DataObjectSearch;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Document\DocumentSearch;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Interfaces\SearchInterface;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Source\SystemFieldsOnlySource;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnReferenceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\AssetSearchResult;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\DataObjectSearchResult;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\DocumentSearchResult;
@@ -46,6 +52,7 @@ use Pimcore\Model\Document;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
+use function count;
 
 /**
  * @internal
@@ -73,9 +80,10 @@ final class GridSearchTest extends Unit
             'getDataObjectById' => Expected::never(),
         ]);
 
+        $search = new DataObjectSearch();
         $gridSearch = $this->createGridSearch(
             dataObjectSearchService: $dataObjectSearchService,
-            query: $this->makeEmpty(DataObjectQueryInterface::class),
+            query: $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $search]),
             folder: $folder,
         );
 
@@ -85,6 +93,82 @@ final class GridSearchTest extends Unit
             $user
         );
 
+        $this->assertSame(self::FOLDER_PATH, $filter->getPath());
+        // The grid reads the column values from the database, so the search fetches only the system fields.
+        $this->assertSame(1, $this->countSystemFieldsOnlySources($search));
+    }
+
+    /**
+     * The classification store column filters of a class-scoped search resolve their identifiers in one
+     * statement per entity type and store, instead of one per filter, so the whole filter set is primed
+     * before any filter is applied.
+     */
+    public function testDataObjectGridPrimesTheClassificationStoreFiltersOfTheWholeFilterSet(): void
+    {
+        $user = new User();
+        $folder = $this->createParentElement(DataObjectFolder::class, $user);
+        $columnFilters = [
+            ['key' => 'cs', 'type' => 'classificationstore.string', 'filterValue' => [
+                'groupIdentifier' => 'product-data',
+                'keyIdentifier' => 'weight',
+                'value' => 'needle',
+            ]],
+        ];
+        $filter = new FilterParameter(columnFilters: $columnFilters);
+        $filter->setClassId('EV');
+
+        $primed = [];
+        $gridSearch = $this->createGridSearch(
+            query: $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => new DataObjectSearch()]),
+            folder: $folder,
+            dataObjectSearchService: $this->makeEmpty(DataObjectSearchServiceInterface::class, [
+                'searchDataObjects' => new DataObjectSearchResult([], 1, 10, 0),
+            ]),
+            columnReferenceService: $this->makeEmpty(ColumnReferenceServiceInterface::class, [
+                'primeFilters' => Expected::once(
+                    function (string $classId, array $filters) use (&$primed): void {
+                        $primed = [$classId, $filters];
+                    }
+                ),
+            ]),
+        );
+
+        $gridSearch->searchElementsForUser(
+            ElementTypes::TYPE_DATA_OBJECT,
+            new GridParameter(self::FOLDER_ID, [], $filter),
+            $user
+        );
+
+        $this->assertSame(['EV', $columnFilters], $primed);
+    }
+
+    /**
+     * A search that names no class cannot resolve identifiers, so nothing is primed.
+     */
+    public function testDataObjectGridWithoutAClassIdPrimesNothing(): void
+    {
+        $user = new User();
+        $folder = $this->createParentElement(DataObjectFolder::class, $user);
+        $filter = new FilterParameter();
+
+        $gridSearch = $this->createGridSearch(
+            query: $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => new DataObjectSearch()]),
+            folder: $folder,
+            dataObjectSearchService: $this->makeEmpty(DataObjectSearchServiceInterface::class, [
+                'searchDataObjects' => new DataObjectSearchResult([], 1, 10, 0),
+            ]),
+            columnReferenceService: $this->makeEmpty(ColumnReferenceServiceInterface::class, [
+                'primeFilters' => Expected::never(),
+            ]),
+        );
+
+        $gridSearch->searchElementsForUser(
+            ElementTypes::TYPE_DATA_OBJECT,
+            new GridParameter(self::FOLDER_ID, [], $filter),
+            $user
+        );
+
+        // The search itself still ran; only the priming was skipped.
         $this->assertSame(self::FOLDER_PATH, $filter->getPath());
     }
 
@@ -104,15 +188,18 @@ final class GridSearchTest extends Unit
             'getAssetById' => Expected::never(),
         ]);
 
+        $search = new AssetSearch();
         $this->createGridSearch(
             assetSearchService: $assetSearchService,
-            query: $this->makeEmpty(AssetQueryInterface::class),
+            query: $this->makeEmpty(AssetQueryInterface::class, ['getSearch' => $search]),
             folder: $folder,
         )->searchElementsForUser(
             ElementTypes::TYPE_ASSET,
             new GridParameter(self::FOLDER_ID, [], new FilterParameter()),
             $user
         );
+
+        $this->assertSame(0, $this->countSystemFieldsOnlySources($search));
     }
 
     public function testDocumentGridSearchesWithViewPermission(): void
@@ -131,15 +218,18 @@ final class GridSearchTest extends Unit
             'getDocumentById' => Expected::never(),
         ]);
 
+        $search = new DocumentSearch();
         $this->createGridSearch(
             documentSearchService: $documentSearchService,
-            query: $this->makeEmpty(DocumentQueryInterface::class),
+            query: $this->makeEmpty(DocumentQueryInterface::class, ['getSearch' => $search]),
             folder: $folder,
         )->searchElementsForUser(
             ElementTypes::TYPE_DOCUMENT,
             new GridParameter(self::FOLDER_ID, [], new FilterParameter()),
             $user
         );
+
+        $this->assertSame(0, $this->countSystemFieldsOnlySources($search));
     }
 
     /**
@@ -316,6 +406,14 @@ final class GridSearchTest extends Unit
         ]);
     }
 
+    private function countSystemFieldsOnlySources(SearchInterface $search): int
+    {
+        return count(array_filter(
+            $search->getModifiers(),
+            static fn (object $modifier): bool => $modifier instanceof SystemFieldsOnlySource
+        ));
+    }
+
     private function captureNotFound(callable $search): NotFoundException
     {
         try {
@@ -333,6 +431,7 @@ final class GridSearchTest extends Unit
         ?AssetSearchServiceInterface $assetSearchService = null,
         ?DataObjectSearchServiceInterface $dataObjectSearchService = null,
         ?DocumentSearchServiceInterface $documentSearchService = null,
+        ?ColumnReferenceServiceInterface $columnReferenceService = null,
     ): GridSearch {
         $filterService = $this->makeEmpty(SearchIndexFilterInterface::class, [
             'applyFilters' => $query,
@@ -353,6 +452,7 @@ final class GridSearchTest extends Unit
                     return $folder;
                 },
             ]),
+            $columnReferenceService ?? $this->makeEmpty(ColumnReferenceServiceInterface::class),
         );
     }
 

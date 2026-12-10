@@ -85,10 +85,10 @@ final class CustomReportDetails implements AdditionalAttributesInterface
         private readonly string $reportClass,
         #[Property(description: 'Chart type', type: 'string', example: 'pie')]
         private readonly string $chartType,
-        #[Property(description: 'Modification date time stamp', type: 'int', example: 1736762668)]
-        private readonly int $modificationDate,
-        #[Property(description: 'Creation date time stamp', type: 'int', example: 1567409307)]
-        private readonly int $creationDate,
+        #[Property(description: 'Modification date time stamp', type: 'int', example: 1736762668, nullable: true)]
+        private readonly ?int $modificationDate,
+        #[Property(description: 'Creation date time stamp', type: 'int', example: 1567409307, nullable: true)]
+        private readonly ?int $creationDate,
         #[Property(
             description: 'Array with user names the report is shared with',
             type: 'array',
@@ -110,20 +110,27 @@ final class CustomReportDetails implements AdditionalAttributesInterface
         #[Property(
             description: 'Configuration for data source. Content of array depends on selected adapter/data source',
             type: 'object',
-            example: []
+            example: [],
+            nullable: true
         )]
         private readonly ?stdClass $dataSourceConfig = null,
-        #[Property(description: 'Data column for pie chart', type: 'string', example: 'count(*)')]
+        #[Property(description: 'Data column for pie chart', type: 'string', example: 'count(*)', nullable: true)]
         private readonly ?string $pieColumn = null,
-        #[Property(description: 'Label of data column for pie chart', type: 'string', example: 'attributesAvailable')]
+        #[Property(
+            description: 'Label of data column for pie chart',
+            type: 'string',
+            example: 'attributesAvailable',
+            nullable: true
+        )]
         private readonly ?string $pieLabelColumn = null,
-        #[Property(description: 'X axis column names', type: 'string', example: 'attributesAvailable')]
+        #[Property(description: 'X axis column names', type: 'string', example: 'attributesAvailable', nullable: true)]
         private readonly ?string $xAxis = null,
         #[Property(
             description: 'Y axis column information',
             type: 'array',
             items: new Items(type: 'string'),
-            example: '["attributesAvailable", "count(*)"]'
+            example: '["attributesAvailable", "count(*)"]',
+            nullable: true
         )]
         private readonly ?array $yAxis = null,
     ) {
@@ -205,12 +212,12 @@ final class CustomReportDetails implements AdditionalAttributesInterface
         return $this->yAxis;
     }
 
-    public function getModificationDate(): int
+    public function getModificationDate(): ?int
     {
         return $this->modificationDate;
     }
 
-    public function getCreationDate(): int
+    public function getCreationDate(): ?int
     {
         return $this->creationDate;
     }

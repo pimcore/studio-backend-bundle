@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\CustomLayout;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Text;
@@ -36,6 +37,8 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
  */
 final readonly class LayoutService implements LayoutServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private ClassDefinitionRepositoryInterface $classDefinitionRepository,
         private DataObjectServiceInterface $dataObjectService,
@@ -90,7 +93,7 @@ final readonly class LayoutService implements LayoutServiceInterface
             return $textLayout->enrichLayoutDefinition($object, ['data' => $parameters->getRenderingData()])->getHtml();
 
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

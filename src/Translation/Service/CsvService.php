@@ -27,6 +27,7 @@ use Pimcore\Bundle\StudioBackendBundle\Translation\Hydrator\CsvSettingsHydratorI
 use Pimcore\Bundle\StudioBackendBundle\Translation\Repository\TranslationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Schema\CsvSettings;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseHeaders;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Tool\Text\Csv;
 use stdClass;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -41,6 +42,8 @@ use function sprintf;
  */
 final readonly class CsvService implements CsvServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private CsvSettingsHydratorInterface $csvSettingsHydrator,
         private EventDispatcherInterface $eventDispatcher,
@@ -184,7 +187,7 @@ final readonly class CsvService implements CsvServiceInterface
 
             return $response;
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

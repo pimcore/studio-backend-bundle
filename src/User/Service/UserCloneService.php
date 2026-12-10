@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\OpenApi\Schema\TreeNode;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Event\UserTreeNodeEvent;
 use Pimcore\Bundle\StudioBackendBundle\User\Hydrator\UserTreeNodeHydratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\User;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -28,6 +29,8 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
  */
 final class UserCloneService implements UserCloneServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private readonly WorkspaceCloneServiceInterface $workspaceCloneService,
         private readonly UserTreeNodeHydratorInterface $userTreeNodeHydrator,
@@ -60,7 +63,7 @@ final class UserCloneService implements UserCloneServiceInterface
             $this->cloneAndAssignWorkspaces();
             $this->user->save(); // save user with workspaces
         } catch (Exception $e) {
-            throw new DatabaseException('Could not save user: ' . $e->getMessage());
+            throw new DatabaseException('Could not save user: ' . $e->getMessage(), previous: $this->databaseCause($e));
         }
 
         $treeNode = $this->userTreeNodeHydrator->hydrate($this->user);

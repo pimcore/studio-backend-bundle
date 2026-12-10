@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\SimpleUser;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Response\ActionSubmissionResponse;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Schema\SubmitAction;
@@ -43,6 +44,7 @@ use Symfony\Contracts\Service\ServiceProviderInterface;
  */
 final class WorkflowActionService implements WorkflowActionServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
 
     private array $usersCache = [];
@@ -86,6 +88,7 @@ final class WorkflowActionService implements WorkflowActionServiceInterface
             throw new WorkflowActionSubmissionException(
                 $parameters->getTransition(),
                 $exception->getMessage(),
+                previous: $this->databaseCause($exception)
             );
         }
 

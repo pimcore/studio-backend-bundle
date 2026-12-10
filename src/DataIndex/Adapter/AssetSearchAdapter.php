@@ -38,6 +38,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidSearchException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\SearchException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use function get_class;
@@ -48,6 +49,8 @@ use function sprintf;
  */
 final readonly class AssetSearchAdapter implements AssetSearchAdapterInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private AssetSearchServiceInterface $searchService,
         private AssetHydratorServiceInterface $hydratorService,
@@ -79,12 +82,15 @@ final readonly class AssetSearchAdapter implements AssetSearchAdapterInterface
                 $e
             );
         } catch (Exception $e) {
-            throw new InvalidArgumentException($e->getMessage());
+            throw new InvalidArgumentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         $result = [];
         foreach ($searchResult->getItems() as $item) {
-            $result[] = $this->hydratorService->hydrateAssets($item);
+            $asset = $this->hydratorService->hydrateAssets($item);
+            // Only search results are scored; the detail path (getAssetById) stays unscored.
+            $asset->setScore($item->getScore());
+            $result[] = $asset;
         }
 
         return new AssetSearchResult(

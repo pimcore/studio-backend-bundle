@@ -240,7 +240,7 @@ final class UserProfileUpdateServiceTest extends Unit
     {
         $params = ['Changed', 'User', $email, 'en', null, false, false, [], [], 'default'];
         if ($oldPassword !== null) {
-            $params[] = $oldPassword;
+            $params['oldPassword'] = $oldPassword;
         }
 
         return new UpdateUserProfile(...$params);
@@ -306,7 +306,7 @@ final class UserProfileUpdateServiceTest extends Unit
             $this->makeEmpty(CacheResolverInterface::class),
             $securityService,
             $this->makeEmpty(UserRepositoryInterface::class, [
-                'getUserById' => $target,
+                'getPersonById' => $target,
                 'updateUser' => function (): void {
                     ++$this->saved;
                 },

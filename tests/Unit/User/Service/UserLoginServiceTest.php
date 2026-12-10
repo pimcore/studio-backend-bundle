@@ -19,6 +19,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Repository\SiteRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\SendMailException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SettingsProviderInterface;
@@ -37,6 +38,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
+use function strlen;
 
 /**
  * @internal
@@ -306,6 +308,36 @@ final class UserLoginServiceTest extends Unit
         $service->resetPassword($resetPassword);
     }
 
+    /**
+     * A main domain may carry a port, which the invitation link keeps. The reset password URL is
+     * matched by its hostname, so the port must not make the main domain unmatchable.
+     */
+    public function testResetPasswordAcceptsMainDomainWithPort(): void
+    {
+        $service = $this->createService(
+            mainDomain: 'localhost:8080',
+            sites: [],
+            userExists: true,
+        );
+
+        $resetPassword = new ResetPassword('testuser', 'http://localhost:8080/pimcore-studio/reset-password/');
+
+        $service->resetPassword($resetPassword);
+    }
+
+    public function testResetPasswordRejectsOtherHostWhenMainDomainHasPort(): void
+    {
+        $service = $this->createService(
+            mainDomain: 'mysite.com:8443',
+            sites: [],
+            userExists: true,
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $service->resetPassword(new ResetPassword('testuser', 'https://mysite.com.evil.example:8443/reset-password/'));
+    }
+
     public function testResetPasswordAcceptsConfiguredLocalhostDev(): void
     {
         $service = $this->createService(
@@ -317,6 +349,25 @@ final class UserLoginServiceTest extends Unit
         $resetPassword = new ResetPassword('testuser', 'http://localhost/pimcore-studio/reset-password/');
 
         $service->resetPassword($resetPassword);
+    }
+
+    public function testNoLoginLinkForAServiceUser(): void
+    {
+        $serviceUser = User::newServiceUser();
+        $serviceUser->setId(7);
+        $serviceUser->setName('svc-erp-sync');
+
+        $service = $this->createService(
+            mainDomain: 'mysite.com',
+            sites: [],
+            userRepository: $this->makeEmpty(UserRepositoryInterface::class, [
+                'getUserById' => $serviceUser,
+                'getPersonById' => static fn (int $id) => throw new NotFoundException('User', $id),
+            ]),
+        );
+
+        $this->expectException(NotFoundException::class);
+        $service->getLoginTokenUrl(7);
     }
 
     public function testGetLoginTokenUrlDoesNotAcceptAnyUrlParameter(): void
@@ -381,6 +432,247 @@ final class UserLoginServiceTest extends Unit
         $this->assertSame('https://mysite.com:8443/cms/pimcore-studio/login/?token=test-token-123', $url);
     }
 
+    public function testSendInvitationBuildsTheLinkFromTheMainDomain(): void
+    {
+        $sentUrls = [];
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password'),
+            sentUrls: $sentUrls,
+        );
+
+        $service->sendInvitation(42);
+
+        self::assertSame(
+            ['https://mysite.com/cms/pimcore-studio/reset-password/?token=test-token-123'],
+            $sentUrls
+        );
+    }
+
+    /**
+     * The router context is filled from the request, and the request's Host header is chosen by the
+     * caller. The mail goes to someone else, so its link must not follow a forged host.
+     */
+    public function testSendInvitationIgnoresTheRequestHost(): void
+    {
+        $sentUrls = [];
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password'),
+            sentUrls: $sentUrls,
+            requestHost: 'evil.example',
+        );
+
+        $service->sendInvitation(42);
+
+        self::assertCount(1, $sentUrls);
+        self::assertStringNotContainsString('evil.example', $sentUrls[0]);
+        self::assertStringStartsWith('https://mysite.com/', $sentUrls[0]);
+    }
+
+    public function testSendInvitationKeepsThePortOfTheMainDomain(): void
+    {
+        $sentUrls = [];
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password'),
+            sentUrls: $sentUrls,
+            mainDomain: 'localhost:8080',
+        );
+
+        $service->sendInvitation(42);
+
+        self::assertSame(
+            ['https://localhost:8080/cms/pimcore-studio/reset-password/?token=test-token-123'],
+            $sentUrls
+        );
+    }
+
+    public function testSendInvitationIsRefusedWithoutAMainDomain(): void
+    {
+        $calls = [];
+        $sentUrls = [];
+        $invitee = $this->createInviteeUser(password: null);
+        $service = $this->createInvitationService(
+            $invitee,
+            sentUrls: $sentUrls,
+            calls: $calls,
+            mainDomain: '',
+        );
+
+        try {
+            $service->sendInvitation(42);
+            self::fail('An InvalidArgumentException was expected.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(422, $exception->getStatusCode());
+            self::assertSame('error_invitation_no_main_domain', $exception->getErrorKey());
+        }
+
+        // refused before anything is written: no placeholder password, no token, no mail
+        self::assertNull($invitee->getPassword());
+        self::assertSame([], $calls);
+        self::assertSame([], $sentUrls);
+    }
+
+    public function testSendInvitationAssignsAPasswordWhenTheUserHasNone(): void
+    {
+        $calls = [];
+        $invitee = $this->createInviteeUser(password: null);
+        $service = $this->createInvitationService($invitee, calls: $calls);
+
+        $service->sendInvitation(42);
+
+        self::assertNotEmpty($invitee->getPassword(), 'A user without a password must be given one.');
+        self::assertSame(32, strlen((string) $invitee->getPassword()));
+
+        // the placeholder has to reach the database before the token is generated: the token is
+        // only accepted for a user that has a password
+        self::assertSame(['updateUser:' . $invitee->getPassword(), 'generateToken'], $calls);
+    }
+
+    public function testSendInvitationKeepsAnExistingPassword(): void
+    {
+        $calls = [];
+        $invitee = $this->createInviteeUser(password: 'hashed-password');
+        $service = $this->createInvitationService($invitee, calls: $calls);
+
+        $service->sendInvitation(42);
+
+        self::assertSame('hashed-password', $invitee->getPassword());
+        self::assertSame(['generateToken'], $calls, 'A user that has a password must not be saved.');
+    }
+
+    public function testSendInvitationRefusesAnAdminTargetForANonAdmin(): void
+    {
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password', admin: true),
+            currentUserIsAdmin: false,
+        );
+
+        $this->expectException(ForbiddenException::class);
+
+        $service->sendInvitation(42);
+    }
+
+    public function testSendInvitationRejectsAnInactiveUser(): void
+    {
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password', active: false)
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $service->sendInvitation(42);
+    }
+
+    public function testSendInvitationRejectsAUserWithoutAnEmail(): void
+    {
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password', email: null)
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $service->sendInvitation(42);
+    }
+
+    public function testSendInvitationRejectsAMalformedEmail(): void
+    {
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password', email: 'not-an-email')
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $service->sendInvitation(42);
+    }
+
+    public function testSendInvitationPropagatesMailFailures(): void
+    {
+        $service = $this->createInvitationService(
+            $this->createInviteeUser(password: 'hashed-password'),
+            mailFails: true,
+        );
+
+        $this->expectException(SendMailException::class);
+
+        $service->sendInvitation(42);
+    }
+
+    private function createInviteeUser(
+        ?string $password,
+        ?string $email = 'invitee@example.com',
+        bool $active = true,
+        bool $admin = false,
+    ): User {
+        $user = new User();
+        $user->setId(42);
+        $user->setName('invitee');
+        $user->setActive($active);
+        $user->setAdmin($admin);
+
+        if ($email !== null) {
+            $user->setEmail($email);
+        }
+
+        if ($password !== null) {
+            $user->setPassword($password);
+        }
+
+        return $user;
+    }
+
+    private function createInvitationService(
+        User $invitee,
+        bool $currentUserIsAdmin = true,
+        array &$sentUrls = [],
+        bool $mailFails = false,
+        array &$calls = [],
+        string $mainDomain = 'mysite.com',
+        string $requestHost = 'mysite.com',
+    ): UserLoginService {
+        return new UserLoginService(
+            $this->makeEmpty(AuthenticationResolverInterface::class, [
+                'generateTokenByUser' => static function () use (&$calls): string {
+                    $calls[] = 'generateToken';
+
+                    return 'test-token-123';
+                },
+            ]),
+            $this->makeEmpty(MailServiceInterface::class, [
+                'sendInvitationMail' => static function (
+                    UserInterface $user,
+                    string $invitationUrl
+                ) use (&$sentUrls, $mailFails): void {
+                    if ($mailFails) {
+                        throw new SendMailException(null, 'invitation mail');
+                    }
+
+                    $sentUrls[] = $invitationUrl;
+                },
+            ]),
+            $this->makeEmpty(LoggerInterface::class),
+            $this->makeEmpty(UrlGeneratorInterface::class, [
+                'generate' => 'https://' . $requestHost . ':8443/cms/pimcore-studio/api/login/token',
+                'getContext' => new RequestContext('/cms', 'POST', $requestHost, 'https', 80, 8443),
+            ]),
+            $this->makeEmpty(UserRepositoryInterface::class, [
+                'getPersonById' => $invitee,
+                'updateUser' => static function (UserInterface $saved) use (&$calls): void {
+                    $calls[] = 'updateUser:' . $saved->getPassword();
+                },
+            ]),
+            $this->makeEmpty(UserResolverInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => $this->makeEmpty(UserInterface::class, [
+                    'isAdmin' => $currentUserIsAdmin,
+                    'getId' => 7,
+                ]),
+            ]),
+            $this->makeEmpty(SettingsProviderInterface::class, [
+                'getSettings' => ['main_domain' => $mainDomain],
+            ]),
+            $this->makeEmpty(SiteRepositoryInterface::class),
+        );
+    }
+
     private function createTargetUser(bool $isAdmin, string $password = 'hashed-password', int $id = 0): User
     {
         $user = new User();
@@ -406,7 +698,7 @@ final class UserLoginServiceTest extends Unit
                 'getContext' => new RequestContext('/cms'),
             ]),
             $this->makeEmpty(UserRepositoryInterface::class, [
-                'getUserById' => $targetUser,
+                'getPersonById' => $targetUser,
             ]),
             $this->makeEmpty(UserResolverInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class, [
@@ -421,6 +713,7 @@ final class UserLoginServiceTest extends Unit
         string $mainDomain,
         array $sites,
         bool $userExists = false,
+        ?UserRepositoryInterface $userRepository = null,
     ): UserLoginService {
         $user = null;
         if ($userExists) {
@@ -438,7 +731,7 @@ final class UserLoginServiceTest extends Unit
             $this->makeEmpty(MailServiceInterface::class),
             $this->makeEmpty(LoggerInterface::class),
             $this->makeEmpty(UrlGeneratorInterface::class),
-            $this->makeEmpty(UserRepositoryInterface::class),
+            $userRepository ?? $this->makeEmpty(UserRepositoryInterface::class),
             $this->makeEmpty(UserResolverInterface::class, [
                 'getByName' => $user,
             ]),

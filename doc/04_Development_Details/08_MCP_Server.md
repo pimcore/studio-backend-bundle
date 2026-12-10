@@ -18,15 +18,33 @@ leak to Studio Backend API routes and vice versa.
 
 All authenticators resolve to a Pimcore `User` object, and all existing Pimcore permissions (workspace ACLs, user/role
 permissions) apply automatically: if a user cannot edit a data object via Pimcore Studio, they cannot edit it via MCP
-tools either. OAuth tokens carry `mcp:read` and `mcp:write`, but nothing compares a granted scope against an operation
-- they are consent labels, and authorization remains the resolved user's own permissions.
+tools either. OAuth tokens carry `mcp:read` and `mcp:write`. A scope never grants more than the user's own permissions,
+but it can limit them: a [Studio-managed MCP server](./09_MCP_Server_Management.md) refuses a tool that is not read-only
+to an OAuth token that carries scopes without `mcp:write`. Studio Backend checks scopes on no other endpoint; another
+application applies its own rules.
+
+### Credentials at a glance
+
+Four kinds of credential reach the MCP endpoints. They differ in who they stand for, who issues them, how long they
+live and how they end.
+
+| Credential | Stands for | Issued by | Expiry | Revoked or ended by |
+|------------|------------|-----------|--------|---------------------|
+| OAuth `authorization_code` token (JWT, `Authorization: Bearer <jwt>`) | A person who signed in and consented | The [embedded OAuth server](../02_Installation_and_Configuration/06_OAuth_Server.md) at `/pimcore-oauth/token`, after the consent screen | `oauth.access_token_ttl` (default 3600 s); a refresh token only if the client registered `refresh_token` (`refresh_token_ttl`, default 30 days) | Revoked through its stored token record; a deactivated user is refused at the next request (`isValidUser`) |
+| OAuth `client_credentials` token (JWT) | A service user | `POST /pimcore-oauth/token` with the secret of the client bound to the service user. Off unless `oauth.client_credentials.enabled` is `true` (default `false`) | `oauth.client_credentials.access_token_ttl` (default 900 s, minimum 60). No refresh token | Deactivation is refused at the next request. Deleting the service user revokes its tokens by `jti`. Rotating the secret does not revoke issued tokens; they expire |
+| MCP access token (`Bearer pmcp_…`) | An AI agent session, or a service user until the grant above is on | `McpAccessTokenServiceInterface::issue()` for agent sessions; for service users the Studio API `POST /pimcore-studio/api/service-user/{id}/mcp-token` or the console command `studio-backend-bundle:service-user:mcp-token` | Bounded TTL. For service users 1 to 90 days, default 30 | `DELETE /pimcore-studio/api/service-user/{id}/mcp-token` or `--revoke`; `revoke()` and `revokeByUser()`; deactivation and deletion of the service user |
+| Static personal access token (`pimcore_studio_backend.mcp.authentication.tokens`) | An external MCP client, configured by hand | Written into the YAML configuration | None; valid until removed from the configuration | Remove it from the configuration. **Deprecated since 2026.4, removed in 2027.1.** No new feature accepts static PATs |
+
+Service users have no password and no interactive login, so their credentials are the OAuth client secret and the
+MCP access tokens above. See [Service Users](../02_Installation_and_Configuration/08_Service_Users.md) for the API
+and the console command.
 
 ### Who calls MCP endpoints, and with which credential
 
 | Caller | Credential | Authenticator |
 |--------|------------|---------------|
 | Pimcore AI agent-server (internal, per chat session) | `Authorization: Bearer pmcp_…` | `McpAccessTokenAuthenticator` |
-| External MCP client (Claude Desktop, Cursor, …) | `Authorization: Bearer <static PAT>` | `PatAuthenticator` |
+| External MCP client (Claude Desktop, Cursor, …), deprecated | `Authorization: Bearer <static PAT>` | `PatAuthenticator` |
 | Caller presenting a Pimcore Studio session cookie | Pimcore session cookie (`PHPSESSID`) | `SessionBridgeAuthenticator` |
 
 The **primary internal path is the MCP access token** (`Bearer pmcp_…`): the Pimcore AI agent-server mints one dynamic,
@@ -99,9 +117,9 @@ Both the contribution and `OAuthAccessTokenAuthenticator` read `oauth.issuer`, s
 caller cannot choose, and a reverse proxy changes nothing.
 
 Those scopes are what put `mcp:read` and `mcp:write` in the server's catalogue: a scope exists because a
-resource supports it. Nothing compares a granted scope against an operation, though, so treat them as consent
-labels rather than permissions; MCP authorization is the resolved user's own Pimcore permissions plus
-per-server access.
+resource supports it. They are not permissions: MCP authorization is the resolved user's own Pimcore permissions plus
+per-server access. On top of that, a Studio-managed MCP server refuses a tool that is not read-only (HTTP 403) to an
+OAuth token that carries scopes without `mcp:write`. Studio Backend compares scopes on no other endpoint.
 
 **To override it**, declare the same URI under `oauth.resources`. A configured entry replaces the contributed
 one rather than adding a second:
@@ -148,13 +166,38 @@ the discovery challenge. That is deliberate, and it is also why an expired or re
 consume the PAT brute-force throttle bucket.
 
 MCP is one application of the OAuth server, not its purpose. The same contracts protect Datahub Simple REST,
-and any bundle can use them for its own endpoints. Tokens are bound to the resource they were requested for,
-so a token obtained for another application is refused here; scopes are advertised but not yet enforced. See
-[OAuth-Protected Applications](./07_OAuth_Protected_Applications.md) for the contracts and the blueprint, and
-[OAuth 2.1 Authorization Server](../02_Installation_and_Configuration/06_OAuth_Server.md) for enabling the
-server.
+and any bundle can use them for its own endpoints. See
+[OAuth-Protected Applications](./07_OAuth_Protected_Applications.md) for the contracts and the blueprint.
 
-### `PatAuthenticator` (external clients)
+The audience it validates against is **the protected resource registered for the endpoint being called**, not a
+path this bundle derives. The endpoints behind this firewall belong to different bundles, so the most specific
+registered resource covering the request is what the token is held to, and its URI is built from the configured
+issuer, never from the request host. The bundle's own `/pimcore-mcp` resource covers every endpoint under it
+that registers nothing more specific; servers managed through
+[MCP Server Management](./09_MCP_Server_Management.md) each register their own, so a token obtained for one
+server, or for another application, is refused at the others. At a Studio-managed server the token's scopes also
+limit which tools it may call: see
+[Annotations and the required scope](../03_Extending/15_Providing_MCP_Tools.md#annotations-and-the-required-scope).
+Studio Backend enforces scopes on no other endpoint.
+
+See [OAuth 2.1 Authorization Server](../02_Installation_and_Configuration/06_OAuth_Server.md) for enabling and
+configuring the server.
+
+### `PatAuthenticator` (external clients) - deprecated
+
+> **Deprecated since 2026.4, removed in 2027.1.** Static Personal Access Tokens in
+> `pimcore_studio_backend.mcp.authentication.tokens` keep working on 2026.x. Each authenticated request
+> through this authenticator raises a deprecation, and the configuration node carries the same deprecation
+> (visible in `bin/console debug:config pimcore_studio_backend`). Migrate before 2027.1:
+>
+> - **Integrations and pipelines**: issue an MCP access token for a dedicated Pimcore user with
+>   `McpAccessTokenServiceInterface::issue()`, which has a bounded TTL, and refresh or re-issue it from the
+>   integration. Use a dedicated user, not a person's account.
+> - **People using an MCP client**: connect through OAuth (`authorization_code`, see the
+>   [OAuth Server](../02_Installation_and_Configuration/06_OAuth_Server.md)) so the client receives tokens for the
+>   signed-in user instead of a shared secret.
+>
+> No new feature accepts static PATs.
 
 External MCP clients authenticate with static Personal Access Tokens configured in YAML. It deliberately
 declines two shapes it does not own: any `Bearer pmcp_…` token (handled by `McpAccessTokenAuthenticator`) and
@@ -262,6 +305,7 @@ pimcore_studio_backend:
     mcp:
         authentication:
             tokens:
+                # DEPRECATED since 2026.4, removed in 2027.1: static PATs. Migrate to MCP access tokens or OAuth.
                 # Map: Pimcore username => list of bearer tokens (external PATs)
                 <username>:
                     - '<token-string-or-env-ref>'
@@ -289,10 +333,10 @@ configuration here; they are issued at runtime by the consuming bundle.
 Use the `mcp/sdk` package attributes to define tools:
 
 ```php
-use Mcp\Attribute\McpTool;
-use Mcp\Attribute\Schema;
-use Mcp\Types\CallToolResult;
-use Mcp\Types\TextContent;
+use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\Result\CallToolResult;
+use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 
 final readonly class MyTool
 {
@@ -325,12 +369,16 @@ services:
 Build a server using the SDK, referencing your tool classes:
 
 ```php
-use Mcp\Server;
-use Mcp\ServerBuilder;
+use Mcp\Server\Server;
+use Mcp\Server\Session\Psr16SessionStore;
 
-$builder = new ServerBuilder('my-bundle-mcp', '1.0.0');
-$builder->addTool([MyTool::class, 'execute']);
-$server = $builder->build();
+$server = Server::builder()
+    ->setServerInfo('my-bundle-mcp', '1.0.0')
+    // Without a session store, mcp/sdk serves clients of protocol versions up to 2025-11-25 without sessions.
+    ->setSession(new Psr16SessionStore($psr16Cache))
+    ->setContainer($container)
+    ->addTool([MyTool::class, 'execute'])
+    ->build();
 ```
 
 ### Step 4: Create Controller
@@ -338,7 +386,7 @@ $server = $builder->build();
 Route the controller under `/pimcore-mcp/<bundle-name>`:
 
 ```php
-use Mcp\Server;
+use Mcp\Server\Server;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Symfony\Component\Routing\Attribute\Route;
 

@@ -52,7 +52,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
      */
     public function updateUserById(UpdateUserParameter $updateUserParameter, int $userId): void
     {
-        $user = $this->userRepository->getUserById($userId);
+        $user = $this->userRepository->getPersonById($userId);
 
         if ($user->isAdmin() && !$this->securityService->getCurrentUser()->isAdmin()) {
             throw new ForbiddenException('Only admin can update admin user');
@@ -95,6 +95,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
         if ($user instanceof User) {
             $user->setDatetimeLocale($updateUserParameter->getDatetimeLocale());
             $user->setTheme($updateUserParameter->getTheme());
+            $this->updateWelcomeScreenTarget($user, $updateUserParameter->getWelcomeScreenTarget());
         }
 
         $user = $this->updateService->updatePermissions($updateUserParameter->getPermissions(), $user);
@@ -135,6 +136,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
         $user->setKeyBindings(
             $this->getKeyBindingsString($params->getKeyBindings())
         );
+        $this->updateWelcomeScreenTarget($user, $params->getWelcomeScreenTarget());
 
         $this->userRepository->updateUser($user);
     }
@@ -144,7 +146,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
      */
     public function updatePasswordById(UpdatePasswordParameter $updateParameter, int $userId): void
     {
-        $user = $this->userRepository->getUserById($userId);
+        $user = $this->userRepository->getPersonById($userId);
 
         if ($user->getName() === 'system') {
             throw new ForbiddenException('System user password cannot be changed');
@@ -167,6 +169,11 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
 
         $this->oldPasswordService->validate($updateParameter, $user);
 
+        // with an old password the call above has compared them already
+        if ($updateParameter->getOldPassword() === null) {
+            $this->validatePasswordDiffers($updateParameter, $user);
+        }
+
         $passwordHash = $this->authenticationResolver->getPasswordHash(
             $user->getName(),
             $updateParameter->getPassword()
@@ -186,6 +193,14 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
         $this->userPerspectiveService->updateActivePerspective($perspectiveId, $user);
     }
 
+    private function updateWelcomeScreenTarget(User $user, ?string $welcomeScreenTarget): void
+    {
+        // an omitted field arrives as null and keeps the stored target
+        if ($welcomeScreenTarget !== null) {
+            $user->setWelcomeScreenTarget($welcomeScreenTarget === '' ? null : $welcomeScreenTarget);
+        }
+    }
+
     /**
      * No email and an empty one are the same.
      */
@@ -203,6 +218,17 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
 
         if (!$currentUser->isAdmin() && $currentUser->getId() !== $target->getId()) {
             throw new ForbiddenException($message);
+        }
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function validatePasswordDiffers(UpdatePasswordParameter $parameter, UserInterface $user): void
+    {
+        /** @var User $user */
+        if ($this->authenticationResolver->verifyPassword($user, $parameter->getPassword())) {
+            throw new InvalidArgumentException('New password cannot be the same as the old password');
         }
     }
 

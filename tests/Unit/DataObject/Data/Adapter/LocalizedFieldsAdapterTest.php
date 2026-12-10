@@ -101,6 +101,71 @@ final class LocalizedFieldsAdapterTest extends Unit
         $this->assertSame(['en' => ['title' => 'Existing']], $result->getItems());
     }
 
+    public function testDetailDataOfTheEditViewIsNotBuiltAsHistoricalVersion(): void
+    {
+        $contextData = $this->resolveDetailContext(null);
+
+        $this->assertSame('en', $contextData->getLanguage());
+        $this->assertFalse($contextData->isHistoricalVersion());
+    }
+
+    public function testDetailDataOfAVersionForwardsTheHistoricalVersionContextToObjectLevelLocalizedFields(): void
+    {
+        $contextData = $this->resolveDetailContext(new FieldContextData(historicalVersion: true));
+
+        $this->assertSame('en', $contextData->getLanguage());
+        $this->assertTrue($contextData->isHistoricalVersion());
+    }
+
+    public function testDetailDataOfAVersionDoesNotForwardTheHistoricalVersionContextIntoContainers(): void
+    {
+        // only the localized fields of the object itself are part of what a version stores; the ones of an
+        // object brick (or field collection item) are computed live, so they must not be hydrated as historical
+        $contextData = $this->resolveDetailContext(
+            new FieldContextData(contextObject: $this->makeEmpty(AbstractData::class), historicalVersion: true)
+        );
+
+        $this->assertSame('en', $contextData->getLanguage());
+        $this->assertFalse($contextData->isHistoricalVersion());
+    }
+
+    private function resolveDetailContext(?FieldContextData $contextData): FieldContextData
+    {
+        $captured = [];
+        $dataService = $this->makeEmpty(DataServiceInterface::class, [
+            'getDetailValue' => function (
+                Concrete $object,
+                mixed $value,
+                Data $fieldDefinition,
+                ?FieldContextData $contextData = null
+            ) use (&$captured): mixed {
+                $captured[] = $contextData;
+
+                return $value;
+            },
+        ]);
+        $adapter = $this->createAdapter(allowedLanguages: ['en'], allLanguages: ['en'], dataService: $dataService);
+
+        $localizedFieldsDefinition = $this->makeEmpty(Localizedfields::class, [
+            'getFieldDefinition' => $this->makeEmpty(Input::class, ['getName' => 'title']),
+            'getFieldDefinitions' => [],
+            'normalize' => ['en' => ['title' => 'value']],
+        ]);
+        $class = new ClassDefinition();
+        $class->setFieldDefinitions(['localizedfields' => $localizedFieldsDefinition]);
+        $object = $this->makeEmpty(Concrete::class, ['getClass' => $class]);
+        $localizedField = new Localizedfield(['en' => ['title' => 'value']]);
+        $localizedField->setObject($object);
+
+        $result = $adapter->getDetailData($object, $localizedField, $localizedFieldsDefinition, $contextData);
+
+        $this->assertSame(['title' => ['en' => 'value']], $result);
+        $this->assertCount(1, $captured);
+        $this->assertInstanceOf(FieldContextData::class, $captured[0]);
+
+        return $captured[0];
+    }
+
     public function testSetterDataForwardsTheContainerContextAndLanguageToChildAdapters(): void
     {
         // localized fields inside a container (e.g. an object brick) must keep that container in the context of
@@ -160,11 +225,12 @@ final class LocalizedFieldsAdapterTest extends Unit
     private function createAdapter(
         array $allowedLanguages,
         array $allLanguages,
+        ?DataServiceInterface $dataService = null,
         ?DataAdapterServiceInterface $dataAdapterService = null
     ): LocalizedFieldsAdapter {
         return new LocalizedFieldsAdapter(
             $dataAdapterService ?? $this->makeEmpty(DataAdapterServiceInterface::class),
-            $this->makeEmpty(DataServiceInterface::class),
+            $dataService ?? $this->makeEmpty(DataServiceInterface::class),
             $this->makeEmpty(InheritanceServiceInterface::class, [
                 'processFieldDefinition' => new InheritanceData(1, inheritable: true),
             ]),

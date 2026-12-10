@@ -24,12 +24,14 @@ use Pimcore\Bundle\StudioBackendBundle\Class\Hydrator\ObjectBrick\LayoutDefiniti
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ObjectBrickRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ObjectBrick\LayoutDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Class\Service\ObjectBrick\LayoutDefinitionService;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Objectbricks;
+use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Objectbrick\Definition as ObjectBrickDefinition;
 use Pimcore\Model\User;
@@ -40,9 +42,82 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
  */
 final class LayoutDefinitionServiceTest extends Unit
 {
-    private const OBJECT_ID = 42;
+    private const int OBJECT_ID = 42;
 
-    private const CLASS_ID = 'CAR';
+    private const string CLASS_ID = 'CAR';
+
+    private const string BRICK_KEY = 'technical';
+
+    private const string CALL_ENRICH = 'enrich';
+
+    private const string CALL_TITLES = 'titles';
+
+    private const string CALL_HYDRATE = 'hydrate';
+
+    /**
+     * A classification store field nested in an object brick is reached through this endpoint only, so
+     * its already-active group and key titles have to be filled here as well.
+     *
+     * @throws Exception
+     */
+    public function testGetLayoutDefinitionsForObjectFillsClassificationStoreTitlesBeforeHydration(): void
+    {
+        $panel = new Panel();
+        $panel->setName('pimcore_root');
+
+        $definition = $this->createMock(ObjectBrickDefinition::class);
+        $definition->method('getLayoutDefinitions')->willReturn($panel);
+
+        $calls = [];
+
+        $dataObjectServiceResolver = $this->createMock(DataObjectServiceResolverInterface::class);
+        $dataObjectServiceResolver
+            ->expects($this->once())
+            ->method('enrichLayoutDefinition')
+            ->willReturnCallback(function (mixed $layout) use (&$calls, $panel): void {
+                $this->assertSame($panel, $layout);
+                $calls[] = self::CALL_ENRICH;
+            });
+
+        $activeGroupTitleEnricher = $this->createMock(ActiveGroupTitleEnricherInterface::class);
+        $activeGroupTitleEnricher
+            ->expects($this->once())
+            ->method('enrich')
+            ->with($this->identicalTo($panel))
+            ->willReturnCallback(static function () use (&$calls): void {
+                $calls[] = self::CALL_TITLES;
+            });
+
+        $hydratedDefinition = new LayoutDefinition(self::BRICK_KEY, 'layout');
+        $layoutDefinitionHydrator = $this->createMock(LayoutDefinitionHydratorInterface::class);
+        $layoutDefinitionHydrator
+            ->expects($this->once())
+            ->method('hydrate')
+            ->with($this->identicalTo($definition))
+            ->willReturnCallback(static function () use (&$calls, $hydratedDefinition): LayoutDefinition {
+                $calls[] = self::CALL_HYDRATE;
+
+                return $hydratedDefinition;
+            });
+
+        $eventDispatcher = $this->createMock(EventDispatcherInterface::class);
+        $eventDispatcher->method('dispatch')->willReturnArgument(0);
+
+        $user = new User();
+        $service = $this->createService(
+            $user,
+            $this->createDataObject($user, view: true, list: true),
+            $this->createClassDefinitionResolver(),
+            $this->createDefinitionResolver($definition),
+            $layoutDefinitionHydrator,
+            $dataObjectServiceResolver,
+            $eventDispatcher,
+            $activeGroupTitleEnricher,
+        );
+
+        $this->assertSame([$hydratedDefinition], $service->getLayoutDefinitionsForObject(self::OBJECT_ID));
+        $this->assertSame([self::CALL_ENRICH, self::CALL_TITLES, self::CALL_HYDRATE], $calls);
+    }
 
     /**
      * @throws Exception
@@ -156,6 +231,36 @@ final class LayoutDefinitionServiceTest extends Unit
         return $dataObject;
     }
 
+    private function createClassDefinitionResolver(): ClassDefinitionResolverInterface
+    {
+        // setAllowedTypes() loads the definition from disk, which a unit test has no checkout for
+        $objectBricks = $this->createMock(Objectbricks::class);
+        $objectBricks->method('getName')->willReturn('technicalData');
+        $objectBricks->method('getAllowedTypes')->willReturn([self::BRICK_KEY]);
+
+        $classDefinition = new ClassDefinition();
+        $classDefinition->setFieldDefinitions(['technicalData' => $objectBricks]);
+
+        $classDefinitionResolver = $this->createMock(ClassDefinitionResolverInterface::class);
+        $classDefinitionResolver
+            ->method('getById')
+            ->with(self::CLASS_ID)
+            ->willReturn($classDefinition);
+
+        return $classDefinitionResolver;
+    }
+
+    private function createDefinitionResolver(ObjectBrickDefinition $definition): DefinitionResolverInterface
+    {
+        $definitionResolver = $this->createMock(DefinitionResolverInterface::class);
+        $definitionResolver
+            ->method('getByKey')
+            ->with(self::BRICK_KEY)
+            ->willReturn($definition);
+
+        return $definitionResolver;
+    }
+
     private function createService(
         User $user,
         Concrete $dataObject,
@@ -164,6 +269,7 @@ final class LayoutDefinitionServiceTest extends Unit
         ?LayoutDefinitionHydratorInterface $hydrator = null,
         ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
         ?EventDispatcherInterface $eventDispatcher = null,
+        ?ActiveGroupTitleEnricherInterface $activeGroupTitleEnricher = null,
     ): LayoutDefinitionService {
         $securityService = $this->createMock(SecurityServiceInterface::class);
         $securityService->method('getCurrentUser')->willReturn($user);
@@ -178,9 +284,10 @@ final class LayoutDefinitionServiceTest extends Unit
             $classDefinitionResolver,
             $definitionResolver ?? $this->createMock(DefinitionResolverInterface::class),
             $hydrator ?? $this->createMock(LayoutDefinitionHydratorInterface::class),
-            $this->createMock(ObjectBrickRepositoryInterface::class),
-            $this->createMock(ConfigLayoutDefinitionHydratorInterface::class),
+            $this->createStub(ObjectBrickRepositoryInterface::class),
+            $this->createStub(ConfigLayoutDefinitionHydratorInterface::class),
             $eventDispatcher ?? $this->createMock(EventDispatcherInterface::class),
+            $activeGroupTitleEnricher ?? $this->createStub(ActiveGroupTitleEnricherInterface::class),
         );
     }
 }

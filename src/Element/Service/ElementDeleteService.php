@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\IdsParameter;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\Document;
@@ -47,6 +48,8 @@ use function sprintf;
  */
 final readonly class ElementDeleteService implements ElementDeleteServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private DeleteServiceInterface $deleteService,
         private ElementSearchServiceInterface $elementSearchService,
@@ -91,7 +94,11 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
      */
     public function batchDeleteElements(IdsParameter $elementIds, string $elementType, UserInterface $user): ?int
     {
-        if (!in_array($elementType, [ElementTypes::TYPE_ASSET, ElementTypes::TYPE_DATA_OBJECT], true)) {
+        if (!in_array(
+            $elementType,
+            [ElementTypes::TYPE_ASSET, ElementTypes::TYPE_DATA_OBJECT, ElementTypes::TYPE_DOCUMENT],
+            true
+        )) {
             throw new InvalidElementTypeException($elementType);
         }
 
@@ -180,7 +187,8 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
             throw new ElementDeletionFailedException(
                 $element->getId(),
                 $element->getType(),
-                $exception->getMessage()
+                $exception->getMessage(),
+                previous: $this->databaseCause($exception)
             );
         }
     }

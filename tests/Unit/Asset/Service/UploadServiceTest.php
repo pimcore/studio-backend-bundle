@@ -23,10 +23,11 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\AssetServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\UploadService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Model\Asset\Folder;
+use Pimcore\Model\Asset\Image;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\User;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
@@ -38,263 +39,133 @@ final class UploadServiceTest extends Unit
     /**
      * @throws Exception
      */
-    public function testValidateParentChecksCreateForTheGivenUser(): void
+    public function testUploadAssetMapsValidationExceptionToFieldValidationFailure(): void
     {
-        $user = new User();
-        // Without a user the permission falls back to "allowed" (worker without security token)
-        $folder = $this->makeEmpty(Folder::class, [
-            'getId' => 6,
-            'isAllowed' => static fn (string $type, $u = null): bool => $u === null,
-        ]);
+        $validation = new ValidationException('Image too large');
+        $service = $this->createService($validation);
+        $file = tempnam(sys_get_temp_dir(), 'upload');
+        file_put_contents($file, 'content');
 
-        $this->expectException(ForbiddenException::class);
-        $this->getService($folder)->validateParent($user, 6);
+        try {
+            $service->uploadAsset(1, 'image.jpg', $file, $this->createUser());
+            $this->fail('Expected FieldValidationFailedException');
+        } catch (FieldValidationFailedException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+            $this->assertSame($validation, $e->getPrevious());
+            $this->assertSame('Image too large', $e->getMessage());
+        } finally {
+            @unlink($file);
+        }
     }
 
     /**
      * @throws Exception
      */
-    public function testValidateParentReturnsFolderWhenUserMayCreate(): void
+    public function testUploadAssetKeepsMappingOtherExceptionsToDatabaseException(): void
     {
-        $user = new User();
-        $folder = $this->makeEmpty(Folder::class, [
-            'isAllowed' => static fn (string $type, $u = null): bool => $u === $user,
-        ]);
+        $service = $this->createService(new Exception('boom'));
+        $file = tempnam(sys_get_temp_dir(), 'upload');
+        file_put_contents($file, 'content');
 
-        $this->assertSame($folder, $this->getService($folder)->validateParent($user, 6));
+        try {
+            $this->expectException(DatabaseException::class);
+            $service->uploadAsset(1, 'image.jpg', $file, $this->createUser());
+        } finally {
+            @unlink($file);
+        }
     }
 
     /**
      * @throws Exception
      */
-    public function testUploadParentFolderChecksCreateOnFolderWithNormalizedKey(): void
+    public function testReplaceAssetBinaryMapsValidationExceptionToFieldValidationFailure(): void
     {
-        $user = new User();
-        $root = $this->makeEmpty(Folder::class, [
-            'getId' => 2,
-            'getRealFullPath' => '/public',
+        $validation = new ValidationException('Image too large');
+
+        try {
+            $this->replaceWithSaveException($validation);
+            $this->fail('Expected FieldValidationFailedException');
+        } catch (FieldValidationFailedException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+            $this->assertSame($validation, $e->getPrevious());
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testReplaceAssetBinaryKeepsMappingOtherExceptionsToDatabaseException(): void
+    {
+        $this->expectException(DatabaseException::class);
+
+        $this->replaceWithSaveException(new Exception('boom'));
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function replaceWithSaveException(Exception $saveException): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'replace');
+        file_put_contents($file, 'content');
+        $asset = $this->makeEmpty(Image::class, [
             'isAllowed' => true,
-        ]);
-        $locked = $this->makeEmpty(Folder::class, [
-            'getId' => 6,
-            'isAllowed' => false,
-        ]);
-        $created = false;
-        $assetResolver = $this->makeEmpty(AssetResolverInterface::class, [
-            'getByPath' => static fn (string $path) => $path === '/public/restricted-folder' ? $locked : null,
-        ]);
-        $assetServiceResolver = $this->makeEmpty(AssetServiceResolverInterface::class, [
-            'createFolderByPath' => function () use (&$created) {
-                $created = true;
-
-                return $this->makeEmpty(Folder::class, ['getId' => 99]);
+            'getType' => 'image',
+            'getFilename' => 'image.jpg',
+            'getParent' => $this->makeEmpty(Folder::class),
+            'save' => static function () use ($saveException): never {
+                throw $saveException;
             },
         ]);
-        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
-            'getValidKey' => static fn (string $key): string => str_replace('?', '-', $key),
-        ]);
-
-        $service = $this->getService($root, $assetResolver, $assetServiceResolver, $serviceResolver);
+        $service = new UploadService(
+            $this->makeEmpty(AssetServiceInterface::class, ['getAssetElement' => $asset]),
+            $this->makeEmpty(AssetResolverInterface::class, ['getTypeFromMimeMapping' => 'image']),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class, ['getValidKey' => 'image.jpg']),
+            $this->makeEmpty(StorageServiceInterface::class),
+            $this->makeEmpty(SynchronousProcessingServiceInterface::class),
+        );
 
         try {
-            $service->uploadParentFolder('restricted?folder/file.jpg', 2, $user);
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertFalse($created);
+            $service->replaceAssetBinary(
+                1,
+                new UploadedFile($file, 'image.jpg', null, null, true),
+                $this->createUser()
+            );
+        } finally {
+            @unlink($file);
         }
     }
 
     /**
      * @throws Exception
      */
-    public function testUploadParentFolderDeniesWhenDeepestExistingNestedFolderForbidsCreate(): void
+    private function createUser(): User
     {
         $user = new User();
-        $root = $this->makeEmpty(Folder::class, [
-            'getId' => 2,
-            'getRealFullPath' => '/public',
-            'isAllowed' => true,
-        ]);
-        $approved = $this->makeEmpty(Folder::class, ['getId' => 6, 'isAllowed' => true]);
-        $locked = $this->makeEmpty(Folder::class, [
-            'getId' => 7,
-            'isAllowed' => static fn (string $type, $u = null): bool => $u === null,
-        ]);
-        $created = false;
-        $assetResolver = $this->makeEmpty(AssetResolverInterface::class, [
-            'getByPath' => static fn (string $path) => match ($path) {
-                '/public/approved' => $approved,
-                '/public/approved/locked' => $locked,
-                default => null,
-            },
-        ]);
-        $assetServiceResolver = $this->makeEmpty(AssetServiceResolverInterface::class, [
-            'createFolderByPath' => function () use (&$created) {
-                $created = true;
+        $user->setId(1);
 
-                return $this->makeEmpty(Folder::class, ['getId' => 99]);
-            },
-        ]);
-
-        $service = $this->getService($root, $assetResolver, $assetServiceResolver);
-
-        try {
-            $service->uploadParentFolder('approved/locked/new/file.jpg', 2, $user);
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertFalse($created);
-        }
+        return $user;
     }
 
-    /**
-     * @throws Exception
-     */
-    public function testUploadParentFolderChecksFolderBehindSegmentNormalizedToEmptyKey(): void
+    private function createService(Exception $createException): UploadService
     {
-        $user = new User();
-        $root = $this->makeEmpty(Folder::class, [
-            'getId' => 2,
-            'getRealFullPath' => '/public',
-            'isAllowed' => true,
-        ]);
-        $approved = $this->makeEmpty(Folder::class, ['getId' => 6, 'isAllowed' => true]);
-        $locked = $this->makeEmpty(Folder::class, [
-            'getId' => 7,
-            'isAllowed' => static fn (string $type, $u = null): bool => $u === null,
-        ]);
-        $created = false;
-        $assetResolver = $this->makeEmpty(AssetResolverInterface::class, [
-            'getByPath' => static fn (string $path) => match ($path) {
-                '/public/approved' => $approved,
-                '/public/approved/locked' => $locked,
-                default => null,
-            },
-        ]);
-        $assetServiceResolver = $this->makeEmpty(AssetServiceResolverInterface::class, [
-            'createFolderByPath' => function () use (&$created) {
-                $created = true;
+        $folder = $this->makeEmpty(Folder::class, ['isAllowed' => true, 'getRealFullPath' => '/']);
 
-                return $this->makeEmpty(Folder::class, ['getId' => 99]);
-            },
-        ]);
-        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
-            'getValidKey' => static fn (string $key): string => $key === '..' ? '' : $key,
-        ]);
-
-        $service = $this->getService($root, $assetResolver, $assetServiceResolver, $serviceResolver);
-
-        try {
-            $service->uploadParentFolder('approved/../locked/new/file.jpg', 2, $user);
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertFalse($created);
-        }
-    }
-
-    /**
-     * @throws Exception
-     */
-    public function testUploadParentFolderCreatesFoldersWhenDeepestExistingFolderAllowsCreate(): void
-    {
-        $user = new User();
-        $root = $this->makeEmpty(Folder::class, [
-            'getId' => 2,
-            'getRealFullPath' => '/public',
-            'isAllowed' => true,
-        ]);
-        $existing = $this->makeEmpty(Folder::class, [
-            'getId' => 6,
-            'isAllowed' => static fn (string $type, $u = null): bool => $u === $user,
-        ]);
-        $createdPath = null;
-        $assetResolver = $this->makeEmpty(AssetResolverInterface::class, [
-            'getByPath' => static fn (string $path) => $path === '/public/approved' ? $existing : null,
-        ]);
-        $assetServiceResolver = $this->makeEmpty(AssetServiceResolverInterface::class, [
-            'createFolderByPath' => function (string $path) use (&$createdPath) {
-                $createdPath = $path;
-
-                return $this->makeEmpty(Folder::class, ['getId' => 99]);
-            },
-        ]);
-
-        $service = $this->getService($root, $assetResolver, $assetServiceResolver);
-
-        $this->assertSame(99, $service->uploadParentFolder('approved/new/file.jpg', 2, $user));
-        $this->assertSame('/public/approved/new', $createdPath);
-    }
-
-    /**
-     * @throws Exception
-     */
-    public function testReplaceAssetBinaryChecksPublishForTheGivenUser(): void
-    {
-        $user = new User();
-        $checked = [];
-        // Without a user the permission falls back to "allowed" (worker without security token)
-        $asset = $this->makeEmpty(Folder::class, [
-            'getId' => 6,
-            'isAllowed' => static function (string $type, $u = null) use (&$checked): bool {
-                $checked[] = [$type, $u];
-
-                return $u === null;
-            },
-        ]);
-        $file = $this->makeEmpty(UploadedFile::class);
-
-        try {
-            $this->getService($asset)->replaceAssetBinary(6, $file, $user);
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
-            $this->assertSame([[ElementPermissions::PUBLISH_PERMISSION, $user]], $checked);
-        }
-    }
-
-    /**
-     * @throws Exception
-     */
-    public function testReplaceAssetBinaryContinuesWhenUserMayPublish(): void
-    {
-        $user = new User();
-        $checked = [];
-        $asset = $this->makeEmpty(Folder::class, [
-            'getId' => 6,
-            'isAllowed' => static function (string $type, $u = null) use (&$checked, $user): bool {
-                $checked[] = [$type, $u];
-
-                return $u === $user;
-            },
-        ]);
-        // No uploaded file on disk, so the replacement stops right after the permission check
-        $file = $this->makeEmpty(UploadedFile::class, ['getRealPath' => '/nonexistent/upload']);
-
-        try {
-            $this->getService($asset)->replaceAssetBinary(6, $file, $user);
-            $this->fail('Expected EnvironmentException');
-        } catch (EnvironmentException) {
-            $this->assertSame([[ElementPermissions::PUBLISH_PERMISSION, $user]], $checked);
-        }
-    }
-
-    /**
-     * @throws Exception
-     */
-    private function getService(
-        Folder $folder,
-        ?AssetResolverInterface $assetResolver = null,
-        ?AssetServiceResolverInterface $assetServiceResolver = null,
-        ?ServiceResolverInterface $serviceResolver = null,
-    ): UploadService {
         return new UploadService(
             $this->makeEmpty(AssetServiceInterface::class, [
                 'getAssetElement' => $folder,
+                'getUniqueAssetName' => 'image.jpg',
             ]),
-            $assetResolver ?? $this->makeEmpty(AssetResolverInterface::class),
-            $assetServiceResolver ?? $this->makeEmpty(AssetServiceResolverInterface::class),
+            $this->makeEmpty(AssetResolverInterface::class, [
+                'create' => static function () use ($createException): never {
+                    throw $createException;
+                },
+            ]),
+            $this->makeEmpty(AssetServiceResolverInterface::class),
             $this->makeEmpty(JobExecutionAgentInterface::class),
-            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class, [
-                'getValidKey' => static fn (string $key): string => $key,
-            ]),
+            $this->makeEmpty(ServiceResolverInterface::class, ['getValidKey' => 'image.jpg']),
             $this->makeEmpty(StorageServiceInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
         );

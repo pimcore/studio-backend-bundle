@@ -17,9 +17,11 @@ use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionNotAllowedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionSubmissionException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Response\ActionSubmissionResponse;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Schema\SubmitAction;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Workflow\Manager;
 use Symfony\Component\Workflow\WorkflowInterface;
 
@@ -28,6 +30,8 @@ use Symfony\Component\Workflow\WorkflowInterface;
  */
 final readonly class GlobalActionSubmitter implements GlobalActionSubmitterInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private Manager $workflowManager,
     ) {
@@ -74,9 +78,11 @@ final readonly class GlobalActionSubmitter implements GlobalActionSubmitterInter
                 $parameters->getActionType()
             );
         } catch (Exception $e) {
+            // Keeps only a validation refusal or the database error: Symfony may answer by the type of a previous one
             throw new WorkflowActionSubmissionException(
                 $actionName,
-                $e->getMessage()
+                $e->getMessage(),
+                $e instanceof ValidationException ? $e : $this->databaseCause($e)
             );
         }
     }

@@ -29,6 +29,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterf
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\AbstractApiException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
@@ -63,6 +64,7 @@ use function count;
 use function in_array;
 use function is_array;
 use function is_bool;
+use function is_int;
 use function sprintf;
 
 /**
@@ -72,8 +74,6 @@ final readonly class PatchService implements PatchServiceInterface
 {
     use ValidateObjectDataTrait;
 
-    private const string KEY_KEY = 'key';
-
     private const string PUBLISHED_KEY = 'published';
 
     private const array SETTINGS_KEYS = ['locked', 'childrenSortBy', 'childrenSortOrder'];
@@ -82,7 +82,6 @@ final readonly class PatchService implements PatchServiceInterface
         'id',
         'published',
         ElementSaveServiceInterface::INDEX_TASK,
-        // Version metadata (CoauthorService), never written to the element.
         ElementSaveServiceInterface::INDEX_COAUTHOR_TYPE,
         ElementSaveServiceInterface::INDEX_COAUTHOR,
     ];
@@ -108,6 +107,8 @@ final readonly class PatchService implements PatchServiceInterface
         array $patchData,
         UserInterface $user,
     ): ?int {
+        $this->assertPatchData($patchData);
+
         if (count($patchData) > 1) {
             return $this->patchAsynchronously($elementType, $patchData, $user);
         }
@@ -155,7 +156,7 @@ final readonly class PatchService implements PatchServiceInterface
                 ),
             ],
             [new ElementDescriptor($elementType, $folderId)],
-            [$folderId => $patchFolderParameter->getData()],
+            [$folderId => $this->coauthorService->withoutPayloadCoauthorInMcpCall($patchFolderParameter->getData())],
         );
 
         $jobRun = $this->jobExecutionAgent->startJobExecution(
@@ -176,9 +177,10 @@ final readonly class PatchService implements PatchServiceInterface
         array $elementPatchData,
         UserInterface $user,
     ): void {
-        // Write permissions are checked before any adapter or data write runs. This includes
-        // publish/unpublish, so a denied request fails before any adapter mutates state.
-        // PublishAdapter still checks it as defence in depth.
+        // Write permissions are checked for every field before any adapter or data write runs.
+        // This includes publish/unpublish, so a denied request fails before any adapter mutates state.
+        // PublishAdapter still checks it as defence in depth. `rename` and `create` on a new parent
+        // are checked by the placement permission service below.
         $this->checkPatchPermissions($element, $elementPatchData, $user);
 
         $this->placementPermissionService->checkPlacementPermissions($element, $elementPatchData, $user);
@@ -221,39 +223,36 @@ final readonly class PatchService implements PatchServiceInterface
             throw new ElementExistsException(
                 message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())
             );
-        } catch (ForbiddenException|InvalidArgumentException $exception) {
-            throw $exception;
         } catch (ValidationException $exception) {
             throw new FieldValidationFailedException($exception->getMessage(), previous: $exception);
+        } catch (AbstractApiException $exception) {
+            // the sibling of the PUT boundary
+            // ({@see \Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService::updateEditableData()}):
+            // an exception already carrying its own status and error key is the answer and is not
+            // masked as a 500. This is what the ForbiddenException clause here did, widened to
+            // every such exception so a PATCH refusing a Classification Store value answers the
+            // 422 and the error key the refusal states rather than a generic saving failure.
+            throw $exception;
         } catch (Exception $exception) {
-            throw new ElementSavingFailedException($element->getId(), $exception->getMessage());
+            throw new ElementSavingFailedException($element->getId(), $exception->getMessage(), previous: $exception);
         }
     }
 
     /**
      * Writing to a document or data object requires `save` (unless the payload only publishes or
      * unpublishes it), assets require `publish`. Publishing or unpublishing (field or task) requires
-     * `publish`/`unpublish`, renaming requires `rename` and changing the lock or children sorting requires
-     * `settings`. Moves are authorized by ElementPlacementPermissionService, which checks the element
-     * before it loads the destination.
+     * `publish`/`unpublish` and changing the lock or children sorting requires `settings`.
      *
-     * @throws ForbiddenException
+     * @throws ForbiddenException|NotFoundException
      */
-    private function checkPatchPermissions(
-        ElementInterface $element,
-        array $data,
-        UserInterface $user
-    ): void {
+    private function checkPatchPermissions(ElementInterface $element, array $data, UserInterface $user): void
+    {
         $isPublishable = $element instanceof Concrete || $element instanceof Document;
         if ($element instanceof Asset) {
             // Assets have no workspace `save` permission; `publish` is their edit/write permission.
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::PUBLISH_PERMISSION);
         } elseif ($this->requiresSavePermission($data, $isPublishable)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SAVE_PERMISSION);
-        }
-
-        if (array_key_exists(self::KEY_KEY, $data) && $data[self::KEY_KEY] !== $element->getKey()) {
-            $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
         }
 
         // Checked here as well, so a denied publish/unpublish cannot fail after other adapters have mutated state.
@@ -500,6 +499,28 @@ final readonly class PatchService implements PatchServiceInterface
         return $elementData[FieldKeys::ID_KEY->value] . '_' . $type;
     }
 
+    /**
+     * Rejects what neither path could process: no entries at all, or entries without an
+     * integer id. Both would otherwise fail later with a server error instead of telling
+     * the client what is wrong.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function assertPatchData(array $patchData): void
+    {
+        if ($patchData === []) {
+            throw new InvalidArgumentException('No elements to patch');
+        }
+
+        foreach ($patchData as $position => $elementPatchData) {
+            if (!is_array($elementPatchData) || !is_int($elementPatchData['id'] ?? null)) {
+                throw new InvalidArgumentException(
+                    sprintf('Element at position %s has no integer id', $position)
+                );
+            }
+        }
+    }
+
     private function patchAsynchronously(
         string $elementType,
         array $patchData,
@@ -517,7 +538,12 @@ final readonly class PatchService implements PatchServiceInterface
                 ),
                 $patchData
             ),
-            environmentData: array_column($patchData, null, 'id'),
+            // The worker runs outside the MCP call: a coauthor claimed in the payload must not reach it.
+            environmentData: array_column(
+                array_map($this->coauthorService->withoutPayloadCoauthorInMcpCall(...), $patchData),
+                null,
+                'id'
+            ),
         );
 
         $jobRun = $this->jobExecutionAgent->startJobExecution(

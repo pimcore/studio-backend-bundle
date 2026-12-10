@@ -19,6 +19,7 @@ use Pimcore\Bundle\StaticResolverBundle\Lib\CacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Tool\StorageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Cache\MappedParameter\ClearCacheParameters;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Event\SystemEvents;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\GenericEvent;
@@ -29,6 +30,8 @@ use function recursiveDelete;
  */
 final readonly class CacheService implements CacheServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private CacheClearerServiceInterface $cacheClearerService,
         private CacheResolverInterface $cacheResolver,
@@ -58,7 +61,7 @@ final readonly class CacheService implements CacheServiceInterface
             $this->cacheResolver->removeIgnoredTagOnClear('output');
             $this->cacheResolver->clearTags(['output', 'output_lifetime']);
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         $this->eventDispatcher->dispatch(new GenericEvent(), SystemEvents::CACHE_CLEAR_FULLPAGE_CACHE);
@@ -73,7 +76,7 @@ final readonly class CacheService implements CacheServiceInterface
 
             recursiveDelete(PIMCORE_SYSTEM_TEMP_DIRECTORY, false);
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
 
         $this->eventDispatcher->dispatch(new GenericEvent(), SystemEvents::CACHE_CLEAR_TEMPORARY_FILES);

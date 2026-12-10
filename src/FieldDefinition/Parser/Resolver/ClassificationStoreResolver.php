@@ -15,12 +15,13 @@ namespace Pimcore\Bundle\StudioBackendBundle\FieldDefinition\Parser\Resolver;
 
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\GroupConfigRepositoryInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\KeyGroupRelationRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\ParseException;
 use Pimcore\Bundle\StudioBackendBundle\FieldDefinition\FieldDefinitionWrapper;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\DataObject\ContainerTypes;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
+use Pimcore\Model\DataObject\Classificationstore\Service as ClassificationStoreService;
 use function count;
 use function ctype_digit;
 use function end;
@@ -37,7 +38,7 @@ final class ClassificationStoreResolver extends AbstractResolver
 {
     public function __construct(
         private readonly GroupConfigRepositoryInterface $groupConfigRepository,
-        private readonly KeyGroupRelationRepositoryInterface $keyGroupRelationRepository,
+        private readonly KeyRelationResolverInterface $keyRelationResolver,
         private readonly ServiceResolverInterface $classificationStoreServiceResolver,
     ) {
     }
@@ -101,7 +102,7 @@ final class ClassificationStoreResolver extends AbstractResolver
         }
 
         try {
-            $keyGroupRelation = $this->keyGroupRelationRepository->getByKeyGroupId((int) $keyId, (int) $groupId);
+            $keyGroupRelation = $this->keyRelationResolver->getByGroupAndKey((int) $groupId, (int) $keyId);
         } catch (NotFoundException $exception) {
             throw new ParseException(
                 sprintf('Key "%s" does not exist in classification store group "%s"', $keyId, $groupId),
@@ -109,7 +110,12 @@ final class ClassificationStoreResolver extends AbstractResolver
             );
         }
 
-        $fd = $this->classificationStoreServiceResolver->getFieldDefinitionFromKeyConfig($keyGroupRelation);
+        // Rebuilt from the assignment's effective definition: core memoises getFieldDefinitionFromKeyConfig()
+        // under the key id, which would serve the first group's override to every later group
+        $fd = $this->classificationStoreServiceResolver->getFieldDefinitionFromJson(
+            $keyGroupRelation->getEffectiveDefinitionData(),
+            $keyGroupRelation->getType()
+        );
 
         if ($fd === null) {
             throw new ParseException(sprintf('Classification store key "%s" has no field definition', $keyId));
@@ -119,9 +125,15 @@ final class ClassificationStoreResolver extends AbstractResolver
             $fd->__wakeup();
         }
 
+        // What a caller resolves a key to is the definition that answers for its VALUE: a
+        // `multiValue` wrapper declares the qualifiers and nothing about what a slot holds, and
+        // every consumer of the parser asks about the value - the relation a grid is configured
+        // for, the vocabulary of a select, the formatter of a path.
+        $valueDefinition = ClassificationStoreService::getValueDefinition($fd) ?? $fd;
+
         // Built directly, wrapFieldDefinition() keeps its signature for resolvers overriding it
         return new FieldDefinitionWrapper(
-            fieldDefinition: $fd,
+            fieldDefinition: $valueDefinition,
             containerType: ContainerTypes::CLASSIFICATION_STORE->value,
             fieldname: $storeFieldName,
             // Same owner context as the core layout enrichment of classification store keys

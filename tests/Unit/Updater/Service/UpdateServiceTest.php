@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Updater\Service;
 
 use Codeception\Test\Unit;
+use Exception;
+use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface as DataObjectDataService;
@@ -24,8 +26,11 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissio
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContext;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Updater\Service\AdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Updater\Service\UpdateService;
@@ -34,16 +39,20 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\VersionCoauthor;
 use Pimcore\Model\Asset;
+use Pimcore\Model\DataObject\ClassDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as DataObjectFolder;
 use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
 use Pimcore\Model\Version\CoauthorContext;
 use ReflectionClass;
 use RuntimeException;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use function array_map;
 use function in_array;
 use function str_repeat;
@@ -57,9 +66,11 @@ final class UpdateServiceTest extends Unit
 
     private const string PROPERTIES = 'properties';
 
-    private Asset $element;
+    private ElementInterface $element;
 
     private CoauthorContext $coauthorContext;
+
+    private McpCallContext $mcpCallContext;
 
     private MockObject&AdapterLoaderInterface $adapterLoader;
 
@@ -79,6 +90,7 @@ final class UpdateServiceTest extends Unit
     {
         $this->element = $this->makeEmpty(Asset::class);
         $this->coauthorContext = new CoauthorContext();
+        $this->mcpCallContext = new McpCallContext();
 
         $this->adapterLoader = $this->createMock(AdapterLoaderInterface::class);
         $this->documentDataService = $this->createMock(DocumentDataService::class);
@@ -96,7 +108,8 @@ final class UpdateServiceTest extends Unit
             serviceResolver: $this->serviceResolver,
             indexService: $this->createMock(ElementIndexServiceInterface::class),
             elementSaveService: $this->saveService,
-            coauthorService: new CoauthorService($this->coauthorContext),
+            coauthorService: new CoauthorService($this->coauthorContext, $this->mcpCallContext),
+            languageService: $this->createMock(LanguageServiceInterface::class),
             placementPermissionService: new ElementPlacementPermissionService(
                 $this->securityService,
                 $this->serviceResolver,
@@ -162,6 +175,38 @@ final class UpdateServiceTest extends Unit
         $this->assertSame(['type' => 'automation', 'coauthor' => 'import-job'], $captured[0]);
         $this->assertSame('agent', $this->coauthorContext->getType());
         $this->assertSame('data-management', $this->coauthorContext->getCoauthor());
+    }
+
+    public function testUpdateInsideMcpCallIgnoresPayloadCoauthorAndKeepsTheMcpCoauthor(): void
+    {
+        $captured = [];
+        $service = $this->createService(function () use (&$captured): void {
+            $captured[] = [$this->coauthorContext->getType(), $this->coauthorContext->getCoauthor()];
+        });
+
+        $this->coauthorContext->withCoauthor('mcp-server', 'pme-test', function () use ($service): void {
+            $this->mcpCallContext->run(fn () => $service->update(ElementTypes::TYPE_ASSET, self::ELEMENT_ID, [
+                'coauthorType' => 'agent',
+                'coauthor' => 'claimed-by-the-payload',
+            ]));
+        });
+
+        $this->assertSame([['mcp-server', 'pme-test']], $captured);
+    }
+
+    public function testUpdateInsideMcpCallWithoutStampSavesWithoutCoauthor(): void
+    {
+        $captured = [];
+        $service = $this->createService(function () use (&$captured): void {
+            $captured[] = $this->coauthorContext->isActive();
+        });
+
+        $this->mcpCallContext->run(fn () => $service->update(ElementTypes::TYPE_ASSET, self::ELEMENT_ID, [
+            'coauthorType' => 'agent',
+            'coauthor' => 'claimed-by-the-payload',
+        ]));
+
+        $this->assertSame([false], $captured);
     }
 
     public function testUpdateRestoresContextWhenSaveThrows(): void
@@ -278,6 +323,53 @@ final class UpdateServiceTest extends Unit
         }
     }
 
+    public function testValidationFailureOfADataObjectCarriesTheLanguagesTheUserMayView(): void
+    {
+        $this->element = $this->makeEmpty(Concrete::class, ['getClass' => new ClassDefinition()]);
+        $service = $this->createService(static function (): void {
+            throw new ValidationException('Validation failed');
+        });
+
+        try {
+            $service->update(ElementTypes::TYPE_DATA_OBJECT, self::ELEMENT_ID, []);
+            $this->fail('A FieldValidationFailedException is expected');
+        } catch (FieldValidationFailedException $e) {
+            $this->assertSame(['de'], $e->getViewableLanguages());
+            $this->assertInstanceOf(ValidationException::class, $e->getPrevious());
+        }
+    }
+
+    public function testClassificationStoreUsesItsOwnLanguageRule(): void
+    {
+        $class = new ClassDefinition();
+        $class->setFieldDefinitions(['store' => new Classificationstore()]);
+        $this->element = $this->makeEmpty(Concrete::class, ['getClass' => $class]);
+        $service = $this->createService(static function (): void {
+            throw new ValidationException('Validation failed');
+        });
+
+        try {
+            $service->update(ElementTypes::TYPE_DATA_OBJECT, self::ELEMENT_ID, []);
+            $this->fail('A FieldValidationFailedException is expected');
+        } catch (FieldValidationFailedException $e) {
+            $this->assertSame(['default', 'de'], $e->getViewableLanguages());
+        }
+    }
+
+    public function testValidationFailureOfAnAssetHasNoLanguageRestriction(): void
+    {
+        $service = $this->createService(static function (): void {
+            throw new ValidationException('Validation failed');
+        });
+
+        try {
+            $service->update(ElementTypes::TYPE_ASSET, self::ELEMENT_ID, []);
+            $this->fail('A FieldValidationFailedException is expected');
+        } catch (FieldValidationFailedException $e) {
+            $this->assertNull($e->getViewableLanguages());
+        }
+    }
+
     /**
      * An auto-save must not write the owners of a reverse relation; an explicit save (also Save draft) does.
      *
@@ -320,6 +412,40 @@ final class UpdateServiceTest extends Unit
         ];
     }
 
+    /**
+     * @return array<string, array{Exception, ?Exception}>
+     */
+    public static function saveFailures(): array
+    {
+        $databaseError = new PDOException('SQLSTATE[HY000]: General error');
+
+        return [
+            'database error' => [$databaseError, $databaseError],
+            'access denied around a database error' => [
+                new AccessDeniedException('Record locked', $databaseError),
+                $databaseError,
+            ],
+            'any other failure' => [new RuntimeException('Disk is full'), null],
+            'access denied' => [new AccessDeniedException('Nope'), null],
+        ];
+    }
+
+    /**
+     * @dataProvider saveFailures
+     */
+    public function testFailedSaveKeepsOnlyADatabaseErrorAsItsCause(Exception $failure, ?Exception $kept): void
+    {
+        $service = $this->createService(static fn () => throw $failure);
+
+        try {
+            $service->update(ElementTypes::TYPE_ASSET, self::ELEMENT_ID, []);
+            $this->fail('Expected the save to fail');
+        } catch (ElementSavingFailedException $exception) {
+            $this->assertSame($kept, $exception->getPrevious());
+            $this->assertStringContainsString($failure->getMessage(), $exception->getMessage());
+        }
+    }
+
     private function createService(
         callable $onSave,
         ?DataObjectDataService $objectDataService = null,
@@ -344,7 +470,19 @@ final class UpdateServiceTest extends Unit
             elementSaveService: $this->makeEmpty(ElementSaveServiceInterface::class, [
                 'save' => $onSave,
             ]),
-            coauthorService: new CoauthorService($this->coauthorContext),
+            coauthorService: new CoauthorService($this->coauthorContext, $this->mcpCallContext),
+            languageService: $this->makeEmpty(LanguageServiceInterface::class, [
+                'getUserAllowedLanguagesWithLanguageIndependentValue' => static function ($o, $u, string $permission): array {
+                    self::assertSame(ElementPermissions::LANGUAGE_VIEW_PERMISSIONS, $permission);
+
+                    return ['default', 'de'];
+                },
+                'getUserAllowedLanguages' => static function ($object, $user, string $permission): array {
+                    self::assertSame(ElementPermissions::LANGUAGE_VIEW_PERMISSIONS, $permission);
+
+                    return ['de'];
+                },
+            ]),
             placementPermissionService: $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
         );
     }

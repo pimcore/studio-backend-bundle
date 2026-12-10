@@ -68,6 +68,11 @@ authenticate with standards-based bearer tokens instead of static credentials. I
 live at the web root (outside the firewalls above), so it needs its own `access_control` rules. See the
 [OAuth 2.1 Authorization Server](./06_OAuth_Server.md) page for setup and configuration.
 
+**Optional: Two-factor authentication**
+
+Users can protect their login with codes from an authenticator app; no extra firewall or `access_control` rule is
+needed. See [Two-Factor Authentication](./07_Two_Factor_Authentication.md) for the configuration.
+
 4) Make sure the bundle is enabled in the `config/bundles.php` file. The following lines should be added:
 
 ```php
@@ -160,6 +165,12 @@ pimcore_studio_backend:
         # If it is not set, the default will be set to "http(s)://<YOUR_CURRENT_PIMCORE_HOST>/hub".
         # It is possible to use "<PIMCORE_SCHEMA_HOST>" as a placeholder for the current schema and host if path to mercure should be different.
         hub_url_client: 'https://your-app-domain.com/hub'
+        # "auto" (default), "0.x" or "1.0"
+        protocol_version: 'auto'
+        # Only for 1.x hubs without compatibility mode, see the Mercure Setup page
+        issuer: 'https://your-app-domain.com'
+        cookie_name: 'mercure_access_token'
+        resource_identifier: 'https://hub.your-app-domain.com/.well-known/mercure'
         cookie_lifetime: 3600
         jwt_cookie_strictness: true
         jwt_cookie_host: '.your-app-domain.com'
@@ -186,6 +197,22 @@ pimcore_studio_backend:
 
 Only `page`, `snippet` and `email` are accepted as keys. A predefined document type selected while creating the
 document still takes precedence, as does the base document when a translation is added.
+
+## Maximum Size of Text Assets
+
+Studio loads a text asset completely into the editor and preview. To protect the browser, a text asset larger than
+2 MB is not loaded (`GET /assets/{id}/text` answers HTTP 413 and Studio shows "Preview not available"). The limit
+can be changed per project:
+
+```yaml
+pimcore_studio_backend:
+    asset_text_settings:
+        # Maximum size of a text asset in bytes that Studio loads. Default value is 2000000 (2 MB).
+        max_file_size: 5000000
+```
+
+The value must be at least 1. A higher limit also raises the PHP memory a single preview request needs, because the
+file is held in memory several times while it is converted to UTF-8; keep `memory_limit` in mind when raising it.
 
 ## Publish and Save Permissions
 

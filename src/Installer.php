@@ -45,6 +45,10 @@ final class Installer extends SettingsStoreAwareInstaller
         UserPermissions::WIDGET_EDITOR->value,
     ];
 
+    private const array MCP_PERMISSIONS = [
+        UserPermissions::MCP_SERVERS->value,
+    ];
+
     public function __construct(
         private readonly Connection $db,
         BundleInterface $bundle,
@@ -605,9 +609,11 @@ final class Installer extends SettingsStoreAwareInstaller
         $table->addColumn('token_endpoint_auth_method', 'string', ['notnull' => true, 'length' => 40]);
         $table->addColumn('metadata_hash', 'string', ['notnull' => false, 'length' => 64]);
         $table->addColumn('created_at', 'bigint', ['notnull' => true, 'unsigned' => true]);
+        $table->addColumn('service_user_id', 'integer', ['notnull' => false, 'unsigned' => true]);
 
         $table->setPrimaryKey(['client_id'], 'pk_' . OAuthClientRecord::TABLE_NAME);
         $table->addIndex(['metadata_hash'], 'idx_oauth_client_metadata_hash');
+        $table->addUniqueIndex(['service_user_id'], 'uniq_oauth_client_service_user_id');
     }
 
     /**
@@ -616,7 +622,7 @@ final class Installer extends SettingsStoreAwareInstaller
     private function addUserPermission(Schema $schema): void
     {
         if ($schema->hasTable(UserPermissions::DEFINITIONS_TABLE->value)) {
-            foreach (self::PERSPECTIVE_PERMISSIONS as $permission) {
+            foreach ([...self::PERSPECTIVE_PERMISSIONS, ...self::MCP_PERMISSIONS] as $permission) {
                 $queryBuilder = $this->db->createQueryBuilder();
                 $queryBuilder
                     ->insert(UserPermissions::DEFINITIONS_TABLE->value)
@@ -640,7 +646,7 @@ final class Installer extends SettingsStoreAwareInstaller
     private function removeUserPermission(Schema $schema): void
     {
         if ($schema->hasTable(UserPermissions::DEFINITIONS_TABLE->value)) {
-            foreach (self::PERSPECTIVE_PERMISSIONS as $permission) {
+            foreach ([...self::PERSPECTIVE_PERMISSIONS, ...self::MCP_PERMISSIONS] as $permission) {
                 $queryBuilder = $this->db->createQueryBuilder();
                 $queryBuilder
                     ->delete(UserPermissions::DEFINITIONS_TABLE->value)

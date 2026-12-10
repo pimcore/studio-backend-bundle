@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model;
 
 use Exception;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\QualifiedValue;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\Classificationstore;
 use Pimcore\Model\DataObject\Concrete;
@@ -22,9 +23,11 @@ use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as FieldCollectio
 use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\DataObject\Objectbrick;
 use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData;
+use Pimcore\Model\UserInterface;
 
 /**
- * @internal
+ * Where a field value lives (container, language, classification store key) and how it is read.
+ * Part of the signatures of DataServiceInterface and InheritanceServiceInterface.
  */
 final readonly class FieldContextData
 {
@@ -36,7 +39,10 @@ final readonly class FieldContextData
         private array $legacyParameters = [],
         private bool $resolveInheritedValue = false,
         private ?string $containerFieldName = null,
-        private ?string $containerBrickType = null
+        private ?string $containerBrickType = null,
+        private bool $historicalVersion = false,
+        private ?QualifiedValue $classificationStoreValue = null,
+        private ?UserInterface $user = null,
     ) {
     }
 
@@ -67,6 +73,41 @@ final readonly class FieldContextData
     public function shouldResolveInheritedValue(): bool
     {
         return $this->resolveInheritedValue;
+    }
+
+    /**
+     * Whether the detail data is built for a historical version (version detail) instead of the edit view.
+     * Adapters that compute a value at hydration time then show what the version stores, if anything.
+     */
+    public function isHistoricalVersion(): bool
+    {
+        return $this->historicalVersion;
+    }
+
+    /**
+     * The user whose permissions apply, for callers without a Studio session (e.g. the portal).
+     * Null means the adapters use the current user.
+     */
+    public function getUser(): ?UserInterface
+    {
+        return $this->user;
+    }
+
+    public function withUser(?UserInterface $user): self
+    {
+        return new self(
+            $this->contextObject,
+            $this->language,
+            $this->classificationStoreGroupId,
+            $this->classificationStoreKeyId,
+            $this->legacyParameters,
+            $this->resolveInheritedValue,
+            $this->containerFieldName,
+            $this->containerBrickType,
+            $this->historicalVersion,
+            $this->classificationStoreValue,
+            $user,
+        );
     }
 
     /**
@@ -169,7 +210,9 @@ final readonly class FieldContextData
             $this->classificationStoreKeyId,
             resolveInheritedValue: $this->resolveInheritedValue,
             containerFieldName: $containerFieldName,
-            containerBrickType: $containerBrickType
+            containerBrickType: $containerBrickType,
+            historicalVersion: $this->historicalVersion,
+            user: $this->user,
         );
     }
 
@@ -185,12 +228,27 @@ final readonly class FieldContextData
     }
 
     /**
+     * The value of the slot this context addresses.
+     *
+     * A `multiValue` key holds one value of its own type per slot, and the one a caller is working
+     * on is one entry of the key. Where the caller names that entry, its value is the current value
+     * - the key's other entries are not the state of the value being written. The entry is
+     * deliberately not carried into {@see self::createFieldContextData()}: the ancestor walk is
+     * about the ancestor's own value.
+     *
+     * Where no entry is named, the slot is the default variant at position 0, which is the one core's
+     * resolving reader answers.
+     *
      * @throws Exception
      */
     private function getDataFromClassificationStore(Classificationstore $classificationstore): mixed
     {
         if ($this->getClassificationStoreKeyId() === null || $this->getClassificationStoreGroupId() === null) {
             return null;
+        }
+
+        if ($this->classificationStoreValue !== null) {
+            return $this->classificationStoreValue->getValue();
         }
 
         return $classificationstore->getLocalizedKeyValue(

@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Role\Event\RoleTreeNodeEvent;
 use Pimcore\Bundle\StudioBackendBundle\Role\Hydrator\RoleTreeNodeHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Role\Repository\FolderRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\CreateParameter;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function sprintf;
 
@@ -29,6 +30,8 @@ use function sprintf;
  */
 final readonly class FolderService implements FolderServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private FolderRepositoryInterface $folderRepository,
         private RoleTreeNodeHydratorInterface $roleTreeNodeHydrator,
@@ -51,7 +54,7 @@ final readonly class FolderService implements FolderServiceInterface
                     'Failed to delete folder with id %d: %s',
                     $folderId,
                     $exception->getMessage()
-                ));
+                ), previous: $this->databaseCause($exception));
         }
     }
 
@@ -83,7 +86,8 @@ final readonly class FolderService implements FolderServiceInterface
                     'Failed to create folder with name %s: %s',
                     $createParameter->getName(),
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }

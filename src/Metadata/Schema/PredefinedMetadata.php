@@ -32,24 +32,24 @@ final class PredefinedMetadata implements AdditionalAttributesInterface
         private readonly string $id,
         #[Property(description: 'Name', type: 'string', example: 'custom_metadata')]
         private readonly string $name,
-        #[Property(description: 'Description', type: 'string', example: 'A predefined metadata')]
+        #[Property(description: 'Description', type: 'string', example: 'A predefined metadata', nullable: true)]
         private readonly ?string $description,
         #[Property(description: 'Type', type: 'string', example: 'input')]
         private readonly string $type,
-        #[Property(description: 'Target sub type', type: 'string', example: 'input')]
+        #[Property(description: 'Target sub type', type: 'string', example: 'input', nullable: true)]
         private readonly ?string $targetSubType,
-        #[Property(description: 'Data', type: 'mixed', example: 'data')]
+        #[Property(description: 'Data', type: 'mixed', example: 'data', nullable: true)]
         private readonly mixed $data,
-        #[Property(description: 'Config', type: 'string', example: 'config')]
+        #[Property(description: 'Config', type: 'string', example: 'config', nullable: true)]
         private readonly ?string $config,
-        #[Property(description: 'Language', type: 'string', example: 'en')]
+        #[Property(description: 'Language', type: 'string', example: 'en', nullable: true)]
         private readonly ?string $language,
-        #[Property(description: 'Group', type: 'string', example: 'group')]
+        #[Property(description: 'Group', type: 'string', example: 'group', nullable: true)]
         private readonly ?string $group,
-        #[Property(description: 'Creation Date', type: 'integer', example: 1634025600)]
-        private readonly int $creationDate,
-        #[Property(description: 'Modfication Date', type: 'integer', example: 1634025600)]
-        private readonly int $modificationDate,
+        #[Property(description: 'Creation Date', type: 'integer', example: 1634025600, nullable: true)]
+        private readonly ?int $creationDate,
+        #[Property(description: 'Modfication Date', type: 'integer', example: 1634025600, nullable: true)]
+        private readonly ?int $modificationDate,
         #[Property(description: 'Writable', type: 'bool', example: false)]
         private readonly bool $isWriteable = false,
     ) {
@@ -100,18 +100,26 @@ final class PredefinedMetadata implements AdditionalAttributesInterface
         return $this->group;
     }
 
-    public function getCreationDate(): int
+    public function getCreationDate(): ?int
     {
         return $this->creationDate;
     }
 
-    public function getModificationDate(): int
+    public function getModificationDate(): ?int
     {
         return $this->modificationDate;
     }
 
-    public function isWriteable(): bool
+    public function getIsWriteable(): bool
     {
         return $this->isWriteable;
+    }
+
+    /**
+     * Kept beside getIsWriteable(): it serializes as `writeable`, which existing API clients read.
+     */
+    public function isWriteable(): bool
+    {
+        return $this->getIsWriteable();
     }
 }

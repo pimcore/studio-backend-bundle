@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\UserWithPermissionPa
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserFolderRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\User as UserSchema;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function count;
@@ -42,6 +43,8 @@ use function sprintf;
  */
 final readonly class UserService implements UserServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private UserRepositoryInterface $userRepository,
         private UserTreeNodeHydratorInterface $userTreeNodeHydrator,
@@ -85,7 +88,7 @@ final readonly class UserService implements UserServiceInterface
     public function deleteUser(int $userId): void
     {
         $currentUser = $this->securityService->getCurrentUser();
-        $userToDelete = $this->userRepository->getUserById($userId);
+        $userToDelete = $this->userRepository->getPersonById($userId);
 
         if (!$currentUser->isAdmin() && $userToDelete->isAdmin()) {
             throw new ForbiddenException('Only admins can delete other admins');
@@ -99,7 +102,8 @@ final readonly class UserService implements UserServiceInterface
                     'Error deleting user with id %d: %s',
                     $userId,
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
 
@@ -147,7 +151,8 @@ final readonly class UserService implements UserServiceInterface
                 sprintf(
                     'Error creating user: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
 
@@ -156,7 +161,7 @@ final readonly class UserService implements UserServiceInterface
 
     public function getUserById(int $userId): UserSchema
     {
-        $user = $this->userRepository->getUserById($userId);
+        $user = $this->userRepository->getPersonById($userId);
 
         if ($user->isAdmin() && !$this->securityService->getCurrentUser()->isAdmin()) {
             throw new ForbiddenException('Only admins can view other admins');

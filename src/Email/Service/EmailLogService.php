@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Service\TranslatorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Mail;
 use Pimcore\Model\Element\ElementInterface;
@@ -48,6 +49,7 @@ use function sprintf;
  */
 final readonly class EmailLogService implements EmailLogServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
     use EmailLogFieldTrait;
 
@@ -277,7 +279,8 @@ final readonly class EmailLogService implements EmailLogServiceInterface
                 sprintf(
                     'Failed to get email document params: %s',
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }

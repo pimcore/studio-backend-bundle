@@ -28,6 +28,9 @@ services:
   Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService
 
+  Pimcore\Bundle\StudioBackendBundle\DataObject\Service\CalculatedValueSnapshotServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\CalculatedValueSnapshotService
+
   Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceService
 
@@ -204,6 +207,9 @@ services:
     tags: [ 'pimcore.studio_backend.data_adapter' ]
 
   Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\EncryptedFieldAdapter:
+    tags: [ 'pimcore.studio_backend.data_adapter' ]
+
+  Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\MultiValueAdapter:
     tags: [ 'pimcore.studio_backend.data_adapter' ]
 
   Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\BlockAdapter:

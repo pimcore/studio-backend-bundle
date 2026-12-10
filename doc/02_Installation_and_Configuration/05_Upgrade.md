@@ -2,6 +2,305 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2026.4.0
+- [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
+  `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
+  spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
+  `'-5`).
+- [Assets] Changed: a list or object sent as the value of a metadata which stores a single value (e.g. `input`,
+  `textarea`, `select`, `checkbox`, or `numeric`, `country`, `language`, `wysiwyg` and `user` of
+  `pimcore/asset-metadata-class-definitions`) is refused, and nothing of that asset is saved. Before, the call answered
+  success and removed the stored value. `PUT /assets/{id}` and `PATCH /assets` with one asset return `422`; patching
+  several assets or a folder runs as a job, which reports the refused asset as failed. The message names the metadata
+  and the value. `null`, `""` and `[]` clear the value; `""` also clears a `user` metadata, which raised a `TypeError`
+  (HTTP 500) before. The check runs when the value is converted, so on `PUT /assets/{id}` it comes before the
+  `pre_set.asset_custom_metadata` event: a listener can no longer turn a list or object sent for such a metadata into a
+  scalar. Such a listener has to convert the value in the request or in a custom data definition (`transformSetterData`).
+- [MCP] Changed: a tool call to a configured MCP server (`/pimcore-mcp/studio/<slug>`) with an argument the tool does
+  not declare answers a tool error naming it and the accepted arguments, and the tool does not run. Before, the argument
+  was dropped and the call reported success. A tool whose input schema allows additional properties still receives
+  them. Prompts and MCP clients that send other arguments must leave them out. A bundle with an MCP server of its own
+  refuses the same calls with `UndeclaredToolArguments::refusal()`.
+- [MCP] **Changed, custom MCP tools must be adapted:** the bundle requires `mcp/sdk` `^0.10` (before:
+  `^0.7 || ^0.8 || ^0.9`).
+  - Update with `composer update -W`, so that a locked older SDK is replaced.
+  - mcp/sdk 0.10 moved its classes without aliases. Change the imports in your own tools and servers:
+
+    | Before | After |
+    |---|---|
+    | `Mcp\Capability\Attribute\McpTool` | `Mcp\Server\Capability\Attribute\McpTool` |
+    | `Mcp\Capability\Attribute\Schema` | `Mcp\Server\Capability\Attribute\Schema` |
+    | `Mcp\Capability\*` | `Mcp\Server\Capability\*` |
+    | `Mcp\Server` (the class) | `Mcp\Server\Server` |
+    | `Mcp\Event\*` | `Mcp\Server\Event\*` |
+    | `Mcp\JsonRpc\MessageFactory` | `Mcp\Schema\MessageFactory` |
+    | `Mcp\Exception\ToolCallException` | `Mcp\Server\Exception\ToolCallException` |
+    | `Mcp\Exception\*` | `Mcp\Server\Exception\*`, `Mcp\Client\Exception\*` or `Mcp\Schema\Exception\*` |
+
+    The result and content classes under `Mcp\Schema\` (`CallToolResult`, `TextContent`, `ToolAnnotations`, ...) keep
+    their names. The [mcp/sdk changelog](https://github.com/modelcontextprotocol/php-sdk/blob/main/CHANGELOG.md)
+    has the full list.
+  - A tagged tool whose method still uses `Mcp\Capability\Attribute\McpTool`, or that has the old
+    `Mcp\Capability\Attribute\Schema` on the method or a parameter, stops the container compile: 0.10 would ignore the
+    old `Schema` silently and the parameter would lose its schema.
+  - Behaviour changes of mcp/sdk 0.10 your tools may meet:
+    - A parameter typed `mixed`, `object` or not at all receives `\stdClass` for a JSON object. A parameter typed
+      `array` receives arrays at every level, as before.
+    - A nullable parameter with a default receives `null` when the client sends `null`.
+    - `CallToolResult` sends an explicit `structuredContent: null`. Leave the argument out when there is none.
+    - A session saved by the earlier SDK is not accepted: the client reconnects. JSON-RPC batches are refused.
+  - On the Studio MCP servers, an object parameter no longer accepts an array: a client sends `{}`, `null` or leaves
+    the parameter out, not `[]`.
+  - On the Studio MCP servers, arguments that do not fit a tool are answered as a tool error (`isError: true`)
+    instead of the JSON-RPC error `-32602`.
+  - On the Studio MCP servers, the `arguments` of a `tools/call` request are an object or left out. `"arguments": []`
+    and `"arguments": null` are refused with `-32602`, also for tools without parameters; send `{}` or leave
+    `arguments` out.
+- [MCP] On the configured Studio MCP servers, an MCP session belongs to the user who initialized it. A request with
+  that `Mcp-Session-Id` from another user is answered with `404`, like an unknown session. A session initialized before
+  the update is answered with `404` as well; the client initializes a new one.
+- [MCP] Deprecated: `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ObjectParameterNormalizer` and
+  `Pimcore\Bundle\StudioBackendBundle\Mcp\Tool\ToolInputSchemaNormalizer`. mcp/sdk 0.10 keeps `{}` and `[]` apart,
+  so declare an object parameter with `#[Schema(type: 'object')]` instead. Both keep working on 2026.x, raise a
+  deprecation and are removed in 2027.1.
+- [Tags] Changed: the element tag endpoints (list `GET /pimcore-studio/api/tags/{elementType}/{id}`, assign,
+  unassign and batch) require the permission of the element type (`assets`, `documents` or `objects`) in addition to
+  the tag permission, as the other element endpoints do. A user without it receives `403`. These endpoints also
+  answer `403` (before: `422`) for an element type they do not know.
+- [Perspectives] Changed: creating, updating or deleting a perspective or element tree widget that cannot be written
+  now fails with `NotWriteableException` (HTTP 500) and stores nothing. This covers definitions from configuration
+  files, built-in IDs, the write target `disabled`, and `symfony-config` outside debug mode. Before, these calls
+  answered `200`, mostly without effect. With `symfony-config` outside debug mode they wrote a file to `var/config`.
+  Deleting a built-in ID, or an unknown ID while the write target is read-only, answers `500` instead of `404`.
+  - Affects API clients and custom code that write these configurations.
+  - Check `isWriteable` before updating or deleting. An element tree widget now answers `isWriteable` as its schema
+    documents and keeps `writeable` beside it, so the widget editor disables Save and Delete as the perspective editor
+    does. To change such configurations through the API, use a writeable write target
+    (`config_location.studio_perspectives` and `config_location.element_tree_widgets`). A definition from a
+    configuration file is changed in that file.
+  - A custom widget config that exposes its flag only as `isWriteable()` is serialized as `writeable`, which the
+    widget editor does not read: add a `getIsWriteable()` getter (see [Custom Widget Types](../03_Extending/11_Perspectives/01_Extending_Widgets.md)).
+- [Mercure] Changed: Studio works with Mercure 0.x and 1.x hubs (with or without `protocol_version_compatibility 8`)
+  and detects the hub's protocol (`mercure_settings.protocol_version`, default `auto`).
+  See [Mercure Setup](./01_Mercure_Setup.md).
+  - Restart the Messenger workers after updating.
+  - Fixed: long-running workers no longer publish with an expired token.
+  - The 0.x protocol is removed in the next major (https://github.com/pimcore/platform-version/issues/889).
+- [Elements] Deprecated: `coauthorType` and `coauthor` in the bodies of the element patch and update endpoints
+  and of `PUT /pimcore-studio/api/versions/{id}`. They still work, are marked `deprecated` in the OpenAPI schema and
+  raise a deprecation notice. They are removed in 2027.1 (https://github.com/pimcore/platform-version/issues/814).
+  The coauthor is set by the server.
+- [Authentication] Deprecated: static MCP personal access tokens (`pimcore_studio_backend.mcp.authentication.tokens`,
+  handled by `PatAuthenticator`). They keep working on 2026.x; configuring them and each request they authenticate
+  raise a deprecation. They are removed in 2027.1. Migrate integrations to MCP access tokens issued for a dedicated
+  Pimcore user (`McpAccessTokenServiceInterface::issue()`), and people to OAuth `authorization_code`. See [MCP Server](../04_Development_Details/08_MCP_Server.md#patauthenticator-external-clients---deprecated).
+- [Service Users] Added: machine identities, a Pimcore user of type `serviceuser` (a `Pimcore\Model\User` whose `isServiceUser()` is true),
+  managed through the new "Service User Management" endpoints and the console command
+  `studio-backend-bundle:service-user:mcp-token`. Everything is additive: no existing endpoint, schema or user type
+  changes. The service-user endpoints need a core release that provides `User::newServiceUser()`
+  (pimcore/pimcore#19692). See [Service Users](./08_Service_Users.md).
+- [Service Users] Semantic notes, for code that works with users:
+  - A service user never logs in with a password. Setting one or setting it as an administrator is refused on the
+    core class; every save stores an unusable random value that no password verifies against (as users created
+    through OpenID Connect have), so `Authentication::isValidUser()` treats it like any user. It is never an administrator, has no two-factor authentication and cannot log in to
+    Studio. Its `email` is an optional contact address for the team responsible. Logging in and password recovery do
+    not use it.
+  - Identity kinds never mix. `User::getByName()`, `User\Listing` and the user endpoints return humans only: the
+    user tree and lists leave service users out, and the endpoints that read or change one user by id (detail,
+    update, password, delete, login link, two-factor reset, object dependencies) answer `404` for a service-user id.
+    Only the user image is served for any id, as authors are shown by id. A service user is reached through the
+    service-user endpoints, and its name is unique across humans and service users. Nothing converts one kind into
+    the other: creating a service user from a human copies permissions, roles and workspaces and leaves the human
+    unchanged.
+  - `User::getById()` returns the `User` for a service-user id as for any user id, with `isServiceUser()` true. Code that
+    assumes an id always names a human must call `isServiceUser()` first.
+- [Service Users] MCP server sharing: a service user's entry in `access.shared_users` is stored with `canRead` and `canEdit` false, whatever the client sent; `canAccess` is kept as sent. See [MCP Server Management](../04_Development_Details/09_MCP_Server_Management.md#access-and-sharing).
+- [Service Users] Added: the service-user schema carries `responsibleUsers` and `responsibleRoles` (lists of ids, the
+  people and the roles who answer for the service user), and `POST /service-user` and `PUT /service-user/{id}` accept
+  both as optional lists. On create a missing list means none; on update a missing (or `null`) list keeps the stored
+  values and an empty list clears them. An unknown user or role id answers `404`; a
+  service-user id in `responsibleUsers` answers `422`. Needs `pimcore/pimcore` with `User::getResponsibleUsers()` and
+  `getResponsibleRoles()`. Additive; no endpoint or permission changes.
+- [Service Users] Added: the service-user schema (`GET /pimcore-studio/api/service-users` and
+  `/service-user/{id}`, and the responses that return it) carries `clientCredentialsEnabled` (whether the OAuth
+  `client_credentials` grant is on) and `mcpTokens` (`active`, `latestExpiresAt`; a summary of the MCP access tokens,
+  read with one grouped query for the whole collection, as are the client ids). Additive; no endpoint, permission
+  or token lifetime changes.
+- [Service Users] Changed: `clientSecret` is nullable in the service-user credentials response (create, create from a
+  user, rotate secret). It is `null` while `pimcore_studio_backend.oauth.client_credentials.enabled` is off; the key is
+  still present. See [Service Users](./08_Service_Users.md#which-credential-to-use).
+- [OAuth] Added: the Client Credentials grant for clients bound to a service user, behind
+  `pimcore_studio_backend.oauth.client_credentials.enabled` (default `false`). Its tokens last
+  `oauth.client_credentials.access_token_ttl` seconds (default 900, minimum 60) and carry no refresh token. Nothing
+  changes until the switch is turned on. The guarantee that every token acts for a logged-in human no longer holds
+  once it is on. See [OAuth Server](./06_OAuth_Server.md#service-user-clients-client-credentials).
+- [Classification Store] Changed: a store created through Studio or by a configuration import is created on the
+  `document` engine instead of EAV. Existing stores are untouched, and `pimcore:classificationstore:flip` still
+  changes a store's engine. `engine` now reports the resolved engine, so a store that stores none reports `eav`.
+- [Classification Store] Changed: a configuration import refuses a `multiValue` key in a store whose engine cannot
+  address qualifiers, reporting it as a conflict and skipping it. A key the store already carries is not refused.
+- [Classification Store] Changed: an `imageGallery` or `encryptedField` key now exports its value in the grid
+  export, where it previously produced an empty cell.
+- [Classification Store] Added: disabled keys can be listed and re-enabled.
+- [Classification Store] Added: the key and key-group assignment reads carry a key's resolved select options and
+  unit vocabulary, so a configuration screen no longer needs the object editor to learn them.
+- [Classification Store] Added: a saved grid column showing a classification store attribute also records the
+  identifiers of its group and key. Configurations saved earlier keep working.
+- [Classification Store] Changed: a classification store column filter addresses the search index by group and key
+  identifier instead of by name. It needs `generic-data-index:deployment:reindex` and finds nothing on an index
+  built before that.
+- [Classification Store] Fixed: a classification store column filter searches the language the key is kept in — the
+  column's language only for a localized key — where it previously returned no row for a non-localized key.
+- [Classification Store] Changed: a classification store filter the grid cannot apply is refused with a `422`
+  naming the key, instead of returning every row.
+- [Classification Store] Added: collections, groups, sub groups and keys carry free-form custom metadata, readable,
+  editable and exportable with the store configuration. Pimcore itself reads none of it.
+- [Classification Store] Changed: a group's key relations are loaded once per request and shared by every consumer,
+  and the within-group key order of `objectData` and the search preview is now deterministic (`sorter` ascending,
+  then id), where it was whatever the database returned.
+- [Classification Store] Added: every key of the three layout responses carries an optional `title`, the key
+  configuration's label resolved for the requesting user's language, or `null` when no language of the chain holds
+  one. It is resolved server-side: do not treat it as a translation key, and keep falling back to `name` for display.
+- [Classification Store] Added: the key configuration responses carry the raw stored `title`, untranslated and with
+  no fallback to `name`. `POST /classification-store/configuration/keys/add` accepts an optional `title`; sending
+  none, `null` or `""` keeps writing the name.
+- [Classification Store] Changed: `title` or `description` sent as `null` to
+  `PUT /classification-store/configuration/keys/{id}` now clears the stored value instead of leaving it alone.
+  Leaving the field out still keeps it.
+- [Classification Store] Changed: `layout-by-group`, `layout-by-collection` and `key-group-relations` return their
+  items in a new order (`sorter` then id; relations grouped by group id first). A client that pages
+  `key-group-relations` gets different relations on a given page than before. No response schema changed.
+- [Classification Store] Added: the three object layout responses carry a `title` on every active group and key of a
+  classification store field. The key title falls back to the key's `name` as a last resort, so the editor never
+  renders a blank label; the group title is the group's `name`.
+- [Classification Store] Added: `GroupLayout` carries an optional `title` holding the group's `name`, so a group
+  added in the session reports the same shape as a pre-loaded one.
+- [Classification Store] Added: sub groups, the per-store vocabulary a key's assignment to a group can be tagged
+  with.
+- [Classification Store] Added: a key reports and accepts its own `localized` flag; no value means the class field
+  decides.
+- [Classification Store] Added: a key's assignment to a group can be written and read with its own per-assignment
+  options — definition override, sub group and metadata — and the generated identifiers are published alongside.
+  The definition override is stored and published but not yet applied to the rendered field definitions.
+- [Classification Store] Changed: adding a key's assignment no longer resets its sort order and mandatory flag when
+  the payload omits them. Two payloads that used to pass are now refused: a create or update carrying an identifier,
+  and an assignment naming a key id that does not exist.
+- [Classification Store] Added: `indexed`, a reserved member of a key's own definition rather than of an
+  assignment's `metadata`. Changing it enqueues a deferred remap of every search index the key's store reaches.
+- [Classification Store] Added: a key of type `multiValue` declares one value per variant, and the object data
+  endpoints read and write it through the core store's qualified API. `variants` or `multiValue` written into the
+  definition of any other type are ignored, not migrated.
+- [Classification Store] Added: a store's whole configuration can be exported and imported as one file, from the
+  store editor, the store-scoped import endpoint and the commands
+  `studio-backend-bundle:classificationstore:export` and `:apply`. Importing a file describing the same store
+  creates and updates but never deletes, so un-assigning a key stays a manual step. Importing a file describing a
+  *different* store duplicates it: the configuration the target held is replaced, **which removes the stored values
+  under every removed group, and importing again does not bring them back**. Send `dryRun` for the report without
+  writing.
+- [Classification Store] Changed: a key's own `localized` flag is honoured by the object data endpoints, so a key
+  localized inside a non-localized field is read and written per language.
+- [Classification Store] Changed: a classification store grid column reads the language its key decides, and may be
+  offered a language where the field itself is not localized.
+- [Classification Store] Changed: a store configuration export refuses when the configuration changed while it was
+  being written, and must be run again — a truncated download over HTTP, a failed command on the console.
+- [Listing] Changed: a collection request body that omits `filters` is paged with the documented defaults instead of
+  returning every row. Send `filters.page` and `filters.pageSize` and walk the pages until you have `totalItems`.
+- [Listing] Fixed: a client-supplied `equals` filter on the column a route-scoped listing is already scoped by
+  narrows that scope instead of replacing it. Reach another scope through its own route.
+- [Listing] Fixed: a `date` filter on a date column stored as a Unix timestamp selects the window it names, instead
+  of matching nothing or everything. Such a filter returns different rows than before.
+- [User] Added: `welcomeScreenTarget`, the page Studio opens after login when the welcome screen is on, as
+  `<provider>:<id>` (e.g. `studio-dashboards:<dashboard id>`). The user (`GET /pimcore-studio/api/user/{id}`) and the
+  login user info (`GET /pimcore-studio/api/user/current-user-information`) always return it (`null` when nothing is
+  chosen); `PUT /pimcore-studio/api/user/{id}` and `PUT /pimcore-studio/api/user/update-profile` accept it. A missing
+  (or `null`) value keeps the stored target and an empty string clears it; more than 255 characters answer `422`.
+  Needs `pimcore/pimcore` with `User::getWelcomeScreenTarget()` (column `users.welcomeScreenTarget`).
+- [Elements] Changed: the `422` response of a failed element validation (`PUT /pimcore-studio/api/assets/{id}`,
+  `.../data-objects/{id}`, `.../documents/{id}` and the synchronous `POST .../assets/add/{parentId}` and
+  `POST .../assets/{id}/replace`) now carries `validationErrors` next to `message` and `errorKey`, one entry per failed
+  field with `field`, `fieldTitle`, `path`, `message`, `messageKey` and `parameters`. `message` and `errorKey` are
+  unchanged. A client that translates the errors needs `pimcore/pimcore` `^2026.4` (`StructuredValidationException`).
+  The synchronous asset upload and replace answer `422` instead of `500` when the validation of the asset fails. An
+  error of a data object in a language the user may not view is reduced to the generic message
+  `The value is not valid.`, its `messageKey` and empty `parameters`; the top-level `message` is then
+  `Validation failed`. `message` is untrusted text and must be escaped before it is rendered.
+- [API] Changed: when the `message` of a Studio API error response would show the text of a database error, it now
+  says `Database error, see logs for details`. The status code and `errorKey` are unchanged, and the original error is
+  still logged; in the dev environment the original message is also part of `detail`. All other messages are unchanged.
+- [Authorization] Added: `GET /pimcore-studio/api/session` tells whether the request carries a Studio session
+  (`{"authenticated": true|false}`, plus the two-factor step of a login that waits for its code). It always answers 200
+  and reveals only the state of the caller's own session. With the matching Studio UI the login page no longer shows a
+  failed `user/current-user-information` request. The bundle opens the route itself with a `PUBLIC_ACCESS` rule for
+  `<url_prefix>/session`, put in front of the application's `security.access_control` rules when the container is
+  compiled: `config/packages/security.yaml` needs no change, and this works with a custom `url_prefix` as well. The rule
+  has no `ips`, `host` or `channel` restriction, so an IP or https restriction of the application does not apply to this
+  one route. `user/current-user-information` keeps answering 401 without a session.
+- [Assets] Fixed: an empty `date` metadata value is read as `null` instead of `0` (asset metadata and asset version
+  reads), so saving the asset no longer stores 01/01/1970 for it. Values already stored as `0` are not changed.
+- [Assets] Added: the maximum size of a text asset that Studio loads for preview and editing (2 MB, HTTP 413 above)
+  is configurable with `pimcore_studio_backend.asset_text_settings.max_file_size`. The default is unchanged. The
+  `TextEncoder` got the optional constructor argument `$maxFileSize`.
+- [Data Objects] Changed: the version detail (`GET /pimcore-studio/api/versions/{id}`) of a data object shows the
+  values of calculated fields the version stores when `pimcore.objects.versions.calculated_value_snapshot` is enabled
+  in Pimcore 2026.4+; the edit view keeps showing freshly computed values. `FieldContextData` (`@internal`) got the
+  constructor argument `historicalVersion` and `isHistoricalVersion()`; `DataService::setObjectDetailData()` passes
+  it for a `DataObjectVersion`, and the localized fields adapter forwards it for the localized fields of the object
+  itself. A custom `DetailDataInterface` adapter that computes values can use it the same way. A version that stores
+  no value for a field (created before the option, auto-save, field of an object brick or field collection) is shown
+  the way the edit view shows it, as before. The new `@internal` `CalculatedValueSnapshotServiceInterface` reads the
+  stored values; the bundle now requires `pimcore/pimcore` `^2026.4`.
+- [Grid] Changed: `twigOperator` templates render in a dedicated Twig environment with the sandbox always enabled
+  and without Pimcore's Twig extensions or the application's Twig configuration. Method calls and property access on
+  objects are denied. Values are converted to plain data first: dates become ISO 8601 strings, consent values,
+  `JsonSerializable` objects and enums become their data, other objects render as empty. `range()` returns at most
+  1000 elements (best effort). See `doc/01_Architecture_Overview/01_Grid.md`.
+
+> **Note:** `SandboxExtensionInitializer` implements the new `TwigOperatorEnvironmentProviderInterface`. A custom
+> `SandboxExtensionInitializerInterface` implementation or decorator should implement it too: without it, templates keep
+> rendering through the shared `twig` service with a deprecation, and fail if the returned sandbox is not registered
+> there. `SandboxExtensionInitializer::initialize()` returns the isolated environment's sandbox, which is not registered
+> on the shared `twig` service; render through `TemplateGeneratorInterface` instead. The initializer's
+> `$blockedClasses`, `$allowedClasses` and `$hardBlockedMethods` arguments no longer apply, since all object access is
+> denied. To add a filter, function or tag, tag a Twig extension with `pimcore_studio_backend.twig_operator_extension`
+> and add its name to `sandbox_security_policy`.
+
+- [Grid] Added: asset and data object grid rows carry an optional `score` (the search engine score of the hit, `null`
+  without a scored query). The `Asset` and `DataObject` response schemas implement the new public
+  `ScoreAwareInterface` (`getScore()`/`setScore()`); subclasses that already declare these methods must match the
+  new signatures.
+
+- [Grid] Changed: the data object `available-columns` response
+  (`GET /pimcore-studio/api/data-object/grid/available-columns`) now reports relation (`manyToOneRelation`,
+  `manyToManyRelation`, `manyToManyObjectRelation`, `advancedManyToManyRelation`, `advancedManyToManyObjectRelation`),
+  `image`, `imageGallery`, `geopoint` and `quantityValue` columns as `filterable: true`; they were `false`. These
+  fields can now be added in the listing's filter panel. Relations and quantity values show a value filter that
+  already existed but was never reachable; image, image gallery and geo point fields can only be searched for "no
+  value" or "any value" with the new `operator` of a column filter (see `doc/01_Architecture_Overview/01_Grid.md`).
+  This is additive and intended, but an API client that treated `filterable: false` as "never filterable" will see a
+  difference for these fields.
+
+- [OpenAPI] Improved: `zircote/swagger-php` 6.x is now supported (`^5.0 || ^6.0`); the previous `>=5.6` conflict was removed. The generated Studio OpenAPI document is unchanged.
+
+> **Note:** since swagger-php 5.6 an explicit `type:` or `ref:` on a `#[Property]` attribute no longer inherits the nullability of the PHP parameter it annotates. A property such as `#[Property(type: 'string')] private ?string $title` is emitted as `"type": "string"` instead of `"type": ["string", "null"]` once an installation resolves swagger-php >= 5.6. All Studio schemas now declare `nullable: true` explicitly. Bundles that register their own `open_api_scan_paths` must do the same for every PHP-nullable (or `mixed`) parameter whose attribute sets `type:` or `ref:`, otherwise their schemas silently lose `null` in the generated document and in clients generated from it. Properties without an explicit `type:` are not affected. The static `OpenApi\Generator::scan()` was removed in swagger-php 6.0; `OpenApiService` now uses `(new Generator())->generate()`.
+
+- [Recycle Bin] Changed: restoring an element whose parent no longer exists puts it into a `/__restored` folder of
+  its element type at the root, created on demand, instead of failing. A taken key gets a number (`_1`, `_2`, ...).
+- [Security] Added: two-factor authentication for the Studio login (authenticator app codes). See
+  [Two-Factor Authentication](./07_Two_Factor_Authentication.md).
+  - New configuration: `pimcore_studio_backend.two_factor_authentication.issuer` (default `Pimcore`) and
+    `server_name` (default: the main domain `pimcore.general.domain` if set, otherwise no host).
+  - New rate limiter `studio_two_factor_code` (5 wrong codes per user in 5 minutes).
+  - New endpoints: `POST /login/2fa`, `POST /user/two-factor/setup`, `POST /user/two-factor/confirm`,
+    `DELETE /user/two-factor`, `DELETE /user/{id}/two-factor`. No change to `access_control` is needed.
+
+> **Note:** `POST /login` changes for users with two-factor authentication required: it answers `200` with
+> `{"twoFactorRequired": true, "twoFactorStep": "verify"|"setup", "digits": 6}` instead of an empty body, and the user is not logged
+> in until the code is sent to `POST /login/2fa`. Clients that treat any `200` from `POST /login` as logged in break
+> for these users only; users without two-factor authentication get the same empty `200` as before. Users who have
+> `required` set but no authenticator app yet can no longer use Studio with the password alone: they set it up during
+> the login. The login token (`POST /login/token`) still skips the code. While a code is pending, other endpoints
+> answer `401` with the same `twoFactorRequired`, `twoFactorStep` and `digits`, e.g. for a client returning from an OpenID
+> Connect (SSO) login.
 ## Upgrade to 2026.3.9
 - [Users] Changed: `PUT /user/{id}/password` for the own account requires `oldPassword` and returns `422` without it.
   Clients which change the password of the logged-in user must send the current password, also for administrators and

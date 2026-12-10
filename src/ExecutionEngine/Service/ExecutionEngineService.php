@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Repository\JobRunReposito
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Exception\NotFoundException as CoreNotFoundException;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function sprintf;
@@ -35,6 +36,8 @@ use function sprintf;
  */
 final readonly class ExecutionEngineService implements ExecutionEngineServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private EventDispatcherInterface $eventDispatcher,
         private JobExecutionAgentInterface $jobExecutionAgent,
@@ -83,7 +86,8 @@ final readonly class ExecutionEngineService implements ExecutionEngineServiceInt
                 sprintf(
                     'Failed to abort job run: %s',
                     $e->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($e)
             );
         }
 

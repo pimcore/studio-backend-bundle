@@ -73,6 +73,7 @@ final readonly class SystemSettingsProvider implements SettingsProviderInterface
             'platform_version' => $this->versionResolver->getPlatformVersion(),
             'version' => $this->versionResolver->getVersion(),
             'environment' => $this->configResolver->getEnvironment(),
+            'isWriteable' => (bool)($this->systemSettings['writeable'] ?? false),
         ];
     }
 

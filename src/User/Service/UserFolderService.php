@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\User\Hydrator\UserTreeNodeHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\MappedParameter\CreateParameter;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserFolderRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use function sprintf;
 
 /**
@@ -29,6 +30,8 @@ use function sprintf;
  */
 final readonly class UserFolderService implements UserFolderServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private SecurityServiceInterface $securityService,
         private UserFolderRepositoryInterface $userFolderRepository,
@@ -51,7 +54,8 @@ final readonly class UserFolderService implements UserFolderServiceInterface
             $this->userFolderRepository->deleteUserFolder($folder);
         } catch (Exception $e) {
             throw new DatabaseException(
-                sprintf('Failed to delete user folder with id %d: %s', $folderId, $e->getMessage())
+                sprintf('Failed to delete user folder with id %d: %s', $folderId, $e->getMessage()),
+                previous: $this->databaseCause($e)
             );
         }
     }
@@ -72,7 +76,8 @@ final readonly class UserFolderService implements UserFolderServiceInterface
             $folder = $this->userFolderRepository->createUserFolder($createParameter->getName(), $parentFolderId);
         } catch (Exception $e) {
             throw new DatabaseException(
-                sprintf('Failed to create user folder: %s', $e->getMessage())
+                sprintf('Failed to create user folder: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
             );
         }
 

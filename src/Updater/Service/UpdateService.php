@@ -17,6 +17,7 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface as DataObjectDataService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ViewableLanguagesTrait;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
@@ -29,10 +30,12 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Property\Repository\PropertyRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentFieldKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
@@ -54,8 +57,10 @@ use function sprintf;
  */
 final readonly class UpdateService implements UpdateServiceInterface
 {
+    use DatabaseErrorTrait;
     use ElementProviderTrait;
     use ValidateObjectDataTrait;
+    use ViewableLanguagesTrait;
 
     private const string PUBLISHED_KEY = 'published';
 
@@ -68,6 +73,7 @@ final readonly class UpdateService implements UpdateServiceInterface
         private ElementIndexServiceInterface $indexService,
         private ElementSaveServiceInterface $elementSaveService,
         private CoauthorServiceInterface $coauthorService,
+        private LanguageServiceInterface $languageService,
         private ElementPlacementPermissionServiceInterface $placementPermissionService,
     ) {
     }
@@ -126,13 +132,17 @@ final readonly class UpdateService implements UpdateServiceInterface
                 message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())
             );
         } catch (ValidationException $e) {
-            throw new FieldValidationFailedException($e->getMessage(), previous: $e);
+            throw new FieldValidationFailedException(
+                $e->getMessage(),
+                previous: $e,
+                viewableLanguages: $this->getViewableLanguages($this->languageService, $element, $user)
+            );
         } catch (ForbiddenException $e) {
             // Publish/unpublish permission is checked inside elementSaveService->save();
             // re-throw so it stays a 403 instead of being masked as a 500 below.
             throw $e;
         } catch (Exception $e) {
-            throw new ElementSavingFailedException($id, $e->getMessage());
+            throw new ElementSavingFailedException($id, $e->getMessage(), previous: $this->databaseCause($e));
         }
     }
 

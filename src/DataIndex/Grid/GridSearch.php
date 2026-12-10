@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Grid;
 
 use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Source\SystemFieldsOnlySource;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnReferenceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\AssetSearchResult;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\DataObjectSearchResult;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\DocumentSearchResult;
@@ -58,7 +60,8 @@ final readonly class GridSearch implements GridSearchInterface
         private FilterServiceProviderInterface $filterServiceProvider,
         private QueryFactoryInterface $queryFactory,
         private SecurityServiceInterface $securityService,
-        private ServiceResolverInterface $serviceResolver
+        private ServiceResolverInterface $serviceResolver,
+        private ColumnReferenceServiceInterface $columnReferenceService
     ) {
         $this->filterService = $this->filterServiceProvider->create(SearchIndexFilterInterface::SERVICE_TYPE);
     }
@@ -123,6 +126,14 @@ final readonly class GridSearch implements GridSearchInterface
         /** @var AssetQueryInterface|DataObjectQueryInterface|DocumentQueryInterface $query */
         $query = $this->getSearchQuery($type, $gridParameter, $user);
 
+        if ($type === ElementTypes::TYPE_DATA_OBJECT) {
+            // The grid reads the values of its non-system columns from the database, and the values of the system
+            // columns from the search result items. The items only need the system fields, and the full documents
+            // of a large page are tens of megabytes. The items lazy-load their full search index data if something
+            // reads it.
+            $query->getSearch()->addModifier(new SystemFieldsOnlySource());
+        }
+
         return match($type) {
             ElementTypes::TYPE_ASSET => $this->assetSearchService->searchAssets($query, PermissionTypes::VIEW),
             ElementTypes::TYPE_DATA_OBJECT => $this->dataObjectSearchService->searchDataObjects(
@@ -166,6 +177,13 @@ final readonly class GridSearch implements GridSearchInterface
     ): QueryInterface {
         $filter = $gridParameter->getFilters();
         $filter = $this->setFilterPath($filter, $type, $gridParameter->getFolderId(), $user);
+
+        $classId = $filter->getClassId();
+        if ($classId !== null) {
+            // One statement per entity type and store for the whole filter set, so that no classification
+            // store filter spends a lookup of its own on a reference another filter already named.
+            $this->columnReferenceService->primeFilters($classId, $filter->getColumnFilters());
+        }
 
         $query = $this->queryFactory->create($type);
         $query->setUser($user);

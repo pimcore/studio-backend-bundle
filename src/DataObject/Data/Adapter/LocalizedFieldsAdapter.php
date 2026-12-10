@@ -33,6 +33,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\ClassDefinition\Layout;
@@ -54,6 +55,7 @@ final readonly class LocalizedFieldsAdapter implements
     DataInheritanceInterface,
     SearchPreviewDataInterface
 {
+    use DatabaseErrorTrait;
     use ValidateObjectDataTrait;
 
     public const string LOCALIZED_FIELDS_KEY = 'localizedfields';
@@ -122,7 +124,8 @@ final readonly class LocalizedFieldsAdapter implements
 
     public function normalize(
         mixed $value,
-        Data $fieldDefinition
+        Data $fieldDefinition,
+        ?UserInterface $user = null
     ): ?array {
         if (!$value instanceof Localizedfield || !$fieldDefinition instanceof Localizedfields) {
             return null;
@@ -132,6 +135,7 @@ final readonly class LocalizedFieldsAdapter implements
             $value,
             $fieldDefinition,
             fn (mixed $val, Data $fd, string $lang) => $this->dataService->getNormalizedValue($val, $fd),
+            $user,
         );
     }
 
@@ -152,8 +156,16 @@ final readonly class LocalizedFieldsAdapter implements
                 $value->getObject(),
                 $val,
                 $fd,
-                new FieldContextData(language: $lang),
+                new FieldContextData(
+                    language: $lang,
+                    // only the localized fields of the object itself are part of a version's stored data,
+                    // the ones of a container (object brick, field collection) are computed live
+                    historicalVersion: $contextData?->getContextObject() === null
+                        && ($contextData?->isHistoricalVersion() ?? false),
+                    user: $contextData?->getUser(),
+                ),
             ),
+            $contextData?->getUser(),
         );
     }
 
@@ -178,7 +190,7 @@ final readonly class LocalizedFieldsAdapter implements
         $languages = $resolveInheritedValue
             ? $this->languageService->getUserAllowedLanguages(
                 $object,
-                $this->securityService->getCurrentUser(),
+                $contextData->getUser() ?? $this->securityService->getCurrentUser(),
                 ElementPermissions::LANGUAGE_VIEW_PERMISSIONS
             )
             : $this->toolResolver->getValidLanguages();
@@ -193,7 +205,8 @@ final readonly class LocalizedFieldsAdapter implements
                     new FieldContextData(
                         contextObject: $contextObject,
                         language: $language,
-                        resolveInheritedValue: $resolveInheritedValue
+                        resolveInheritedValue: $resolveInheritedValue,
+                        user: $contextData?->getUser()
                     )
                 );
             }
@@ -205,7 +218,8 @@ final readonly class LocalizedFieldsAdapter implements
     public function getPreviewFieldData(
         mixed $value,
         Data $fieldDefinition,
-        array $data
+        array $data,
+        ?UserInterface $user = null
     ): array {
         if (!$value instanceof Localizedfield || !$fieldDefinition instanceof Localizedfields) {
             return $data;
@@ -215,7 +229,7 @@ final readonly class LocalizedFieldsAdapter implements
         if ($originalValue === null) {
             return $data;
         }
-        $language = $this->getPreviewLanguage($value);
+        $language = $this->getPreviewLanguage($value, $user);
         $attributes = array_keys(array_merge(...array_values($originalValue)));
 
         foreach ($attributes as $attribute) {
@@ -226,7 +240,8 @@ final readonly class LocalizedFieldsAdapter implements
                     sprintf(
                         'Error while getting localized field preview data: %s',
                         $exception->getMessage()
-                    )
+                    ),
+                    previous: $this->databaseCause($exception)
                 );
             }
             $fieldDefinition = $value->getFieldDefinition($attribute, $value->getContext());
@@ -250,6 +265,7 @@ final readonly class LocalizedFieldsAdapter implements
         Localizedfield $value,
         Localizedfields $fieldDefinition,
         callable $valueResolver,
+        ?UserInterface $user = null,
     ): ?array {
         $value->loadLazyData();
         $originalValue = $fieldDefinition->normalize($value);
@@ -259,7 +275,7 @@ final readonly class LocalizedFieldsAdapter implements
 
         $languages = $this->languageService->getUserAllowedLanguages(
             $value->getObject(),
-            $this->securityService->getCurrentUser(),
+            $user ?? $this->securityService->getCurrentUser(),
             ElementPermissions::LANGUAGE_VIEW_PERMISSIONS
         );
 
@@ -274,7 +290,8 @@ final readonly class LocalizedFieldsAdapter implements
                         sprintf(
                             'Error while normalizing localized field: %s',
                             $exception->getMessage()
-                        )
+                        ),
+                        previous: $this->databaseCause($exception)
                     );
                 }
 
@@ -320,10 +337,10 @@ final readonly class LocalizedFieldsAdapter implements
         return $languageData;
     }
 
-    private function getPreviewLanguage(Localizedfield $value): ?string
+    private function getPreviewLanguage(Localizedfield $value, ?UserInterface $user = null): ?string
     {
         $defaultLanguage = $this->toolResolver->getDefaultLanguage();
-        $user = $this->securityService->getCurrentUser();
+        $user ??= $this->securityService->getCurrentUser();
         if ($user->isAdmin()) {
             return $defaultLanguage;
         }

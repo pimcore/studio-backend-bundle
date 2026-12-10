@@ -17,6 +17,7 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\User\Role\RoleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\User\Role;
 use Pimcore\Model\User\Role\Listing;
 use Pimcore\Model\User\UserRoleInterface;
@@ -29,6 +30,8 @@ use function sprintf;
  */
 final class RoleRepository implements RoleRepositoryInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private RoleResolverInterface $roleResolver
     ) {
@@ -48,7 +51,10 @@ final class RoleRepository implements RoleRepositoryInterface
 
             return $roleListing->getRoles();
         } catch (Exception $e) {
-            throw new  DatabaseException(sprintf('Error while fetching roles: %s', $e->getMessage()));
+            throw new DatabaseException(
+                sprintf('Error while fetching roles: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
+            );
         }
     }
 
@@ -98,7 +104,10 @@ final class RoleRepository implements RoleRepositoryInterface
 
             return $roleListing;
         } catch (Exception $e) {
-            throw new  DatabaseException(sprintf('Error while fetching roles: %s', $e->getMessage()));
+            throw new DatabaseException(
+                sprintf('Error while fetching roles: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
+            );
         }
     }
 
@@ -123,7 +132,10 @@ final class RoleRepository implements RoleRepositoryInterface
 
             return $roleListing->getRoles();
         } catch (Exception $e) {
-            throw new DatabaseException(sprintf('Error while searching for roles: %s', $e->getMessage()));
+            throw new DatabaseException(
+                sprintf('Error while searching for roles: %s', $e->getMessage()),
+                previous: $this->databaseCause($e)
+            );
         }
     }
 
@@ -156,7 +168,8 @@ final class RoleRepository implements RoleRepositoryInterface
                     'Error updating role with id %d: %s',
                     $role->getId(),
                     $exception->getMessage()
-                )
+                ),
+                previous: $this->databaseCause($exception)
             );
         }
     }

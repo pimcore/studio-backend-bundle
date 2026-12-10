@@ -49,7 +49,6 @@ abstract readonly class AbstractPageSnippetAdapter implements SetterDataInterfac
     private const string CONTENT_MAIN_DOCUMENT_ID_KEY = 'contentMainDocumentId';
 
     /**
-     * Settings data is applied through setters, so only these names reach them.
      * `targetGroupIds` is added by the personalization bundle.
      */
     private const array ALLOWED_SETTINGS_KEYS = [

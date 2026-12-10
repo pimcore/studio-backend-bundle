@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Class\Hydrator\ObjectBrick\LayoutDefiniti
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ObjectBrickRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ConfigLayoutDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ObjectBrick\LayoutDefinition;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -56,6 +57,7 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
         private readonly ObjectBrickRepositoryInterface $objectBrickRepository,
         private readonly ConfigLayoutDefinitionHydratorInterface $configLayoutDefinitionHydrator,
         private readonly EventDispatcherInterface $eventDispatcher,
+        private readonly ActiveGroupTitleEnricherInterface $activeGroupTitleEnricher,
     ) {
     }
 
@@ -137,6 +139,7 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
                 'outerFieldname' => $field,
             ]
         );
+        $this->activeGroupTitleEnricher->enrich($layoutDefinitions);
         $layoutDefinition = $this->layoutDefinitionHydrator->hydrate($definition);
 
         $this->eventDispatcher->dispatch(

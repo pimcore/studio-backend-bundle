@@ -13,35 +13,26 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service;
 
-use Error;
 use Exception;
-use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\SynchronousProcessingServiceInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
-use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ItemsParameter;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Event\PreResponse\RecycleBinEvent;
+use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Event\PreResponse\RelocatedItemEvent;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\ExecutionEngine\Messages\DeleteItemsMessage;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\ExecutionEngine\Util\JobSteps;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Hydrator\RecycleBinHydratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Model\RestoreResult;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Repository\RecycleBinRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Schema\RecycleBin;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
-use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Element\Recyclebin as ElementRecycleBin;
 use Pimcore\Model\Element\Recyclebin\Item;
-use Pimcore\Model\User;
-use Pimcore\Model\UserInterface;
-use Pimcore\Tool\Serialize;
-use Pimcore\Tool\Storage;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function count;
 
@@ -50,6 +41,8 @@ use function count;
  */
 final readonly class RecycleBinService implements RecycleBinServiceInterface
 {
+    use DatabaseErrorTrait;
+
     public function __construct(
         private EventDispatcherInterface $eventDispatcher,
         private FilterMapperServiceInterface $filterMapper,
@@ -57,14 +50,15 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         private JobServiceInterface $jobService,
         private RecycleBinHydratorInterface $hydrator,
         private RecycleBinRepositoryInterface $recycleBinRepository,
-        private SynchronousProcessingServiceInterface $synchronousProcessing,
-        private SecurityServiceInterface $securityService
+        private RestoreItemServiceInterface $restoreItemService,
     ) {
     }
 
     public function listRecycleBin(CollectionFilterParameter $parameters): Collection
     {
-        $listing = $this->recycleBinRepository->getListing($this->getFilterParameters($parameters));
+        $listing = $this->recycleBinRepository->getListing(
+            $this->filterMapper->getFilterParameters($parameters)
+        );
         $items = $listing->load();
         $list = [];
 
@@ -81,18 +75,24 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
     /**
      * {@inheritdoc}
      */
-    public function restore(ItemsParameter $parameter): ?int
+    public function restore(ItemsParameter $parameter): RestoreResult
     {
         $items = $parameter->getItems();
         if (count($items) === 1) {
-            $this->restoreItem($items[0], $this->securityService->getCurrentUser());
+            $relocatedItems = $this->restoreItemService->restoreItem($items[0]);
+            foreach ($relocatedItems as $relocatedItem) {
+                $this->eventDispatcher->dispatch(
+                    new RelocatedItemEvent($relocatedItem),
+                    RelocatedItemEvent::EVENT_NAME
+                );
+            }
 
-            return null;
+            return new RestoreResult(relocatedItems: $relocatedItems);
         }
 
         $sortedIds = $this->recycleBinRepository->getItemIdsSortedByPath($items);
 
-        return $this->jobService->createRestoreJob($sortedIds);
+        return new RestoreResult(jobRunId: $this->jobService->createRestoreJob($sortedIds));
     }
 
     /**
@@ -124,30 +124,9 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
     /**
      * {@inheritdoc}
      */
-    public function restoreItem(int $id, UserInterface $user): void
+    public function restoreItem(int $id): void
     {
-        $syncProcessingEnabled = $this->synchronousProcessing->isEnabled();
-        $item = $this->itemResolver->getById($id);
-        if (!$item instanceof Item) {
-            throw new NotFoundException('recycle bin item', $id);
-        }
-
-        $this->validateParentPermission($item, $user);
-
-        try {
-            $this->synchronousProcessing->enable();
-            $item->restore($user instanceof User ? $user : null);
-        } catch (Exception $e) {
-            $errorKey = HttpResponseErrorKeys::RECYCLE_BIN_RESTORE;
-            if (str_contains($e->getMessage(), 'ParentID is mandatory and can´t be null')) {
-                $errorKey = HttpResponseErrorKeys::RECYCLE_BIN_RESTORE_MISSING_PARENT;
-            }
-
-            throw new EnvironmentException($e->getMessage(), $errorKey->value, $e);
-        } finally {
-            $syncProcessingEnabled ? $this->synchronousProcessing->enable() :
-            $this->synchronousProcessing->disable();
-        }
+        $this->restoreItemService->restoreItem($id);
     }
 
     /**
@@ -163,58 +142,8 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         try {
             $item->delete();
         } catch (Exception $e) {
-            throw new EnvironmentException($e->getMessage());
+            throw new EnvironmentException($e->getMessage(), previous: $this->databaseCause($e));
         }
-    }
-
-    /**
-     * The restored element is put back below its parent, so the given user needs publish permission on it.
-     * Checked explicitly, because the core check only runs when a user is logged in (not in background workers).
-     *
-     * @throws EnvironmentException|ForbiddenException
-     */
-    private function validateParentPermission(Item $item, UserInterface $user): void
-    {
-        $parent = $this->getStoredElement($item)->getParent();
-        if ($parent === null) {
-            return;
-        }
-
-        $this->securityService->hasElementPermission($parent, $user, ElementPermissions::PUBLISH_PERMISSION);
-    }
-
-    /**
-     * @throws EnvironmentException
-     */
-    private function getStoredElement(Item $item): ElementInterface
-    {
-        try {
-            return $item->getElement();
-        } catch (Error) {
-            // Not populated when the item is loaded by id (uninitialized property); read it from storage instead.
-        }
-
-        try {
-            $element = Serialize::unserialize(
-                Storage::get('recycle_bin')->read($item->getStorageFile()),
-                true
-            );
-        } catch (Exception $e) {
-            throw new EnvironmentException(
-                $e->getMessage(),
-                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value,
-                $e
-            );
-        }
-
-        if (!$element instanceof ElementInterface) {
-            throw new EnvironmentException(
-                'Could not load the stored element of recycle bin item ' . $item->getId(),
-                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value
-            );
-        }
-
-        return $element;
     }
 
     private function getHydratedItem(Item $item): RecycleBin
@@ -226,15 +155,5 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         );
 
         return $entry;
-    }
-
-    private function getFilterParameters(CollectionFilterParameter $parameters): FilterParameter
-    {
-        $filterParameters = new FilterParameter();
-        if ($parameters->getFilters()) {
-            $filterParameters = $this->filterMapper->map($parameters);
-        }
-
-        return $filterParameters;
     }
 }

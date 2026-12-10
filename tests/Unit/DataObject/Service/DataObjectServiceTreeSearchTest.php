@@ -35,6 +35,8 @@ use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInter
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMergerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowStateServiceInterface;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\FactoryInterface;
 use Pimcore\Model\User;
@@ -82,6 +84,44 @@ final class DataObjectServiceTreeSearchTest extends Unit
         } catch (NotFoundException) {
             $this->assertSame(['setUser', 'applyFilters'], $events);
         }
+    }
+
+    public function testAppliesWorkflowStatesToTheTreeItems(): void
+    {
+        $query = new DataObjectQuery(new DataObjectSearch(), $this->makeEmpty(ClassDefinitionResolverInterface::class));
+        $items = [];
+
+        $service = new DataObjectService(
+            $this->makeEmpty(ClassDefinitionResolverInterface::class),
+            $this->makeEmpty(DataServiceInterface::class),
+            $this->makeEmpty(DataObjectQueryProviderInterface::class, ['createDataObjectQuery' => $query]),
+            $this->makeEmpty(DataObjectSearchServiceInterface::class, [
+                'searchDataObjects' => new DataObjectSearchResult($items, 1, 10, 0),
+            ]),
+            $this->makeEmpty(DataObjectServiceResolverInterface::class),
+            $this->makeEmpty(FactoryInterface::class),
+            $this->makeEmpty(FilterServiceProviderInterface::class, [
+                'create' => $this->makeEmpty(SearchIndexFilterInterface::class, ['applyFilters' => $query]),
+            ]),
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, ['getCurrentUser' => new User()]),
+            $this->makeEmpty(ServiceResolverInterface::class, [
+                'getElementById' => $this->makeEmpty(Folder::class, [
+                    'getChildrenSortBy' => 'key',
+                    'getChildrenSortOrder' => 'ASC',
+                ]),
+            ]),
+            $this->makeEmpty(ElementSaveServiceInterface::class),
+            $this->makeEmpty(WorkflowPermissionMergerInterface::class),
+            $this->makeEmpty(WorkflowStateServiceInterface::class, [
+                'applyVisibleStates' => Expected::once(function (iterable $elements, string $elementType) use ($items) {
+                    $this->assertSame($items, $elements);
+                    $this->assertSame(ElementTypes::TYPE_DATA_OBJECT, $elementType);
+                }),
+            ]),
+        );
+
+        $service->getDataObjects(new DataObjectParameters(parentId: 1));
     }
 
     public function testParentTheUserMayNotListIsAnsweredLikeAMissingOne(): void
@@ -186,6 +226,7 @@ final class DataObjectServiceTreeSearchTest extends Unit
             $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $parent]),
             $this->makeEmpty(ElementSaveServiceInterface::class),
             $this->makeEmpty(WorkflowPermissionMergerInterface::class),
+            $this->makeEmpty(WorkflowStateServiceInterface::class),
         );
     }
 }

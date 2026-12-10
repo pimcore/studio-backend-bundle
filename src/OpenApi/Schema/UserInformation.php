@@ -34,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Trait\AdditionalAttributesTrait;
         'language', 'dateTimeLocale', 'theme', 'welcomeScreen', 'memorizeTabs', 'allowDirtyClose', 'hasImage',
         'contentLanguages', 'keyBindings', 'twoFactorAuthentication', 'activePerspective', 'perspectives',
         'allowedLanguagesForEditingWebsiteTranslations', 'allowedLanguagesForViewingWebsiteTranslations',
+        'welcomeScreenTarget',
     ],
     type: 'object'
 )]
@@ -46,11 +47,11 @@ final class UserInformation implements AdditionalAttributesInterface
         private readonly int $id,
         #[Property(description: 'Username', type: 'string', example: 'admin')]
         private readonly string $username,
-        #[Property(description: 'Email', type: 'string', example: '')]
+        #[Property(description: 'Email', type: 'string', example: '', nullable: true)]
         private readonly ?string $email,
-        #[Property(description: 'Firstname', type: 'string', example: '')]
+        #[Property(description: 'Firstname', type: 'string', example: '', nullable: true)]
         private readonly ?string $firstname,
-        #[Property(description: 'Lastname', type: 'string', example: '')]
+        #[Property(description: 'Lastname', type: 'string', example: '', nullable: true)]
         private readonly ?string $lastname,
         #[Property(
             description: 'Permissions',
@@ -74,7 +75,7 @@ final class UserInformation implements AdditionalAttributesInterface
         private readonly array $docTypes,
         #[Property(description: 'User Language', type: 'string', example: 'en')]
         private readonly string $language,
-        #[Property(description: 'Locale for dateTime', type: 'string', example: '')]
+        #[Property(description: 'Locale for dateTime', type: 'string', example: '', nullable: true)]
         private readonly ?string $dateTimeLocale,
         #[Property(description: 'Theme of the User', type: 'string', example: 'default')]
         private readonly string $theme,
@@ -117,8 +118,9 @@ final class UserInformation implements AdditionalAttributesInterface
         #[Property(
             description: 'Active studio perspective ID',
             type: 'string',
-            example: Perspectives::DEFAULT_ID->value)
-        ]
+            example: Perspectives::DEFAULT_ID->value,
+            nullable: true
+        )]
         private readonly ?string $activePerspective = null,
         #[Property(
             description: 'Allowed studio perspectives',
@@ -126,6 +128,13 @@ final class UserInformation implements AdditionalAttributesInterface
             items: new Items(ref: PerspectiveConfig::class))
         ]
         private readonly array $perspectives = [],
+        #[Property(
+            description: 'Welcome screen opened after login, as `<provider>:<id>`',
+            type: 'string',
+            example: 'studio-dashboards:019c7555_49f6_712b_af5f_bd0c22b3d1f7',
+            nullable: true
+        )]
+        private readonly ?string $welcomeScreenTarget = null,
     ) {
     }
 
@@ -251,5 +260,10 @@ final class UserInformation implements AdditionalAttributesInterface
     public function getAllowedLanguagesForViewingWebsiteTranslations(): array
     {
         return $this->allowedLanguagesForViewingWebsiteTranslations;
+    }
+
+    public function getWelcomeScreenTarget(): ?string
+    {
+        return $this->welcomeScreenTarget;
     }
 }

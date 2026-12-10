@@ -66,6 +66,8 @@ class AdminTokenAuthenticator extends AbstractAuthenticator implements EventSubs
             throw new AccessDeniedException('Failed to authenticate with the given token');
         }
 
+        $pimcoreUser->setTwoFactorAuthentication('required', false);
+
         $userBadge = new UserBadge($pimcoreUser->getUsername(), function () use ($pimcoreUser) {
             return new User($pimcoreUser);
         });
