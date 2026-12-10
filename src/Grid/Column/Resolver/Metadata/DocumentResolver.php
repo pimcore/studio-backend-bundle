@@ -26,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\Metadata\CoreLocalizedVal
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\Metadata\LocalizedValueTrait;
 use Pimcore\Bundle\StudioBackendBundle\Response\StudioElementInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ExportViewAccessTrait;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
@@ -41,6 +42,7 @@ final class DocumentResolver implements
     use ColumnDataTrait;
     use LocalizedValueTrait;
     use CoreLocalizedValueTrait;
+    use ExportViewAccessTrait;
 
     public function __construct(
         private readonly DocumentServiceInterface $documentService
@@ -53,6 +55,11 @@ final class DocumentResolver implements
 
         if (!$asset instanceof Document) {
             return $this->getColumnData($column, null, $this->getType());
+        }
+
+        if (!$this->isViewableForExport($asset, $user)) {
+            // id only, no path of elements the export user may not view (GHSA-pg5f-74vr-w237)
+            return $this->getColumnData($column, $asset->getId(), $this->getType());
         }
 
         return $this->getColumnData($column, $asset->getFullPath(), $this->getType());

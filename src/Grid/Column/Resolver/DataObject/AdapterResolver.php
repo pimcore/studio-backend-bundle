@@ -85,7 +85,8 @@ final class AdapterResolver implements
         $fieldDefinition = $this->getFieldDefinition($column->getKey(), $classDefinition);
 
         $context = new FieldContextData(
-            legacyParameters: ['language' => $column->getLocale()]
+            legacyParameters: ['language' => $column->getLocale()],
+            user: $user
         );
 
         $value = $this->dataService->getExportFieldValue($element, $fieldDefinition, $column->getKey(), $context);

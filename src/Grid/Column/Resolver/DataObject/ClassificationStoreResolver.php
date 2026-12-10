@@ -156,7 +156,8 @@ final class ClassificationStoreResolver implements
                 'groupId' => $config->getGroupId(),
                 'keyId' => $config->getKeyId(),
                 'language' => $locale,
-            ]]
+            ]],
+            user: $user
         );
 
         $value = $this->dataService->getExportFieldValue(
