@@ -628,6 +628,32 @@ final class GridServiceTest extends Unit
         $this->assertSame(['data_object~productName'], $service->getColumnKeys($collection, true));
     }
 
+    public function testExportColumnKeysKeepAFieldTitleOfZero(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('productName');
+        $fieldDefinition->setTitle('0');
+        $definition = new ColumnConfiguration(
+            'productName',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [['key' => 'productName', 'type' => 'dataobject.adapter', 'group' => ['data_object'], 'config' => []]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['0'], $service->getColumnKeys($collection));
+    }
+
     public function testExportColumnKeysKeepTheQualifiedKeyOfObjectBrickColumnsForNames(): void
     {
         $fieldDefinition = new Input();
