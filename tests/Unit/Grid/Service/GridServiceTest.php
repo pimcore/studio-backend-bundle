@@ -47,6 +47,7 @@ use Pimcore\Localization\LocaleServiceInterface;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
@@ -595,6 +596,36 @@ final class GridServiceTest extends Unit
         $columns = $result->getColumns();
         $this->assertCount(1, $columns);
         $this->assertSame([], $columns[0]->getConfig());
+    }
+
+    /**
+     * The export request carries no field definition, the header title and name come from the matched definition.
+     */
+    public function testExportColumnKeysUseTheFieldDefinitionOfTheColumnDefinition(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('productName');
+        $fieldDefinition->setTitle('Product Name');
+        $definition = new ColumnConfiguration(
+            'productName',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [['key' => 'productName', 'type' => 'dataobject.adapter', 'group' => ['data_object'], 'config' => []]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['Product Name'], $service->getColumnKeys($collection));
+        $this->assertSame(['data_object~productName'], $service->getColumnKeys($collection, true));
     }
 
     public static function invalidColumnConfigProvider(): array

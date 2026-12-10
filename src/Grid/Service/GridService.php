@@ -48,6 +48,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Localization\LocaleServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
@@ -456,7 +457,7 @@ final class GridService implements GridServiceInterface
                 continue;
             }
 
-            $exportableColumns[] = $column;
+            $exportableColumns[] = $this->withFieldDefinitionLabels($column, $columnConfig);
         }
 
         return $this->getConfigurationFromArray($exportableColumns);
@@ -484,6 +485,31 @@ final class GridService implements GridServiceInterface
             },
             $columnCollection->getColumns()
         );
+    }
+
+    /**
+     * The export request does not carry the field definition of a column, so the header names (field title / name)
+     * are taken from the column definition the request column was matched with.
+     */
+    private function withFieldDefinitionLabels(array $column, ColumnConfiguration $columnConfig): array
+    {
+        $fieldDefinition = $columnConfig->getConfig()['fieldDefinition'] ?? null;
+        $config = is_array($column['config'] ?? null) ? $column['config'] : [];
+        if (!$fieldDefinition instanceof Data || isset($config['fieldDefinition'])) {
+            return $column;
+        }
+
+        $labels = array_filter([
+            'name' => $fieldDefinition->getName(),
+            'title' => $fieldDefinition->getTitle(),
+        ]);
+        if ($labels === []) {
+            return $column;
+        }
+
+        $column['config'] = [...$config, 'fieldDefinition' => $labels];
+
+        return $column;
     }
 
     private function appendLocale(string $key, Column $column): string
