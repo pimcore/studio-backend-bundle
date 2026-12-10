@@ -43,6 +43,22 @@ final class VersionHydratorTest extends Unit
         $this->assertNull($result->getCoauthor());
     }
 
+    public function testHydrateMapsDraftFlag(): void
+    {
+        $result = (new VersionHydrator())->hydrate($this->createCoreVersion(), [], 2, 1712823000, true);
+
+        $this->assertTrue($result->isDraft());
+        $this->assertFalse($result->isPublished());
+    }
+
+    public function testHydrateDefaultsDraftFlagToFalse(): void
+    {
+        $result = (new VersionHydrator())->hydrate($this->createCoreVersion(), [], 3, 1712823182);
+
+        $this->assertFalse($result->isDraft());
+        $this->assertTrue($result->isPublished());
+    }
+
     private function createCoreVersion(): PimcoreVersion
     {
         /** @var PimcoreVersion $version */
