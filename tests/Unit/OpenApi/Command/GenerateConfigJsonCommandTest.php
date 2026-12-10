@@ -124,7 +124,7 @@ final class GenerateConfigJsonCommandTest extends Unit
                 bool $applyBundleFilter = true,
                 bool $sortAllKeys = false,
             ) use (&$received): array {
-                $received = [$locale, $scopes, $applyBundleFilter];
+                $received = [$locale, $scopes, $applyBundleFilter, $sortAllKeys];
 
                 return self::SPEC;
             },
@@ -136,9 +136,27 @@ final class GenerateConfigJsonCommandTest extends Unit
             '--locale' => 'de',
             '--scope' => ['/pimcore-studio/api/bundle/data-hub'],
             '--no-bundle-filter' => true,
+            '--sort-keys' => true,
         ]);
 
-        $this->assertSame(['de', ['/pimcore-studio/api/bundle/data-hub'], false], $received);
+        $this->assertSame(['de', ['/pimcore-studio/api/bundle/data-hub'], false, true], $received);
+    }
+
+    public function testAScopeMatchingNothingIsReportedAsAFailure(): void
+    {
+        $export = $this->makeEmpty(OpenApiExportServiceInterface::class, [
+            'exportConfig' => static fn (): array => ['openapi' => '3.1.0', 'paths' => []],
+        ]);
+        $tester = $this->createTester($export);
+
+        $status = $tester->execute(
+            ['--output' => '-', '--scope' => ['/pimcore-studio/api/bundle/nope']],
+            ['capture_stderr_separately' => true]
+        );
+
+        $this->assertSame(Command::FAILURE, $status);
+        $this->assertStringContainsString('No paths match', $tester->getErrorOutput());
+        $this->assertSame('', $tester->getDisplay());
     }
 
     private function createTester(

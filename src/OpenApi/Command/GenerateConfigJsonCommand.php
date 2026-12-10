@@ -25,6 +25,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use function implode;
 use function sprintf;
 
 /**
@@ -47,6 +48,8 @@ final class GenerateConfigJsonCommand extends Command
     private const string OPTION_NO_BUNDLE_FILTER = 'no-bundle-filter';
 
     private const string OPTION_PRETTY = 'pretty';
+
+    private const string OPTION_SORT_KEYS = 'sort-keys';
 
     public function __construct(
         private readonly OpenApiExportServiceInterface $openApiExportService,
@@ -97,6 +100,13 @@ final class GenerateConfigJsonCommand extends Command
                 InputOption::VALUE_NONE,
                 'Pretty-print the JSON.'
             )
+            ->addOption(
+                self::OPTION_SORT_KEYS,
+                null,
+                InputOption::VALUE_NONE,
+                'Sort every object key canonically for diffable output '
+                . '(the order of paths, properties and responses is kept).'
+            )
         ;
     }
 
@@ -115,7 +125,18 @@ final class GenerateConfigJsonCommand extends Command
                 locale: $input->getOption(self::OPTION_LOCALE),
                 scopes: $input->getOption(self::OPTION_SCOPE),
                 applyBundleFilter: !$input->getOption(self::OPTION_NO_BUNDLE_FILTER),
+                sortAllKeys: $input->getOption(self::OPTION_SORT_KEYS),
             );
+
+            $scopes = $input->getOption(self::OPTION_SCOPE);
+            if ($scopes !== [] && ($spec['paths'] ?? []) === []) {
+                $io->error(sprintf(
+                    'No paths match the given --scope (%s) — check the prefixes.',
+                    implode(', ', $scopes)
+                ));
+
+                return Command::FAILURE;
+            }
 
             $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
             if ($input->getOption(self::OPTION_PRETTY)) {

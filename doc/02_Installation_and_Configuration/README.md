@@ -131,9 +131,10 @@ bin/console studio-backend-bundle:generate-openapi-config-json -o - \
 | ------ | ------ |
 | `--output` / `-o` | Write the spec to this file instead of the temp storage; `-` prints it to stdout (messages then go to stderr). |
 | `--locale` | Translate `summary`/`description` values into this locale (e.g. `en`); untranslated keys stay raw. |
-| `--scope` | Keep only paths under this prefix (segment-aware, repeatable); referenced components survive, unused ones are dropped. |
+| `--scope` | Keep only paths under this prefix (segment-aware, repeatable); referenced components survive, unused ones are dropped. A scope that matches no path fails the command. |
 | `--no-bundle-filter` | Keep the endpoints of optional bundles (SEO, application logger, custom reports) even when those bundles are not active. |
 | `--pretty` | Pretty-print the JSON. |
+| `--sort-keys` | Sort every object key canonically for diffable output; the order of `paths`, `properties` and `responses` is kept. |
 
 ## Setting Up Generic Data Index
 
