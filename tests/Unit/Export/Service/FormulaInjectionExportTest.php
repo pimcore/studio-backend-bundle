@@ -57,6 +57,21 @@ final class FormulaInjectionExportTest extends Unit
         $this->assertSame(['5', '1.5', '', 'a,b "q"', 'x'], $rows[0]);
     }
 
+    public function testXlsxWithoutHeadersStartsWithTheData(): void
+    {
+        $service = $this->build(XlsxExportService::class, []);
+        $data = new GridExportData([], [['first', 'row']], ['type' => 'object', 'classId' => 'x'], false);
+        $service->createExportFile(1, $data, $this->createMock(UserInterface::class), ',');
+
+        $file = tempnam(sys_get_temp_dir(), 'xlsx');
+        file_put_contents($file, $this->written);
+        $sheet = IOFactory::load($file)->getActiveSheet();
+        unlink($file);
+
+        $this->assertSame('first', $sheet->getCell('A1')->getValue());
+        $this->assertSame(1, $sheet->getHighestRow());
+    }
+
     public function testXlsxHasNoFormulaCells(): void
     {
         $service = $this->build(XlsxExportService::class, ['=HEAD']);

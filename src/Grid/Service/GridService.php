@@ -57,6 +57,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Localization\LocaleServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Concrete;
@@ -731,7 +732,7 @@ final class GridService implements GridServiceInterface
                 continue;
             }
 
-            $exportableColumns[] = $column;
+            $exportableColumns[] = $this->withFieldDefinitionLabels($column, $columnConfig);
         }
 
         return $this->getConfigurationFromArray($exportableColumns, $classId);
@@ -767,6 +768,29 @@ final class GridService implements GridServiceInterface
         }
 
         return $key;
+    }
+
+    /**
+     * The export request does not carry the field definition of a column, so the header title is taken from the
+     * column definition the request column was matched with. The name header keeps the request key, which is
+     * qualified for object brick columns, unlike the name of the field definition.
+     */
+    private function withFieldDefinitionLabels(array $column, ColumnConfiguration $columnConfig): array
+    {
+        $fieldDefinition = $columnConfig->getConfig()['fieldDefinition'] ?? null;
+        $config = is_array($column['config'] ?? null) ? $column['config'] : [];
+        if (!$fieldDefinition instanceof Data || isset($config['fieldDefinition'])) {
+            return $column;
+        }
+
+        $title = $fieldDefinition->getTitle();
+        if ($title === '') {
+            return $column;
+        }
+
+        $column['config'] = [...$config, 'fieldDefinition' => ['title' => $title]];
+
+        return $column;
     }
 
     private function appendLocale(string $key, Column $column): string
