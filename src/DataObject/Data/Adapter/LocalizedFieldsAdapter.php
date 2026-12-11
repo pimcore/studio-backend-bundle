@@ -36,7 +36,6 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
-use Pimcore\Model\DataObject\ClassDefinition\Layout;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\UserInterface;
@@ -181,7 +180,8 @@ final readonly class LocalizedFieldsAdapter implements
 
         $inheritedData = [];
         $contextObject = $contextData?->getContextObject();
-        $fields = $this->processFieldChildren($fieldDefinition->getChildren());
+        // getChildren() only knows the first localizedfields container, the others are merged in by getFieldDefinitions()
+        $fields = array_values($fieldDefinition->getFieldDefinitions());
         $resolveInheritedValue = $contextData?->shouldResolveInheritedValue() ?? false;
 
         // the inheritable/inherited flags are structural metadata for every configured language, same as
@@ -387,24 +387,5 @@ final readonly class LocalizedFieldsAdapter implements
         }
 
         throw new InvalidArgumentException('Invalid context provided.');
-    }
-
-    private function processFieldChildren(array $children): array
-    {
-        $fields = [];
-
-        foreach ($children as $child) {
-            if (!$child instanceof Layout) {
-                $fields[] = $child;
-
-                continue;
-            }
-
-            foreach ($this->processFieldChildren($child->getChildren()) as $nestedChild) {
-                $fields[] = $nestedChild;
-            }
-        }
-
-        return $fields;
     }
 }
