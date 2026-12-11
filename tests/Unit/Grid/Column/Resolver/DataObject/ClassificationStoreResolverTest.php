@@ -727,6 +727,20 @@ final class ClassificationStoreResolverTest extends Unit
     }
 
     /**
+     * The cell key is field name and key name alone, however much the column's configuration says about its group,
+     * so the client's cell mapping does not move when the export header gains the group title.
+     */
+    public function testTheCellKeyOfAColumnCarriesNoGroupPart(): void
+    {
+        $result = $this->createResolverWithReference(null)->resolveForCoreElement(
+            $this->createColumn(['groupId' => 5, 'keyId' => 6, 'fieldDefinition' => ['title' => 'Weight']]),
+            $this->createObject()
+        );
+
+        $this->assertSame('cs.weight', $result->getKey());
+    }
+
+    /**
      * A config without identifiers resolves from the pair exactly as before.
      */
     public function testResolveForCoreElementResolvesFromTheIntegerPairWithoutIdentifiers(): void

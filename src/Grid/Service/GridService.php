@@ -24,6 +24,8 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnReferenceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnVariantExpanderInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLocalizationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Grid\GridSearchInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\SearchResult\SearchResultItemInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\DataObject as StudioDataObject;
@@ -67,8 +69,11 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use TypeError;
 use function array_key_exists;
+use function array_values;
+use function count;
 use function in_array;
 use function is_array;
+use function is_int;
 use function is_string;
 
 /**
@@ -82,6 +87,10 @@ final class GridService implements GridServiceInterface
      * The column types of the system columns of a data object. The search result entry of a row carries the
      * value of each of them, so a row of these columns does not need the data object.
      */
+    private const string CLASSIFICATION_STORE_TYPE = 'dataobject.classificationstore';
+
+    private const string GROUP_SEPARATOR = ' - ';
+
     private const ENTRY_SYSTEM_COLUMN_TYPES = [
         ColumnType::SYSTEM_ID->value,
         ColumnType::SYSTEM_STRING->value,
@@ -131,6 +140,8 @@ final class GridService implements GridServiceInterface
         private readonly ColumnVariantExpanderInterface $columnVariantExpander,
         private readonly KeyLocalizationResolverInterface $keyLocalizationResolver,
         private readonly SystemColumnServiceInterface $systemColumnService,
+        private readonly GroupTitleResolverInterface $groupTitleResolver,
+        private readonly LabelLanguageResolverInterface $labelLanguageResolver,
     ) {
     }
 
@@ -737,36 +748,157 @@ final class GridService implements GridServiceInterface
         return $this->getConfigurationFromArray($exportableColumns, $classId);
     }
 
-    public function getColumnKeys(ColumnCollection $columnCollection, bool $withGroup = false): array
-    {
-        return array_map(
-            function (Column $column) use ($withGroup): string {
-                if ($withGroup === true && !$column->getGroup()) {
-                    throw new InvalidArgumentException('Group must be set when withGroup is true');
-                }
+    public function getColumnKeys(
+        ColumnCollection $columnCollection,
+        bool $withGroup = false,
+        ?string $classId = null
+    ): array {
+        $columns = $columnCollection->getColumns();
+        $groupTitles = $this->resolveGroupTitles($columns, $classId);
 
-                $key = $this->appendLocale($this->getColumnKeyName($column, $withGroup), $column);
+        $headers = [];
+        foreach ($columns as $index => $column) {
+            if ($withGroup === true && !$column->getGroup()) {
+                throw new InvalidArgumentException('Group must be set when withGroup is true');
+            }
 
-                return ($withGroup ? ($column->getGroup()[0] ?? '') . '~' : '') . $key;
-            },
-            $columnCollection->getColumns()
-        );
+            $key = $this->appendLocale(
+                $this->getColumnKeyName($column, $withGroup, $groupTitles[$index] ?? null),
+                $column
+            );
+
+            $headers[] = ($withGroup ? ($column->getGroup()[0] ?? '') . '~' : '') . $key;
+        }
+
+        return $headers;
     }
 
     /**
-     * The column's name as an export header carries it, a variant column addressing its variant as `#variant`.
+     * The column's name as an export header carries it: the group title where the column has one, then the key
+     * part, a variant column addressing its variant as `#variant`.
      */
-    private function getColumnKeyName(Column $column, bool $withGroup): string
+    private function getColumnKeyName(Column $column, bool $withGroup, ?string $groupTitle): string
     {
         $fd = $column->getConfig()['fieldDefinition'] ?? null;
-        $field = $withGroup ? 'name' : 'title';
-        $key = $fd ? ($fd[$field] ?? $column->getKey()) : $column->getKey();
+        $title = $fd ? ($fd[$withGroup ? 'name' : 'title'] ?? null) : null;
+        $key = $title ?? $column->getKey();
 
-        if ($column->getType() === 'dataobject.classificationstore' && isset($column->getConfig()['variant'])) {
+        // an empty title is no title: a header never starts from nothing
+        if (!$withGroup && $title === '' && $column->getType() === self::CLASSIFICATION_STORE_TYPE) {
+            $key = $column->getKey();
+        }
+
+        if ($groupTitle !== null) {
+            $key = $groupTitle . self::GROUP_SEPARATOR . $key;
+        }
+
+        if ($column->getType() === self::CLASSIFICATION_STORE_TYPE && isset($column->getConfig()['variant'])) {
             $key .= '#' . $column->getConfig()['variant'];
         }
 
         return $key;
+    }
+
+    /**
+     * The group title of every Classification Store column that names a resolvable group, by column index.
+     * A column whose group cannot be resolved has no entry and keeps the header it had.
+     *
+     * @param Column[] $columns
+     *
+     * @return array<int, string>
+     */
+    private function resolveGroupTitles(array $columns, ?string $classId): array
+    {
+        $targets = [];
+        foreach ($columns as $index => $column) {
+            $groupId = $column->getType() === self::CLASSIFICATION_STORE_TYPE
+                ? $this->resolveColumnGroupId($column, $classId)
+                : null;
+
+            if ($groupId !== null) {
+                $targets[$index] = [$groupId, $this->getGroupLanguage($column)];
+            }
+        }
+
+        if ($targets === []) {
+            return [];
+        }
+
+        $this->preloadGroupTitles($targets);
+
+        $titles = [];
+        foreach ($targets as $index => [$groupId, $language]) {
+            try {
+                $title = $this->groupTitleResolver->resolve($groupId, $language)->getValue();
+            } catch (Exception) {
+                // an export does not fail on a column whose group is gone
+                continue;
+            }
+
+            if ($title !== null && $title !== '') {
+                $titles[$index] = $title;
+            }
+        }
+
+        return $titles;
+    }
+
+    /**
+     * @param array<int, array{0: int, 1: string}> $targets
+     */
+    private function preloadGroupTitles(array $targets): void
+    {
+        $idsByLanguage = [];
+        foreach ($targets as [$groupId, $language]) {
+            $idsByLanguage[$language][$groupId] = $groupId;
+        }
+
+        // one language per preload is the only shape every other caller uses; with several, titles load per column
+        if (count($idsByLanguage) !== 1) {
+            return;
+        }
+
+        try {
+            foreach ($idsByLanguage as $language => $groupIds) {
+                $this->groupTitleResolver->preload(array_values($groupIds), (string)$language);
+            }
+        } catch (Exception) {
+            // a preload is an optimisation; the titles are still resolved one by one
+        }
+    }
+
+    /**
+     * The column's own locale, the label language where it carries none.
+     */
+    private function getGroupLanguage(Column $column): string
+    {
+        $locale = $column->getLocale();
+
+        return $locale === null || $locale === '' ? $this->labelLanguageResolver->getLabelLanguage() : $locale;
+    }
+
+    /**
+     * The group the column names, by the precedence the key id is read with in ColumnVariantExpander: the
+     * identifiers where they resolve, then the integer group id, and nothing where neither answers.
+     */
+    private function resolveColumnGroupId(Column $column, ?string $classId): ?int
+    {
+        $config = $column->getConfig();
+        if ($classId !== null) {
+            try {
+                $reference = $this->columnReferenceService->resolve($classId, $column->getKey(), $config);
+            } catch (InvalidArgumentException) {
+                return null;
+            }
+
+            if ($reference !== null) {
+                return $reference->getGroupId();
+            }
+        } elseif (isset($config['groupIdentifier'], $config['keyIdentifier'])) {
+            return null;
+        }
+
+        return is_int($config['groupId'] ?? null) ? $config['groupId'] : null;
     }
 
     private function appendLocale(string $key, Column $column): string

@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
@@ -232,6 +233,8 @@ final class SubGroupServiceTest extends Unit
             ->method('resolveTitle')
             ->willReturn(ResolvedLabel::none());
         $labelLanguageResolver = $this->createMock(LabelLanguageResolverInterface::class);
+        $groupTitleResolver = $this->createStub(GroupTitleResolverInterface::class);
+        $groupTitleResolver->method('resolve')->willReturn(ResolvedLabel::none());
 
         return new GroupService(
             $this->createMock(ConcreteObjectResolverInterface::class),
@@ -245,6 +248,7 @@ final class SubGroupServiceTest extends Unit
             new SubGroupLayoutResolver($subGroupRepository, $labelResolver, $labelLanguageResolver),
             $labelLanguageResolver,
             new KeyTitleResolver($this->createMock(KeyConfigResolverInterface::class), $labelResolver),
+            $groupTitleResolver,
         );
     }
 
