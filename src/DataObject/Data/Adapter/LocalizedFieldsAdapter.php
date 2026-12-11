@@ -180,7 +180,7 @@ final readonly class LocalizedFieldsAdapter implements
 
         $inheritedData = [];
         $contextObject = $contextData?->getContextObject();
-        // getChildren() only knows the first localizedfields container, the others are merged in by getFieldDefinitions()
+        // getChildren() only knows the first localizedfields container, getFieldDefinitions() merges in the others
         $fields = array_values($fieldDefinition->getFieldDefinitions());
         $resolveInheritedValue = $contextData?->shouldResolveInheritedValue() ?? false;
 
