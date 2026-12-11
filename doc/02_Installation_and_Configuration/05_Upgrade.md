@@ -2,12 +2,14 @@
 
 The following steps are necessary during updating to newer versions.
 
-## Upgrade to 2026.4.0
+## Upgrade to 2027.1.0
 - [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
   of holding it in memory, so on an ETIM-shape configuration it now fits a 128M `memory_limit`; it needs the
   `CREATE TEMPORARY TABLES` privilege on the application's database connection, and on a host running the `dev`
   environment it does not fit unless `doctrine.dbal.profiling: false` is set (`--no-debug` does not switch profiling
   off, as it is bound to `kernel.debug`).
+
+## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
   spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
