@@ -70,7 +70,6 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use TypeError;
 use function array_key_exists;
 use function array_values;
-use function count;
 use function in_array;
 use function is_array;
 use function is_int;
@@ -83,14 +82,14 @@ final class GridService implements GridServiceInterface
 {
     use ElementProviderTrait;
 
-    /**
-     * The column types of the system columns of a data object. The search result entry of a row carries the
-     * value of each of them, so a row of these columns does not need the data object.
-     */
     private const string CLASSIFICATION_STORE_TYPE = 'dataobject.classificationstore';
 
     private const string GROUP_SEPARATOR = ' - ';
 
+    /**
+     * The column types of the system columns of a data object. The search result entry of a row carries the
+     * value of each of them, so a row of these columns does not need the data object.
+     */
     private const ENTRY_SYSTEM_COLUMN_TYPES = [
         ColumnType::SYSTEM_ID->value,
         ColumnType::SYSTEM_STRING->value,
@@ -851,11 +850,6 @@ final class GridService implements GridServiceInterface
         $idsByLanguage = [];
         foreach ($targets as [$groupId, $language]) {
             $idsByLanguage[$language][$groupId] = $groupId;
-        }
-
-        // one language per preload is the only shape every other caller uses; with several, titles load per column
-        if (count($idsByLanguage) !== 1) {
-            return;
         }
 
         try {
