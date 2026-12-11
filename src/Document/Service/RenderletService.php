@@ -226,7 +226,7 @@ final readonly class RenderletService implements RenderletServiceInterface
         $fileName = $class->getFileName();
         $bundleSourceDirectory = realpath(dirname(__DIR__, 2));
         if ($fileName === false || $bundleSourceDirectory === false) {
-            return false;
+            return true;
         }
 
         $realFileName = realpath($fileName);
@@ -242,26 +242,23 @@ final readonly class RenderletService implements RenderletServiceInterface
             ...$method->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF),
         ];
 
+        if ($routeAttributes === []) {
+            return false;
+        }
+
         foreach ($routeAttributes as $routeAttribute) {
             $httpMethods = $routeAttribute->newInstance()->getMethods();
             if ($httpMethods === []) {
-                continue;
+                return false;
             }
 
-            $allowsSafeMethod = false;
             foreach ($httpMethods as $httpMethod) {
                 if (in_array(strtoupper($httpMethod), self::SAFE_HTTP_METHODS, true)) {
-                    $allowsSafeMethod = true;
-
-                    break;
+                    return false;
                 }
-            }
-
-            if (!$allowsSafeMethod) {
-                return true;
             }
         }
 
-        return false;
+        return true;
     }
 }
