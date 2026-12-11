@@ -55,6 +55,12 @@ final class RecordingArtifactEntryStore implements ArtifactEntryStoreInterface
         return $this->inner->flush();
     }
 
+    public function clearSection(ArtifactSection $section): void
+    {
+        $this->log[] = 'spill.clearSection:' . $section->value;
+        $this->inner->clearSection($section);
+    }
+
     public function findByKeys(ArtifactSection $section, array $entryKeys): array
     {
         $this->log[] = 'spill.findByKeys:' . $section->value . ':' . count($entryKeys);

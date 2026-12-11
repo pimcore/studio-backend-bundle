@@ -145,6 +145,36 @@ final class ApplyStoreCommandTest extends Unit
         $this->assertStringContainsString('Could not read', $tester->getDisplay());
     }
 
+    /**
+     * Whatever the reader can open is handed on, so a stream wrapper the old whole-file read took is
+     * not refused by a narrower check of the command's own.
+     */
+    public function testASourceTheReaderCanOpenButIsNotAPlainFileIsHandedOn(): void
+    {
+        $handed = null;
+        $service = $this->makeEmpty(StoreTransferServiceInterface::class, [
+            'applyArtifact' => function (string $path) use (&$handed): ApplyReport {
+                $handed = $path;
+
+                return $this->createReport();
+            },
+        ]);
+        $source = 'data://text/plain,{}';
+
+        $status = (new CommandTester(new ApplyStoreCommand($service)))->execute(['file' => $source]);
+
+        $this->assertSame(Command::SUCCESS, $status);
+        $this->assertSame($source, $handed);
+    }
+
+    public function testADirectoryIsRefusedAsAFileThatCannotBeRead(): void
+    {
+        $tester = $this->createTester($this->createReport());
+
+        $this->assertSame(Command::FAILURE, $tester->execute(['file' => sys_get_temp_dir()]));
+        $this->assertStringContainsString('Could not read', $tester->getDisplay());
+    }
+
     protected function _before(): void
     {
         $this->path = (string) tempnam(sys_get_temp_dir(), 'artifact');

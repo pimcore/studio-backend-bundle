@@ -21,6 +21,7 @@ use function fclose;
 use function feof;
 use function fopen;
 use function fread;
+use function is_dir;
 use function json_decode;
 use function strcspn;
 use function strlen;
@@ -64,6 +65,23 @@ final class ArtifactFileReader
     private string $buffer = '';
 
     private int $position = 0;
+
+    /**
+     * Whether the reader can open the source: the one question both entry points ask before anything is
+     * applied, so that a path the reader opens is not refused by a narrower check of their own.
+     */
+    public static function canOpen(string $path): bool
+    {
+        $handle = @fopen($path, 'rb');
+
+        if ($handle === false) {
+            return false;
+        }
+
+        fclose($handle);
+
+        return !is_dir($path);
+    }
 
     /**
      * @return Generator<int, array{0: string, 1: string, 2: mixed}>

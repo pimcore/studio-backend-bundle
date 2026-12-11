@@ -63,6 +63,15 @@ interface ArtifactEntryStoreInterface
     public function flush(): bool;
 
     /**
+     * Drops every entry the section holds, buffered or written, so that the section can be written
+     * again: the file carrying a section twice is read the way decoding it whole reads it, the later
+     * copy replacing the earlier one.
+     *
+     * @throws DatabaseException
+     */
+    public function clearSection(ArtifactSection $section): void;
+
+    /**
      * The entries the section holds under these keys, by key. A key the section does not hold has
      * no member in the answer.
      *

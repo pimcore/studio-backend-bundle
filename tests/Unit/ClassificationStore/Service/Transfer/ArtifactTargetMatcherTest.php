@@ -27,8 +27,14 @@ use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use function array_fill;
+use function array_filter;
+use function array_map;
 use function array_merge;
+use function count;
 use function iterator_to_array;
+use function min;
+use function range;
+use function str_starts_with;
 
 /**
  * The half of an apply that decides nothing: which row an entry describes, whether that row
@@ -147,6 +153,45 @@ final class ArtifactTargetMatcherTest extends Unit
 
         $this->assertCount(self::CHUNK_SIZE + 1, $walked);
         $this->assertSame([0, self::CHUNK_SIZE], $chunks);
+    }
+
+    /**
+     * The spill is asked once per walked chunk and never once per row: for N rows the lookups
+     * follow N / C, whatever C the walk is given.
+     *
+     * @dataProvider chunkSizeProvider
+     */
+    public function testTheSpillLookupsFollowTheChunkCountAndNotTheRowCount(int $chunkSize, int $lookups): void
+    {
+        $rows = 450;
+        $log = [];
+        $spill = new RecordingArtifactEntryStore(new InMemoryArtifactEntryStore(), $log);
+        $matcher = new ArtifactTargetMatcher($this->keyLocalizationResolver, $chunkSize);
+        $walk = fn (int $afterId, int $limit): array => array_map(
+            fn (int $id): GroupConfig => $this->createNamedGroup($id, '01G' . $id, 'Group'),
+            $afterId >= $rows ? [] : range($afterId + 1, min($afterId + $limit, $rows))
+        );
+        $walked = 0;
+
+        foreach ($matcher->walkTargetChunksByIdCursor($this->createContext(1), $walk) as $targets) {
+            $walked += count($targets);
+            $matcher->matchEntries($spill, ArtifactSection::GROUPS, $targets);
+        }
+
+        $this->assertSame($rows, $walked);
+        $this->assertCount($lookups, array_filter($log, static fn (string $call): bool => str_starts_with($call, 'spill.findByKeys')));
+        $this->assertSame([], array_filter($log, static fn (string $call): bool => str_starts_with($call, 'spill.findByNames')));
+    }
+
+    /**
+     * @return array<string, array{0: int, 1: int}>
+     */
+    public static function chunkSizeProvider(): array
+    {
+        return [
+            'a chunk of 50' => [50, 9],
+            'a chunk of 200' => [200, 3],
+        ];
     }
 
     /**

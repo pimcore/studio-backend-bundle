@@ -22,9 +22,7 @@ use Throwable;
 use function array_key_exists;
 use function is_array;
 use function is_bool;
-use function is_file;
 use function is_int;
-use function is_readable;
 use function is_string;
 use function sprintf;
 
@@ -140,7 +138,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
      */
     public function parse(string $path): ArtifactDocument
     {
-        if (!is_file($path) || !is_readable($path)) {
+        if (!ArtifactFileReader::canOpen($path)) {
             throw new InvalidArgumentException('The configuration file could not be read.');
         }
 
@@ -256,13 +254,13 @@ final readonly class ArtifactParser implements ArtifactParserInterface
                 }
 
                 if ($event === ArtifactFileReader::BEGIN) {
+                    $this->closeSection($entries, $current);
+
+                    // a section carried twice is read as json_decode reads it: the later copy replaces the earlier
                     if (isset($seen[$member])) {
-                        throw new InvalidArgumentException(
-                            sprintf('The "%s" section is carried twice.', $member)
-                        );
+                        $entries->clearSection($section);
                     }
 
-                    $this->closeSection($entries, $current);
                     $current = $section;
                     $seen[$member] = true;
                 } elseif ($event === ArtifactFileReader::ELEMENT) {

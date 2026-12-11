@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Command;
 
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactFileReader;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\StoreTransferServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\AbstractApiException;
@@ -24,8 +25,6 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use function is_file;
-use function is_readable;
 use function sprintf;
 
 /**
@@ -92,7 +91,7 @@ final class ApplyStoreCommand extends Command
         $path = (string) $input->getArgument(self::ARGUMENT_FILE);
         $dryRun = (bool) $input->getOption(self::OPTION_DRY_RUN);
 
-        if (!is_file($path) || !is_readable($path)) {
+        if (!ArtifactFileReader::canOpen($path)) {
             $io->getErrorStyle()->error(sprintf('Could not read "%s".', $path));
 
             return Command::FAILURE;

@@ -205,6 +205,10 @@ final class ArtifactParseMemoryTest extends Unit
                 return true;
             }
 
+            public function clearSection(ArtifactSection $section): void
+            {
+            }
+
             public function findByKeys(ArtifactSection $section, array $entryKeys): array
             {
                 $found = [];

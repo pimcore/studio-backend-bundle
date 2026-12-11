@@ -36,6 +36,7 @@ final readonly class ArtifactTargetMatcher implements ArtifactTargetMatcherInter
 
     public function __construct(
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
+        private int $chunkSize = self::CHUNK_SIZE,
     ) {
     }
 
@@ -84,14 +85,14 @@ final readonly class ArtifactTargetMatcher implements ArtifactTargetMatcherInter
         $afterId = 0;
 
         do {
-            $targets = $walk($afterId, self::CHUNK_SIZE);
+            $targets = $walk($afterId, $this->chunkSize);
 
             if ($targets !== []) {
                 $afterId = (int) $targets[array_key_last($targets)]->getId();
 
                 yield $targets;
             }
-        } while (count($targets) === self::CHUNK_SIZE);
+        } while (count($targets) === $this->chunkSize);
     }
 
     /**
@@ -106,14 +107,14 @@ final readonly class ArtifactTargetMatcher implements ArtifactTargetMatcherInter
         $after = null;
 
         do {
-            $targets = $walk($after, self::CHUNK_SIZE);
+            $targets = $walk($after, $this->chunkSize);
 
             if ($targets !== []) {
                 $after = $targets[array_key_last($targets)];
 
                 yield $targets;
             }
-        } while (count($targets) === self::CHUNK_SIZE);
+        } while (count($targets) === $this->chunkSize);
     }
 
     /**

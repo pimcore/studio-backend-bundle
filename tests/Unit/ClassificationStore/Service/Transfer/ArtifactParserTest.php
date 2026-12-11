@@ -19,8 +19,11 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use function array_column;
 use function array_keys;
+use function json_decode;
 use function json_encode;
+use function substr;
 
 /**
  * The parser is the only thing between an uploaded file and the writes an apply issues, so what it
@@ -106,6 +109,30 @@ final class ArtifactParserTest extends Unit
         $this->expectException(InvalidArgumentException::class);
 
         ArtifactFile::parse($this->encode($artifact));
+    }
+
+    /**
+     * A section carried twice is read the way decoding the whole file reads it: the later copy
+     * replaces the earlier one, and nothing of the earlier one stays behind.
+     */
+    public function testASectionCarriedTwiceTakesTheLaterCopyAsJsonDecodeDoes(): void
+    {
+        $artifact = $this->createArtifact();
+        $earlier = [
+            ['identifier' => '01EARLY', 'name' => 'Earlier', 'description' => null],
+            ['identifier' => self::GROUP_IDENTIFIER, 'name' => 'Earlier copy', 'description' => null],
+        ];
+        $json = substr($this->encode(['groups' => $earlier] + $artifact), 0, -1)
+            . ',"groups":' . $this->encode($artifact['groups']) . '}';
+
+        $document = ArtifactFile::parse($json);
+        $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(
+            array_column($decoded['groups'], null, 'identifier'),
+            ArtifactFile::entries($document, ArtifactSection::GROUPS)
+        );
+        $this->assertSame([self::GROUP_IDENTIFIER], array_keys(ArtifactFile::entries($document, ArtifactSection::GROUPS)));
     }
 
     /**

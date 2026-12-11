@@ -80,6 +80,11 @@ final class InMemoryArtifactEntryStore implements ArtifactEntryStoreInterface
         return true;
     }
 
+    public function clearSection(ArtifactSection $section): void
+    {
+        unset($this->entries[$section->value], $this->firstByName[$section->value], $this->claimed[$section->value]);
+    }
+
     public function findByKeys(ArtifactSection $section, array $entryKeys): array
     {
         $found = [];

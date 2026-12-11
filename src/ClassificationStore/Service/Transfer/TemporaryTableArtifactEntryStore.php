@@ -254,6 +254,20 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
     /**
      * {@inheritdoc}
      */
+    public function clearSection(ArtifactSection $section): void
+    {
+        $this->writePending();
+        $this->repeated = false;
+
+        $this->wrap(fn () => $this->connection->executeStatement(
+            sprintf('DELETE FROM `%s` WHERE `section` = ?', $this->table),
+            [$section->value]
+        ));
+    }
+
+    /**
+     * {@inheritdoc}
+     */
     public function findByKeys(ArtifactSection $section, array $entryKeys): array
     {
         $this->writePending();
