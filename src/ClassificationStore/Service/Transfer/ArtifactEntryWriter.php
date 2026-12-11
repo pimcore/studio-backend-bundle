@@ -69,7 +69,7 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         $this->reconcileWalkedTargets(
             $context,
             $section,
-            $document->getEntries($section),
+            $document->getEntryStore(),
             $walks,
             function (
                 SubGroupConfig|CollectionConfig|GroupConfig|null $target,
@@ -82,17 +82,19 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
 
     /**
      * {@inheritdoc}
+     *
+     * A chunk of rows is matched against the spill with one lookup, so the claims the chunk's own
+     * rows make are kept in `$claims` and read over what the lookup found: a claim made by one row
+     * has to be seen by the next row of the same chunk, and it is only written to the spill - and so
+     * only seen by the lookups that follow - when the chunk is done.
      */
     public function reconcileWalkedTargets(
         ApplyContext $context,
         ArtifactSection $section,
-        array $entries,
+        ArtifactEntryStoreInterface $entries,
         array $walks,
         Closure $write,
     ): void {
-        $entriesByName = $this->matcher->indexByName($entries, ArtifactField::NAME->value);
-        $matched = [];
-
         $reportUnmatched = function (
             SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig $target,
         ) use ($context, $section): void {
@@ -100,19 +102,24 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         };
 
         foreach ($walks as $walk) {
-            foreach ($this->matcher->walkTargetByIdCursor($context, $walk) as $target) {
-                $entryKey = $this->claimEntryKey($entries, $entriesByName, $target, $matched, $reportUnmatched);
+            foreach ($this->matcher->walkTargetChunksByIdCursor($context, $walk) as $targets) {
+                $claims = [];
+                $found = $this->matcher->matchEntries($entries, $section, $targets);
 
-                if ($entryKey !== null) {
-                    $write($target, $entries[$entryKey]);
+                foreach ($targets as $position => $target) {
+                    $entry = $this->claimEntry($found[$position], $target, $claims, $reportUnmatched);
+
+                    if ($entry !== null) {
+                        $write($target, $entry);
+                    }
                 }
+
+                $entries->claim($section, $claims);
             }
         }
 
-        foreach ($entries as $entryKey => $entry) {
-            if (!isset($matched[$entryKey])) {
-                $write(null, $entry);
-            }
+        foreach ($entries->unclaimed($section) as $entry) {
+            $write(null, $entry);
         }
     }
 
@@ -126,44 +133,37 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
      * onto an adopted row moves it into the walk that follows, where the entry it has already
      * answered for would otherwise read as claimed by somebody else.
      *
-     * `$matched` is the claim ledger of the level, and the claim is recorded in it. A row that
+     * `$claims` is the claim ledger of the chunk, and the claim is recorded in it. A row that
      * claims nothing and is not the same row twice is handed to `$reportUnmatched`, which decides
      * whether the level can answer for it yet.
      *
-     * @param array<string, array<string, mixed>> $entries
-     * @param array<string, string> $entriesByName
-     * @param array<string, int> $matched
+     * @param array<string, int> $claims
      * @param Closure(SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig): void $reportUnmatched
+     *
+     * @return array<string, mixed>|null
      */
-    private function claimEntryKey(
-        array $entries,
-        array $entriesByName,
+    private function claimEntry(
+        ?ArtifactStoredEntry $found,
         SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig $target,
-        array &$matched,
+        array &$claims,
         Closure $reportUnmatched,
-    ): ?string {
-        $entryKey = $this->matcher->matchEntryKey(
-            $entries,
-            $entriesByName,
-            $target->getIdentifier(),
-            $target->getName()
-        );
-        $claimedBy = $entryKey === null ? null : ($matched[$entryKey] ?? null);
+    ): ?array {
+        $claimedBy = $found === null ? null : ($claims[$found->getEntryKey()] ?? $found->getClaimedBy());
 
         if ($claimedBy !== null && $claimedBy === (int) $target->getId()) {
             // the same row reached twice, in a walk its own write moved it into
             return null;
         }
 
-        if ($entryKey === null || $claimedBy !== null) {
+        if ($found === null || $claimedBy !== null) {
             $reportUnmatched($target);
 
             return null;
         }
 
-        $matched[$entryKey] = (int) $target->getId();
+        $claims[$found->getEntryKey()] = (int) $target->getId();
 
-        return $entryKey;
+        return $found->getEntry();
     }
 
     /**

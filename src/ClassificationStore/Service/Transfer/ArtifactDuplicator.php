@@ -15,8 +15,12 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfe
 
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Throwable;
 use function array_key_exists;
+use function count;
 use function is_string;
+use function sprintf;
 
 /**
  * @internal
@@ -26,6 +30,8 @@ final readonly class ArtifactDuplicator implements ArtifactDuplicatorInterface
     /**
      * The sections whose entries own an identifier, which is what is regenerated.
      */
+    private const int RELATION_CHUNK = 200;
+
     private const array ENTITY_SECTIONS = [
         ArtifactSection::SUB_GROUPS,
         ArtifactSection::COLLECTIONS,
@@ -72,112 +78,150 @@ final readonly class ArtifactDuplicator implements ArtifactDuplicatorInterface
      */
     public function duplicate(ArtifactDocument $document): ArtifactDocument
     {
-        $regenerated = $this->regenerateIdentifiers($document);
-        $sections = [];
+        $source = $document->getEntryStore();
+        $duplicate = $source->open();
 
-        foreach (self::ENTITY_SECTIONS as $section) {
-            $sections[$section->value] = $this->rewriteEntities($document, $section, $regenerated);
+        // old identifier => fresh one, in a spill of its own: a PHP map of it is one member per entity
+        $regenerated = $source->open();
+
+        try {
+            foreach (self::ENTITY_SECTIONS as $section) {
+                $this->rewriteEntities($source, $duplicate, $section, $regenerated);
+            }
+
+            foreach (self::RELATION_REFERENCES as $section => $references) {
+                $this->rewriteRelations(
+                    $source,
+                    $duplicate,
+                    ArtifactSection::from($section),
+                    $references,
+                    self::RELATION_ENTRY_KEY[$section],
+                    $regenerated
+                );
+            }
+        } catch (Throwable $e) {
+            $duplicate->close();
+            $regenerated->close();
+
+            throw $e;
         }
 
-        foreach (self::RELATION_REFERENCES as $section => $references) {
-            $sections[$section] = $this->rewriteRelations(
-                $document->getEntries(ArtifactSection::from($section)),
-                $references,
-                self::RELATION_ENTRY_KEY[$section],
-                $regenerated
-            );
-        }
+        $regenerated->close();
+
+        // what was read is not read again: the duplicate answers for the file from here on
+        $document->close();
 
         return new ArtifactDocument(
             $document->getStoreIdentifier(),
             $document->getStoreName(),
             $document->getStoreDescription(),
-            $sections
+            $duplicate
         );
     }
 
     /**
-     * One fresh identifier per entity the document carries, per section.
-     *
-     * @return array<string, array<string, string>>
+     * One fresh identifier per entity, generated as the entity is rewritten and kept in `$regenerated`
+     * for the relations that name it.
      */
-    private function regenerateIdentifiers(ArtifactDocument $document): array
-    {
-        $regenerated = [];
+    private function rewriteEntities(
+        ArtifactEntryStoreInterface $source,
+        ArtifactEntryStoreInterface $duplicate,
+        ArtifactSection $section,
+        ArtifactEntryStoreInterface $regenerated,
+    ): void {
+        foreach ($source->entries($section) as $identifier => $entry) {
+            $fresh = $this->identifierGenerator->generate();
+            $regenerated->add($section, (string) $identifier, null, [ArtifactField::IDENTIFIER->value => $fresh]);
+            $entry[ArtifactField::IDENTIFIER->value] = $fresh;
+            $name = $entry[ArtifactField::NAME->value] ?? null;
 
-        foreach (self::ENTITY_SECTIONS as $section) {
-            foreach ($document->getEntries($section) as $identifier => $entry) {
-                $regenerated[$section->value][$identifier] = $this->identifierGenerator->generate();
+            $this->spill($duplicate, $section, $fresh, is_string($name) ? $name : null, $entry);
+        }
+    }
+
+    /**
+     * The relations a chunk at a time: the identifiers a chunk names are looked up in one query per
+     * section they point into.
+     *
+     * @param array<string, ArtifactSection> $references
+     * @param array<int, string> $entryKeyFields
+     */
+    private function rewriteRelations(
+        ArtifactEntryStoreInterface $source,
+        ArtifactEntryStoreInterface $duplicate,
+        ArtifactSection $section,
+        array $references,
+        array $entryKeyFields,
+        ArtifactEntryStoreInterface $regenerated,
+    ): void {
+        $chunk = [];
+
+        foreach ($source->entries($section) as $entry) {
+            $chunk[] = $entry;
+
+            if (count($chunk) === self::RELATION_CHUNK) {
+                $this->spillRelations($duplicate, $section, $references, $entryKeyFields, $regenerated, $chunk);
+                $chunk = [];
             }
         }
 
-        return $regenerated;
+        $this->spillRelations($duplicate, $section, $references, $entryKeyFields, $regenerated, $chunk);
     }
 
     /**
-     * @param array<string, array<string, string>> $regenerated
-     *
-     * @return array<string, array<string, mixed>>
-     */
-    private function rewriteEntities(
-        ArtifactDocument $document,
-        ArtifactSection $section,
-        array $regenerated,
-    ): array {
-        $rewritten = [];
-
-        foreach ($document->getEntries($section) as $identifier => $entry) {
-            $fresh = $regenerated[$section->value][$identifier];
-            $entry[ArtifactField::IDENTIFIER->value] = $fresh;
-            $rewritten[$fresh] = $entry;
-        }
-
-        return $rewritten;
-    }
-
-    /**
-     * @param array<string, array<string, mixed>> $entries
      * @param array<string, ArtifactSection> $references
      * @param array<int, string> $entryKeyFields
-     * @param array<string, array<string, string>> $regenerated
-     *
-     * @return array<string, array<string, mixed>>
+     * @param list<array<string, mixed>> $chunk
      */
-    private function rewriteRelations(
-        array $entries,
+    private function spillRelations(
+        ArtifactEntryStoreInterface $duplicate,
+        ArtifactSection $section,
         array $references,
         array $entryKeyFields,
-        array $regenerated,
-    ): array {
-        $rewritten = [];
+        ArtifactEntryStoreInterface $regenerated,
+        array $chunk,
+    ): void {
+        $fresh = [];
 
-        foreach ($entries as $entry) {
-            foreach ($references as $field => $target) {
-                // a field the entry leaves out stays left out: supplying it is what makes a write of it
-                if (array_key_exists($field, $entry)) {
-                    $entry[$field] = $this->rewriteReference($entry[$field], $target, $regenerated);
+        foreach ($references as $field => $target) {
+            $named = [];
+            foreach ($chunk as $entry) {
+                if (isset($entry[$field]) && is_string($entry[$field])) {
+                    $named[] = $entry[$field];
                 }
             }
 
-            $rewritten[$this->buildEntryKey($entry, $entryKeyFields)] = $entry;
+            $fresh[$field] = $named === [] ? [] : $regenerated->findByKeys($target, $named);
         }
 
-        return $rewritten;
+        foreach ($chunk as $entry) {
+            foreach ($references as $field => $target) {
+                // a field the entry leaves out stays left out: supplying it is what makes a write of it
+                if (array_key_exists($field, $entry) && is_string($entry[$field])
+                    && isset($fresh[$field][$entry[$field]])) {
+                    $entry[$field] = $fresh[$field][$entry[$field]]->getEntry()[ArtifactField::IDENTIFIER->value];
+                }
+            }
+
+            $this->spill($duplicate, $section, $this->buildEntryKey($entry, $entryKeyFields), null, $entry);
+        }
     }
 
     /**
-     * @param array<string, array<string, string>> $regenerated
+     * @param array<string, mixed> $entry
      */
-    private function rewriteReference(
-        mixed $reference,
-        ArtifactSection $target,
-        array $regenerated,
-    ): mixed {
-        if (!is_string($reference)) {
-            return $reference;
+    private function spill(
+        ArtifactEntryStoreInterface $duplicate,
+        ArtifactSection $section,
+        string $entryKey,
+        ?string $name,
+        array $entry,
+    ): void {
+        if (!$duplicate->add($section, $entryKey, $name, $entry)) {
+            throw new InvalidArgumentException(
+                sprintf('The "%s" section names the same entry twice.', $section->value)
+            );
         }
-
-        return $regenerated[$target->value][$reference] ?? $reference;
     }
 
     /**

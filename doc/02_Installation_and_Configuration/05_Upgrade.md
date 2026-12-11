@@ -3,6 +3,12 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Classification Store] Changed: the store configuration apply and the store import endpoint no longer hold the file
+  in memory, so an ETIM-shape configuration fits PHP's stock 128M limit. On a host running the `dev` environment it
+  does not unless `doctrine.dbal.profiling: false` is set, because profiling is bound to `kernel.debug` and
+  `--no-debug` does not switch it off.
+- [Classification Store] Changed: the apply and the store import now need the `CREATE TEMPORARY TABLES` privilege on the
+  application's own database connection, and fail naming it where the connection lacks it.
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
   spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes

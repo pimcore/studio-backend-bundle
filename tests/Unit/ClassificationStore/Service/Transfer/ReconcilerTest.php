@@ -55,6 +55,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOu
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ConflictException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\InMemoryKeyLocalizationResolver;
 use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
 use Pimcore\Model\DataObject\Classificationstore\CollectionGroupRelation;
@@ -71,6 +72,7 @@ use function array_intersect;
 use function array_map;
 use function array_values;
 use function implode;
+use function in_array;
 use function json_encode;
 use function mb_strtolower;
 use function sprintf;
@@ -453,7 +455,7 @@ final class ReconcilerTest extends Unit
             );
 
             if ($storeScoped) {
-                $report = $service->importStore(self::STORE_ID, $json);
+                $report = $service->importStore(self::STORE_ID, ArtifactFile::write($json));
                 $counts[] = [
                     $report->getCreated(),
                     $report->getSkipped(),
@@ -464,7 +466,7 @@ final class ReconcilerTest extends Unit
                 continue;
             }
 
-            $report = $service->applyArtifact($json, false);
+            $report = $service->applyArtifact(ArtifactFile::write($json), false);
             $counts[] = [
                 $report->getCount(ApplyOutcome::CREATED),
                 $report->getCount(ApplyOutcome::SKIPPED),
@@ -490,7 +492,7 @@ final class ReconcilerTest extends Unit
             $this->createStore(self::FOREIGN_STORE_IDENTIFIER)
         );
 
-        $report = $service->importStore(self::STORE_ID, $json);
+        $report = $service->importStore(self::STORE_ID, ArtifactFile::write($json));
 
         $this->assertTrue($report->isReplaced());
         $this->assertSame(1, $report->getRemoved());
@@ -524,7 +526,7 @@ final class ReconcilerTest extends Unit
                 $this->createReconciler(groups: $groups),
                 $this->createStore(self::FOREIGN_STORE_IDENTIFIER)
             );
-            $reports[] = $service->importStore(self::STORE_ID, $json);
+            $reports[] = $service->importStore(self::STORE_ID, ArtifactFile::write($json));
         }
 
         $this->assertSame($reports[0]->getCreatedEntries(), $reports[1]->getCreatedEntries());
@@ -545,7 +547,7 @@ final class ReconcilerTest extends Unit
             $this->createStore(self::FOREIGN_STORE_IDENTIFIER)
         );
 
-        $report = $service->importStore(self::STORE_ID, $json, true);
+        $report = $service->importStore(self::STORE_ID, ArtifactFile::write($json), true);
 
         $this->assertTrue($report->isReplaced());
         $this->assertSame(1, $report->getRemoved());
@@ -578,7 +580,7 @@ final class ReconcilerTest extends Unit
             );
 
             try {
-                $service->importStore(self::STORE_ID, $json, $dryRun);
+                $service->importStore(self::STORE_ID, ArtifactFile::write($json), $dryRun);
                 $this->fail('A key the engine cannot hold must be refused.');
             } catch (ConflictException $e) {
                 $this->assertSame(409, $e->getStatusCode());
@@ -621,7 +623,7 @@ final class ReconcilerTest extends Unit
                 );
 
                 try {
-                    $service->importStore(self::STORE_ID, $json, $dryRun);
+                    $service->importStore(self::STORE_ID, ArtifactFile::write($json), $dryRun);
                     $this->fail('A key the type rules refuse must be refused.');
                 } catch (ConflictException $e) {
                     $this->assertSame(409, $e->getStatusCode());
@@ -663,7 +665,7 @@ final class ReconcilerTest extends Unit
                 $this->createReconciler(groups: [$this->createGroup('01DIFFERENT', self::OTHER_GROUP_NAME)]),
                 $this->createStore(self::FOREIGN_STORE_IDENTIFIER)
             );
-            $reports[] = $service->importStore(self::STORE_ID, $json, $dryRun);
+            $reports[] = $service->importStore(self::STORE_ID, ArtifactFile::write($json), $dryRun);
         }
 
         [$dry, $real] = $reports;
@@ -697,7 +699,7 @@ final class ReconcilerTest extends Unit
             $this->createStore(self::FOREIGN_STORE_IDENTIFIER)
         );
 
-        $service->importStore(self::STORE_ID, (string) json_encode($artifact, JSON_THROW_ON_ERROR));
+        $service->importStore(self::STORE_ID, ArtifactFile::write((string) json_encode($artifact, JSON_THROW_ON_ERROR)));
 
         foreach ($this->writes as $write) {
             $this->assertStringStartsNotWith('store:', $write);
@@ -1514,15 +1516,16 @@ final class ReconcilerTest extends Unit
      */
     public function testTheProbeRefusingADisableIsHeldInARealRunAndNotInADryRun(): void
     {
-        $document = $this->createDocument([
+        // one document per apply: an apply closes the spill its document reads from
+        $overrides = [
             'keys' => [$this->createKeyEntry(enabled: false)],
             'keyGroupRelations' => [],
-        ]);
+        ];
 
         $this->createReconciler(
             enabledKeys: [$this->createKey(self::KEY_IDENTIFIER, self::KEY_NAME, enabled: true)],
             groupNamesByKeyId: [self::GROUP_NAME]
-        )->apply($document, $this->createStore(), false);
+        )->apply($this->createDocument($overrides), $this->createStore(), false);
 
         $this->assertSame([true], $this->disableProbesHeld);
 
@@ -1531,7 +1534,7 @@ final class ReconcilerTest extends Unit
         $this->createReconciler(
             enabledKeys: [$this->createKey(self::KEY_IDENTIFIER, self::KEY_NAME, enabled: true)],
             groupNamesByKeyId: [self::GROUP_NAME]
-        )->apply($document, $this->createStore(), true);
+        )->apply($this->createDocument($overrides), $this->createStore(), true);
 
         $this->assertSame([false], $this->disableProbesHeld);
     }
@@ -1773,7 +1776,7 @@ final class ReconcilerTest extends Unit
             $this->createReconciler(
                 groups: [$this->createGroup(self::GROUP_IDENTIFIER, self::GROUP_NAME, id: self::GROUP_ID)],
                 labelWriter: new ArtifactLabelWriter(
-                    new ArtifactParser(),
+                    ArtifactFile::parser(),
                     $this->createLabelPersister(),
                     $this->makeEmpty(OptionLabelPersisterInterface::class)
                 )
@@ -1781,7 +1784,7 @@ final class ReconcilerTest extends Unit
             $store
         );
 
-        return $service->importStore(self::STORE_ID, $json, $dryRun);
+        return $service->importStore(self::STORE_ID, ArtifactFile::write($json), $dryRun);
     }
 
     /**
@@ -1822,11 +1825,118 @@ final class ReconcilerTest extends Unit
     }
 
     /**
+     * The spill exists before the transaction opens and is gone after it ends, on a commit - and
+     * a dry run, which opens no transaction, closes it all the same.
+     */
+    public function testTheSpillOutlivesTheTransactionOfACommittedApplyAndOfADryRun(): void
+    {
+        $this->createReconciler(connection: $this->createConnection(false))
+            ->apply($this->createRecordedDocument(), $this->createStore(), false);
+
+        $this->assertSame(['spill.open', 'beginTransaction', 'commit', 'spill.close'], $this->spillSteps());
+
+        $this->steps = [];
+
+        $this->createReconciler(connection: $this->createConnection(false))
+            ->apply($this->createRecordedDocument(), $this->createStore(), true);
+
+        $this->assertSame(['spill.open', 'spill.close'], $this->spillSteps());
+    }
+
+    public function testTheSpillOutlivesTheTransactionOfARolledBackApply(): void
+    {
+        $document = $this->createRecordedDocument([
+            'groups' => [
+                ['identifier' => self::GROUP_IDENTIFIER, 'name' => self::GROUP_NAME, 'description' => null],
+                ['identifier' => '01OTHERGROUP', 'name' => 'measurements', 'description' => null],
+            ],
+        ]);
+
+        $report = $this->createReconciler(connection: $this->createConnection(false))
+            ->apply($document, $this->createStore(), false);
+
+        $this->assertTrue($report->hasConflicts());
+        $this->assertSame(['spill.open', 'beginTransaction', 'rollBack', 'spill.close'], $this->spillSteps());
+    }
+
+    /**
+     * A writer that throws leaves the store as it was and the spill gone, and the exception is the
+     * writer's own: the path nothing reached before, which takes the notes back to the apply's mark.
+     */
+    public function testAWriterThrowingRollsBackDiscardsTheNotesDropsTheSpillAndRethrows(): void
+    {
+        $reconciler = $this->createReconciler(
+            connection: $this->createConnection(false),
+            failingKeyWrite: true
+        );
+
+        try {
+            $reconciler->apply($this->createRecordedDocument(), $this->createStore(), false);
+            $this->fail('A writer that throws cannot be answered with a report.');
+        } catch (ElementSavingFailedException) {
+            // the writer's own exception leaves the apply
+        }
+
+        $this->assertSame(['spill.open', 'beginTransaction', 'rollBack', 'spill.close'], $this->spillSteps());
+        $this->assertNotContains('commit', $this->steps);
+        $this->assertSame(['mark', sprintf('discardSince:%d', self::NOTE_MARK)], $this->noteCalls);
+    }
+
+    /**
+     * A file with a wrongly shaped entry in its last section is refused before an apply opens a
+     * transaction, and writes nothing.
+     */
+    public function testAWronglyShapedEntryInTheLastSectionRefusesTheFileBeforeAnyTransaction(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['keyGroupRelations'][] = ['group' => self::GROUP_IDENTIFIER, 'key' => '01OTHERKEY', 'sorter' => 'high'];
+
+        try {
+            $this->createTransferService($this->createReconciler(connection: $this->createConnection(false)))
+                ->importStore(self::STORE_ID, ArtifactFile::write((string) json_encode($artifact)));
+            $this->fail('A wrongly shaped entry has to refuse the file.');
+        } catch (InvalidArgumentException) {
+            // refused while the file is read
+        }
+
+        $this->assertSame([], $this->steps);
+        $this->assertSame([], $this->writes);
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     */
+    private function createRecordedDocument(array $overrides = []): ArtifactDocument
+    {
+        return ArtifactFile::parse(
+            (string) json_encode($this->createArtifact($overrides), JSON_THROW_ON_ERROR),
+            new ArtifactParser(new RecordingArtifactEntryStore(new InMemoryArtifactEntryStore(), $this->steps))
+        );
+    }
+
+    /**
+     * What the log says of the spill and of the transaction, and nothing of the writes between them.
+     *
+     * @return list<string>
+     */
+    private function spillSteps(): array
+    {
+        return array_values(array_filter(
+            $this->steps,
+            static fn (string $step): bool => in_array(
+                $step,
+                ['spill.open', 'beginTransaction', 'commit', 'rollBack', 'spill.close'],
+                true
+            )
+        ));
+    }
+
+    /**
      * @param array<string, mixed> $overrides
      */
     private function createDocument(array $overrides = []): ArtifactDocument
     {
-        return (new ArtifactParser())->parse(
+        return ArtifactFile::parse(
             json_encode($this->createArtifact($overrides), JSON_THROW_ON_ERROR)
         );
     }
@@ -1925,6 +2035,7 @@ final class ReconcilerTest extends Unit
         bool $storeNameIsTaken = false,
         bool $subGroupNameIsTaken = false,
         bool $failingSubGroupWrite = false,
+        bool $failingKeyWrite = false,
         ?KeyTypeEngineFitResolverInterface $keyTypeEngineFit = null,
         ?ArtifactLabelWriterInterface $labelWriter = null,
     ): Reconciler {
@@ -2054,7 +2165,11 @@ final class ReconcilerTest extends Unit
             }
         );
         $keyRepository->method('saveFromArtifact')->willReturnCallback(
-            function (?KeyConfig $config, int $storeId, ArtifactKeyEntry $entry): KeyWriteResult {
+            function (?KeyConfig $config, int $storeId, ArtifactKeyEntry $entry) use ($failingKeyWrite): KeyWriteResult {
+                if ($failingKeyWrite) {
+                    throw new ElementSavingFailedException(null, 'the key row is gone');
+                }
+
                 $this->recordWrite(sprintf('key:%s:%s', $entry->getIdentifier(), $entry->getName()));
                 $saved = $config ?? new KeyConfig();
                 $saved->setId(self::KEY_ID);
@@ -2108,7 +2223,7 @@ final class ReconcilerTest extends Unit
             }
         );
 
-        $parser = new ArtifactParser();
+        $parser = ArtifactFile::parser();
         $matcher = new ArtifactTargetMatcher(new InMemoryKeyLocalizationResolver());
         $diagnostics = new ApplyDiagnostics();
         $refusals = new ApplyRefusals(
@@ -2270,7 +2385,7 @@ final class ReconcilerTest extends Unit
         return new StoreTransferService(
             $this->makeEmpty(ArtifactBuilderInterface::class),
             new ArtifactDuplicator($this->createIdentifierGenerator()),
-            new ArtifactParser(),
+            ArtifactFile::parser(),
             $this->makeEmpty(KeyRelationResolverInterface::class),
             $reconciler,
             $this->makeEmpty(SearchIndexRemapTriggerInterface::class),

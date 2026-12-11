@@ -26,18 +26,27 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRe
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyContext;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyDiagnostics;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyRefusals;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyRefusalsInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDocument;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryStoreInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedKeyAssignment;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\InMemoryKeyLocalizationResolver;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
+use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use function array_filter;
+use function array_slice;
+use function count;
 use function sprintf;
+use function str_starts_with;
+use function substr;
 
 /**
  * The walk-and-claim half of the writer: which entry each row of a level answers for, and what
@@ -68,10 +77,10 @@ final class ArtifactEntryWriterTest extends Unit
         $writer->reconcileWalkedTargets(
             $context,
             ArtifactSection::GROUPS,
-            [
+            $this->entriesOf([
                 '01A' => ['identifier' => '01A', 'name' => 'Alpha'],
                 '01B' => ['identifier' => '01B', 'name' => 'Beta'],
-            ],
+            ]),
             [$this->walkOf($this->createGroup(1, '01A', 'Alpha'))],
             $this->recordingWrite()
         );
@@ -93,7 +102,7 @@ final class ArtifactEntryWriterTest extends Unit
         $writer->reconcileWalkedTargets(
             $context,
             ArtifactSection::GROUPS,
-            ['01A' => ['identifier' => '01A', 'name' => 'Alpha']],
+            $this->entriesOf(['01A' => ['identifier' => '01A', 'name' => 'Alpha']]),
             [$this->walkOf($row), $this->walkOf($row)],
             $this->recordingWrite()
         );
@@ -114,7 +123,7 @@ final class ArtifactEntryWriterTest extends Unit
         $writer->reconcileWalkedTargets(
             $context,
             ArtifactSection::GROUPS,
-            ['01A' => ['identifier' => '01A', 'name' => 'Alpha']],
+            $this->entriesOf(['01A' => ['identifier' => '01A', 'name' => 'Alpha']]),
             [
                 $this->walkOf($this->createGroup(1, '01A', 'Alpha')),
                 $this->walkOf($this->createGroup(2, null, 'Alpha')),
@@ -138,13 +147,63 @@ final class ArtifactEntryWriterTest extends Unit
         $writer->reconcileWalkedTargets(
             $context,
             ArtifactSection::GROUPS,
-            [],
+            $this->entriesOf([]),
             [$this->walkOf($this->createGroup(1, '01A', 'Alpha'))],
             $this->recordingWrite()
         );
 
         $this->assertSame([], $this->calls);
         $this->assertSame(1, $context->getReport()->getCount(ApplyOutcome::TARGET_ONLY));
+    }
+
+    /**
+     * No spill lookup is issued per walked row: the lookups of a walk of N rows at chunk size C grow
+     * with N / C, and a row of the walk finds its entry in the chunk's one answer.
+     */
+    public function testTheLookupsOfAWalkGrowWithItsChunksAndNotItsRows(): void
+    {
+        $rows = 1000;
+        $log = [];
+        $entries = new RecordingArtifactEntryStore(new InMemoryArtifactEntryStore(), $log);
+        $assignments = [];
+
+        for ($i = 0; $i < $rows; ++$i) {
+            $entry = ['group' => 'G' . $i, 'key' => 'K' . $i];
+            $entries->add(ArtifactSection::KEY_GROUP_RELATIONS, 'G' . $i . "\0" . 'K' . $i, null, $entry);
+            $relation = new KeyGroupRelation();
+            $relation->setGroupId($i + 1);
+            $relation->setKeyId($i + 1);
+            $relation->setSorter(0);
+            $relation->setMandatory(false);
+            $assignments[] = new ScopedKeyAssignment($relation, 'G' . $i, 'K' . $i);
+        }
+
+        $keyGroupRelations = $this->makeEmpty(KeyGroupRelationRepositoryInterface::class, [
+            'getChunkAfter' => static fn (int $storeId, ?ScopedKeyAssignment $after, int $limit): array => array_slice(
+                $assignments,
+                $after === null ? 0 : (int) substr($after->getKeyIdentifier(), 1) + 1,
+                $limit
+            ),
+        ]);
+        $parser = ArtifactFile::parser();
+        $writer = new ArtifactRelationWriter(
+            $parser,
+            new ArtifactTargetMatcher(new InMemoryKeyLocalizationResolver()),
+            new ApplyDiagnostics(),
+            $this->makeEmpty(ApplyRefusalsInterface::class),
+            $this->makeEmpty(CollRelationRepositoryInterface::class),
+            $keyGroupRelations
+        );
+        $context = new ApplyContext(true, new ApplyReport());
+        $context->setStoreId(self::STORE_ID);
+
+        $writer->reconcileKeyAssignments($context, new ArtifactDocument('S', 'S', null, $entries));
+
+        $lookups = array_filter($log, static fn (string $step): bool => str_starts_with($step, 'spill.find'));
+
+        $this->assertCount($rows / 200, $lookups);
+        $this->assertLessThan(10, count($lookups));
+        $this->assertSame($rows, $context->getReport()->getCount(ApplyOutcome::MATCHED_UNCHANGED));
     }
 
     /**
@@ -259,9 +318,23 @@ final class ArtifactEntryWriterTest extends Unit
         return $config;
     }
 
+    /**
+     * @param array<string, array<string, mixed>> $entries
+     */
+    private function entriesOf(array $entries): ArtifactEntryStoreInterface
+    {
+        $store = new InMemoryArtifactEntryStore();
+
+        foreach ($entries as $entryKey => $entry) {
+            $store->add(ArtifactSection::GROUPS, (string) $entryKey, $entry['name'] ?? null, $entry);
+        }
+
+        return $store;
+    }
+
     private function createWriter(?string $refusingEngine = null): ArtifactEntryWriter
     {
-        $parser = new ArtifactParser();
+        $parser = ArtifactFile::parser();
         $matcher = new ArtifactTargetMatcher(new InMemoryKeyLocalizationResolver());
         $diagnostics = new ApplyDiagnostics();
         $refusals = new ApplyRefusals(

@@ -24,8 +24,8 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use function file_get_contents;
-use function is_string;
+use function is_file;
+use function is_readable;
 use function sprintf;
 
 /**
@@ -49,17 +49,14 @@ final class ApplyStoreCommand extends Command
         the only thing this command does. It never regenerates identifiers and never replaces a configuration;
         importing a file into a store of your choosing is the import endpoint's job.
 
-        Apply reads the whole file, so its peak memory grows with the number of entities the file holds.
+        Apply reads the file incrementally and keeps the entries in a temporary database table rather than in
+        memory, so its peak memory does not grow with the number of entities the file holds: a store of ETIM
+        shape completes under PHP's stock memory limit of 128M, in one transaction that commits whole or not
+        at all. There is no need to raise memory_limit or to apply the configuration in parts.
 
-        A store of ETIM shape needs roughly 222 MB: it completes under a memory limit of 512M and does not
-        complete under PHP's stock 128M.
-
-        Raise memory_limit for the run first (for example with php -d memory_limit=512M), because that keeps
-        the apply atomic: it is one transaction that commits whole or not at all.
-
-        Only then, if the limit cannot be raised, the configuration can be applied in parts, because apply is
-        idempotent and never deletes. Each part commits separately, so a failure partway through leaves a
-        partly applied configuration, which the apply of the single file never does.
+        The apply needs the CREATE TEMPORARY TABLES privilege on the application's database connection. In the
+        dev environment the profiling of database statements keeps every statement in memory, and --no-debug
+        does not switch it off: set doctrine.dbal.profiling: false there, or run in prod.
 
         An entry whose identifier the target does not carry is created. An entry whose name the target holds
         under another identifier is skipped and reported, and the stored row is left as it is.
@@ -94,9 +91,8 @@ final class ApplyStoreCommand extends Command
         $io = new SymfonyStyle($input, $output);
         $path = (string) $input->getArgument(self::ARGUMENT_FILE);
         $dryRun = (bool) $input->getOption(self::OPTION_DRY_RUN);
-        $json = @file_get_contents($path);
 
-        if (!is_string($json)) {
+        if (!is_file($path) || !is_readable($path)) {
             $io->getErrorStyle()->error(sprintf('Could not read "%s".', $path));
 
             return Command::FAILURE;
@@ -104,7 +100,7 @@ final class ApplyStoreCommand extends Command
 
         try {
             $report = $this->storeTransferService->applyArtifact(
-                $json,
+                $path,
                 $dryRun,
                 // printed as it is decided and not kept, so that the output of an ETIM sized store
                 // does not become the one part of this command that grows with it

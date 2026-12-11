@@ -86,20 +86,26 @@ final readonly class StoreTransferService implements StoreTransferServiceInterfa
     /**
      * {@inheritdoc}
      */
-    public function importStore(int $storeId, string $json, bool $dryRun = false): ImportReport
+    public function importStore(int $storeId, string $path, bool $dryRun = false): ImportReport
     {
         $store = $this->storeRepository->getById($storeId);
-        $document = $this->artifactParser->parse($json);
-        $replace = $this->describesAnotherStore($store, $document);
-
-        if ($replace) {
-            $document = $this->artifactDuplicator->duplicate($document);
-        }
+        $document = $this->artifactParser->parse($path);
 
         try {
-            $report = $this->reconciler->apply($document, $store, $dryRun, $replace);
+            $replace = $this->describesAnotherStore($store, $document);
+
+            if ($replace) {
+                $document = $this->artifactDuplicator->duplicate($document);
+            }
+
+            try {
+                $report = $this->reconciler->apply($document, $store, $dryRun, $replace);
+            } finally {
+                $this->keyRelationResolver->clear();
+            }
         } finally {
-            $this->keyRelationResolver->clear();
+            // the apply closes it as well; this is for the way out that never reached the apply
+            $document->close();
         }
 
         if ($report->hasConflicts()) {
@@ -120,15 +126,20 @@ final readonly class StoreTransferService implements StoreTransferServiceInterfa
     /**
      * {@inheritdoc}
      */
-    public function applyArtifact(string $json, bool $dryRun, ?Closure $onDecision = null): ApplyReport
+    public function applyArtifact(string $path, bool $dryRun, ?Closure $onDecision = null): ApplyReport
     {
-        $document = $this->artifactParser->parse($json);
-        $store = $this->storeRepository->getByIdentifier($document->getStoreIdentifier());
+        $document = $this->artifactParser->parse($path);
 
         try {
-            $report = $this->reconciler->apply($document, $store, $dryRun, false, $onDecision);
+            $store = $this->storeRepository->getByIdentifier($document->getStoreIdentifier());
+
+            try {
+                $report = $this->reconciler->apply($document, $store, $dryRun, false, $onDecision);
+            } finally {
+                $this->keyRelationResolver->clear();
+            }
         } finally {
-            $this->keyRelationResolver->clear();
+            $document->close();
         }
 
         if ($report->hasConflicts()) {

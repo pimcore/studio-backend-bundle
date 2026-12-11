@@ -40,10 +40,12 @@ final class ApplyStoreCommandTest extends Unit
     private string $path = '';
 
     /**
-     * The memory caveat is in the help, in the order an operator should act on it: raise the limit
-     * first, which keeps the apply atomic, and only then apply in parts.
+     * The help says what is true of the apply now: it reads the file incrementally, so its peak does
+     * not grow with the entities and the stock limit is enough; the statements that said otherwise -
+     * raise the limit, or apply the configuration in parts - are gone. What an operator has to act on
+     * comes after what changed for them.
      */
-    public function testTheHelpStatesTheMemoryCaveatInTheOrderToActOnIt(): void
+    public function testTheHelpStatesWhatTheMemoryBehaviourIsNow(): void
     {
         $help = preg_replace(
             '/\s+/',
@@ -52,15 +54,14 @@ final class ApplyStoreCommandTest extends Unit
         );
 
         $statements = [
-            'peak memory grows with the number of entities',
-            'roughly 222 MB',
-            'under a memory limit of 512M and does not',
-            "PHP's stock 128M",
-            'Raise memory_limit for the run first',
-            'keeps the apply atomic',
-            'applied in parts',
-            'Each part commits separately',
-            'partly applied configuration',
+            'reads the file incrementally',
+            'does not grow with the number of entities',
+            "completes under PHP's stock memory limit of 128M",
+            'commits whole or not at all',
+            'no need to raise memory_limit or to apply the configuration in parts',
+            'CREATE TEMPORARY TABLES privilege',
+            '--no-debug does not switch it off',
+            'doctrine.dbal.profiling: false',
         ];
 
         $offset = -1;
@@ -70,6 +71,29 @@ final class ApplyStoreCommandTest extends Unit
             $this->assertGreaterThan($offset, $position, $statement);
             $offset = $position;
         }
+
+        foreach (['grows with the number of entities the file holds', 'roughly 222 MB', 'Raise memory_limit', 'applied in parts'] as $gone) {
+            $this->assertStringNotContainsString($gone, $help);
+        }
+    }
+
+    /**
+     * The service is handed the file the command was given and not what is in it.
+     */
+    public function testTheServiceIsHandedTheFileAndNotItsBytes(): void
+    {
+        $handed = null;
+        $service = $this->makeEmpty(StoreTransferServiceInterface::class, [
+            'applyArtifact' => function (string $path) use (&$handed): ApplyReport {
+                $handed = $path;
+
+                return $this->createReport();
+            },
+        ]);
+
+        (new CommandTester(new ApplyStoreCommand($service)))->execute(['file' => $this->path]);
+
+        $this->assertSame($this->path, $handed);
     }
 
     /**

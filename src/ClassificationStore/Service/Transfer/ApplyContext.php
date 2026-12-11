@@ -157,7 +157,7 @@ final class ApplyContext
      *
      * A dry run removes nothing, so the rows are still there to be read - and reading them would
      * make the two modes disagree about the one thing the dry run is asked for. What is walked is
-     * what is matched ({@see ArtifactTargetMatcherInterface::walkTargetByIdCursor()}), so the flag
+     * what is matched ({@see ArtifactTargetMatcherInterface::walkTargetChunksByIdCursor()}), so the flag
      * is what closes the walks instead, and both modes then decide the file against an empty store.
      */
     public function isTargetCleared(): bool

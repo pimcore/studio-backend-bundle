@@ -34,7 +34,6 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParserInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
@@ -243,13 +242,13 @@ final class ArtifactRoundTripTest extends Unit
         $this->assertFalse($report->hasConflicts());
 
         // and the export of what the apply produced writes the same null back
-        $exported = (new ArtifactParser())->parse($this->export($keys, $applied->getMetadata()));
+        $exported = ArtifactFile::parse($this->export($keys, $applied->getMetadata()));
         $entryKey = self::GROUP_IDENTIFIER
             . ArtifactParserInterface::ENTRY_KEY_SEPARATOR
             . self::ENABLED_KEY_IDENTIFIER;
 
         $this->assertNull(
-            $exported->getEntries(ArtifactSection::KEY_GROUP_RELATIONS)[$entryKey]['metadata']
+            ArtifactFile::entries($exported, ArtifactSection::KEY_GROUP_RELATIONS)[$entryKey]['metadata']
         );
     }
 
@@ -353,7 +352,7 @@ final class ArtifactRoundTripTest extends Unit
         bool $targetCarriesTheFlag = true,
     ): ApplyReport {
         $json = $this->export($sourceKeys, $assignmentMetadata);
-        $document = (new ArtifactParser())->parse($json);
+        $document = ArtifactFile::parse($json);
 
         return $this
             ->createReconciler($targetKeys, $targetIsTheSource, $keysAreNotIndexed, $targetCarriesTheFlag)
@@ -581,7 +580,7 @@ final class ArtifactRoundTripTest extends Unit
             }
         );
 
-        $parser = new ArtifactParser();
+        $parser = ArtifactFile::parser();
         // the target's core, which is the one the apply compares against
         $matcher = new ArtifactTargetMatcher(
             $targetCarriesTheFlag ? $this->keyLocalizationResolver : new InMemoryKeyLocalizationResolver(false)
