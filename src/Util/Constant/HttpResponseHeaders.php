@@ -24,6 +24,8 @@ enum HttpResponseHeaders: string
     case HEADER_CONTENT_ENCODING = 'Content-Encoding';
     case HEADER_ACCEPT_RANGES = 'Accept-Ranges';
     case HEADER_CACHE_CONTROL = 'Cache-Control';
+    case HEADER_CONTENT_SECURITY_POLICY = 'Content-Security-Policy';
+    case HEADER_X_CONTENT_TYPE_OPTIONS = 'X-Content-Type-Options';
     case ATTACHMENT_TYPE = 'attachment';
     case INLINE_TYPE = 'inline';
 }
