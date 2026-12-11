@@ -2344,7 +2344,7 @@ final class GridServiceTest extends Unit
             ),
             $keyLocalizationResolver ?? new InMemoryKeyLocalizationResolver(),
             $systemColumnService ?? new SystemColumnService(new ColumnMapper()),
-            $groupTitleResolver ?? $this->makeEmpty(GroupTitleResolverInterface::class),
+            $groupTitleResolver ?? $this->createGroupTitleResolver(),
             $labelLanguageResolver ?? $this->createLabelLanguage(self::LABEL_LANGUAGE),
         );
     }
