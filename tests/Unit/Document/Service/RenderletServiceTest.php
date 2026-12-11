@@ -79,6 +79,7 @@ final class RenderletServiceTest extends Unit
             'api controller subclass outside studio namespace' => [ApiFixtureController::class . '::someAction'],
             'delete only route' => [DeleteRouteFixtureController::class . '::deleteAction'],
             'only unsafe repeated routes' => [MultiRouteFixtureController::class . '::unsafeAction'],
+            'only first class route counts' => [FirstClassRouteFixtureController::class . '::someAction'],
             'bare function' => ['phpinfo'],
             'missing class' => ['NonExisting\\Class::action'],
             'missing method' => [LegitFixtureController::class . '::missingAction'],
@@ -174,6 +175,17 @@ class MultiRouteFixtureController
 
 class ApiFixtureController extends AbstractApiController
 {
+    public function someAction(): string
+    {
+        return '';
+    }
+}
+
+#[Route(methods: ['POST'])]
+#[Route(methods: ['GET'])]
+class FirstClassRouteFixtureController
+{
+    #[Route('/x')]
     public function someAction(): string
     {
         return '';
