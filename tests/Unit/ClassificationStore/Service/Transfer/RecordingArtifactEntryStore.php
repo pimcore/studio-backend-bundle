@@ -75,6 +75,19 @@ final class RecordingArtifactEntryStore implements ArtifactEntryStoreInterface
         $this->inner->claim($section, $claims);
     }
 
+    public function remember(array $values): void
+    {
+        $this->log[] = 'spill.remember:' . count($values);
+        $this->inner->remember($values);
+    }
+
+    public function recall(array $keys): array
+    {
+        $this->log[] = 'spill.recall:' . count($keys);
+
+        return $this->inner->recall($keys);
+    }
+
     public function entries(ArtifactSection $section): Generator
     {
         $this->log[] = 'spill.entries:' . $section->value;

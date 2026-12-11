@@ -25,6 +25,9 @@ use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use function array_key_exists;
+use function array_map;
+use function count;
+use function is_string;
 
 /**
  * Writes the entity sections itself - sub groups, collections, groups and keys - and composes the
@@ -36,6 +39,11 @@ use function array_key_exists;
  */
 final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
 {
+    /**
+     * How many of the entries no row matched are written between two reads of the ledger.
+     */
+    private const int REMAINDER_CHUNK = 200;
+
     public function __construct(
         private ArtifactParserInterface $artifactParser,
         private ArtifactTargetMatcherInterface $matcher,
@@ -105,6 +113,10 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
             foreach ($this->matcher->walkTargetChunksByIdCursor($context, $walk) as $targets) {
                 $claims = [];
                 $found = $this->matcher->matchEntries($entries, $section, $targets);
+                $this->startChunk($context, $section, array_map(
+                    static fn (?ArtifactStoredEntry $stored): ?array => $stored?->getEntry(),
+                    $found
+                ));
 
                 foreach ($targets as $position => $target) {
                     $entry = $this->claimEntry($found[$position], $target, $claims, $reportUnmatched);
@@ -118,9 +130,53 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
             }
         }
 
+        $remainder = [];
         foreach ($entries->unclaimed($section) as $entry) {
+            $remainder[] = $entry;
+
+            if (count($remainder) === self::REMAINDER_CHUNK) {
+                $this->writeRemainder($context, $section, $remainder, $write);
+                $remainder = [];
+            }
+        }
+
+        $this->writeRemainder($context, $section, $remainder, $write);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $remainder
+     */
+    private function writeRemainder(ApplyContext $context, ArtifactSection $section, array $remainder, Closure $write): void
+    {
+        $this->startChunk($context, $section, $remainder);
+
+        foreach ($remainder as $entry) {
             $write(null, $entry);
         }
+    }
+
+    /**
+     * Opens a chunk of the ledger and reads ahead the names the chunk's entries are about to claim. The
+     * keys have no name to claim.
+     *
+     * @param array<array<string, mixed>|null> $entries
+     */
+    private function startChunk(ApplyContext $context, ArtifactSection $section, array $entries): void
+    {
+        $context->startChunk();
+
+        if ($section === ArtifactSection::KEYS) {
+            return;
+        }
+
+        $names = [];
+        foreach ($entries as $entry) {
+            if (is_string($entry[ArtifactField::NAME->value] ?? null)) {
+                $names[] = $entry[ArtifactField::NAME->value];
+            }
+        }
+
+        $context->preload($section, names: $names);
     }
 
     /**

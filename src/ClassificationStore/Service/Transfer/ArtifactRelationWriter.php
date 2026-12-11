@@ -13,12 +13,16 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
+use Generator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\CollRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyGroupRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use function array_map;
+use function count;
+use function is_string;
 
 /**
  * @internal
@@ -30,6 +34,11 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
      * there is no row id to name.
      */
     private const int CLAIMED = 1;
+
+    /**
+     * How many of the entries no row matched are written between two reads of the ledger.
+     */
+    private const int REMAINDER_CHUNK = 200;
 
     public function __construct(
         private ArtifactParserInterface $artifactParser,
@@ -167,6 +176,16 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
             ->getChunkAfter($storeId, $after, $limit);
 
         foreach ($this->matcher->walkTargetChunksByRowCursor($context, $walk) as $chunk) {
+            $context->startChunk();
+            $context->preload(
+                ArtifactSection::COLLECTIONS,
+                ids: array_map(static fn (ScopedCollectionRelation $scoped): int => (int) $scoped->getRelation()->getColId(), $chunk)
+            );
+            $context->preload(
+                ArtifactSection::GROUPS,
+                ids: array_map(static fn (ScopedCollectionRelation $scoped): int => (int) $scoped->getRelation()->getGroupId(), $chunk)
+            );
+
             $entryKeys = [];
             foreach ($chunk as $scoped) {
                 $relation = $scoped->getRelation();
@@ -222,8 +241,13 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
             $entries->claim($section, $claims);
         }
 
-        foreach ($entries->unclaimed($section) as $entryKey => $entry) {
-            $this->createCollectionRelation($context, $entryKey, $entry);
+        foreach ($this->unclaimedInChunks($entries, $section) as $remainder) {
+            $context->startChunk();
+            $this->preloadEndpoints($context, $remainder);
+
+            foreach ($remainder as $entryKey => $entry) {
+                $this->createCollectionRelation($context, (string) $entryKey, $entry);
+            }
         }
     }
 
@@ -240,6 +264,16 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
             ->getChunkAfter($storeId, $after, $limit);
 
         foreach ($this->matcher->walkTargetChunksByRowCursor($context, $walk) as $chunk) {
+            $context->startChunk();
+            $context->preload(
+                ArtifactSection::GROUPS,
+                ids: array_map(static fn (ScopedKeyAssignment $scoped): int => (int) $scoped->getRelation()->getGroupId(), $chunk)
+            );
+            $context->preload(
+                ArtifactSection::KEYS,
+                ids: array_map(static fn (ScopedKeyAssignment $scoped): int => (int) $scoped->getRelation()->getKeyId(), $chunk)
+            );
+
             $entryKeys = [];
             foreach ($chunk as $scoped) {
                 $relation = $scoped->getRelation();
@@ -260,6 +294,10 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
 
             $found = $entries->findByKeys($section, $entryKeys);
             $claims = [];
+            $this->preloadEndpoints($context, array_map(
+                static fn (ArtifactStoredEntry $stored): array => $stored->getEntry(),
+                $found
+            ));
 
             foreach ($chunk as $position => $scoped) {
                 $entryKey = $entryKeys[$position];
@@ -280,8 +318,63 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
             $entries->claim($section, $claims);
         }
 
+        foreach ($this->unclaimedInChunks($entries, $section) as $remainder) {
+            $context->startChunk();
+            $this->preloadEndpoints($context, $remainder);
+
+            foreach ($remainder as $entryKey => $entry) {
+                $this->writeKeyAssignment($context, null, $entry, (string) $entryKey);
+            }
+        }
+    }
+
+    /**
+     * The entries no row matched, a chunk at a time and in the file's order.
+     *
+     * @return Generator<int, array<string, array<string, mixed>>>
+     */
+    private function unclaimedInChunks(ArtifactEntryStoreInterface $entries, ArtifactSection $section): Generator
+    {
+        $chunk = [];
+
         foreach ($entries->unclaimed($section) as $entryKey => $entry) {
-            $this->writeKeyAssignment($context, null, $entry, $entryKey);
+            $chunk[$entryKey] = $entry;
+
+            if (count($chunk) === self::REMAINDER_CHUNK) {
+                yield $chunk;
+                $chunk = [];
+            }
+        }
+
+        if ($chunk !== []) {
+            yield $chunk;
+        }
+    }
+
+    /**
+     * Reads ahead what the entries' endpoints are asked about: only a saving of statements.
+     *
+     * @param array<string, array<string, mixed>> $entries
+     */
+    private function preloadEndpoints(ApplyContext $context, array $entries): void
+    {
+        $identifiers = [];
+
+        foreach ($entries as $entry) {
+            foreach ([
+                ArtifactField::COLLECTION->value => ArtifactSection::COLLECTIONS,
+                ArtifactField::GROUP->value => ArtifactSection::GROUPS,
+                ArtifactField::KEY->value => ArtifactSection::KEYS,
+                ArtifactField::SUB_GROUP->value => ArtifactSection::SUB_GROUPS,
+            ] as $field => $section) {
+                if (is_string($entry[$field] ?? null)) {
+                    $identifiers[$section->value][] = $entry[$field];
+                }
+            }
+        }
+
+        foreach ($identifiers as $section => $names) {
+            $context->preload(ArtifactSection::from($section), $names);
         }
     }
 

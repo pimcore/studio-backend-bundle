@@ -26,6 +26,7 @@ use function array_chunk;
 use function array_filter;
 use function array_keys;
 use function array_map;
+use function array_slice;
 use function array_values;
 use function count;
 use function hash;
@@ -65,6 +66,11 @@ final class ArtifactEntryStoreTest extends Unit
      * @var array<string, array<string, mixed>>
      */
     private array $rows = [];
+
+    /**
+     * @var array<string, string>
+     */
+    private array $ledger = [];
 
     /**
      * @dataProvider implementationProvider
@@ -109,6 +115,38 @@ final class ArtifactEntryStoreTest extends Unit
             $remaining
         );
         $this->assertSame(6, count(iterator_to_array($store->entries(self::SECTION))));
+    }
+
+    /**
+     * @dataProvider implementationProvider
+     */
+    public function testTheLedgerKeepsTheSixCraftedKeysApartAndTakesTheLastValue(string $kind): void
+    {
+        $store = $this->createStore($kind);
+        $values = [];
+        foreach (self::craftedKeys() as $position => $key) {
+            $values[$key] = 'value' . $position;
+        }
+
+        $store->remember($values);
+        $store->remember([self::craftedKeys()[0] => 'again']);
+        $recalled = $store->recall([...array_keys($values), 'never noted']);
+
+        $this->assertSame(['value1', 'value2', 'value3', 'value4', 'value5'], array_values(array_slice($recalled, 1)));
+        $this->assertSame('again', $recalled[self::craftedKeys()[0]]);
+        $this->assertArrayNotHasKey('never noted', $recalled);
+    }
+
+    public function testTheLedgerStatementsCarryTheKeysAsParametersOnly(): void
+    {
+        $store = $this->createStore(self::TABLE);
+
+        $store->remember(['Height' => 'a']);
+        $store->recall(['Height']);
+
+        foreach ($this->statements as [$sql]) {
+            $this->assertStringNotContainsString('Height', $sql);
+        }
     }
 
     /**
@@ -300,11 +338,20 @@ final class ArtifactEntryStoreTest extends Unit
     {
         $this->statements = [];
         $this->rows = [];
+        $this->ledger = [];
         $ordinal = 0;
 
         return $this->makeEmpty(Connection::class, [
             'executeStatement' => function (string $sql, array $parameters = []) use (&$ordinal): int {
                 $this->statements[] = [$sql, $parameters];
+
+                if (str_starts_with($sql, 'INSERT') && str_contains($sql, '_ledger')) {
+                    foreach (array_chunk($parameters, 2) as [$digest, $value]) {
+                        $this->ledger[$digest] = $value;
+                    }
+
+                    return 1;
+                }
 
                 if (str_starts_with($sql, 'UPDATE')) {
                     // the pairs of the CASE come first, then the digests of the WHERE
@@ -344,6 +391,18 @@ final class ArtifactEntryStoreTest extends Unit
             },
             'fetchAllAssociative' => function (string $sql, array $parameters = []): array {
                 $this->statements[] = [$sql, $parameters];
+
+                if (str_contains($sql, '_ledger')) {
+                    $answer = [];
+                    foreach ($parameters as $digest) {
+                        if (isset($this->ledger[$digest])) {
+                            $answer[] = ['digest' => $digest, 'ledgerValue' => $this->ledger[$digest]];
+                        }
+                    }
+
+                    return $answer;
+                }
+
                 $byName = str_contains($sql, 'IN') && str_contains($sql, '`nameDigest` IN');
                 $found = [];
 

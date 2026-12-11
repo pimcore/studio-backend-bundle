@@ -91,6 +91,28 @@ interface ArtifactEntryStoreInterface
     public function claim(ArtifactSection $section, array $claims): void;
 
     /**
+     * Notes what the apply has decided about the file's entries and the target's rows, under keys the
+     * caller composes: the apply's ledger lives in the spill beside the entries, so that what it
+     * knows does not grow in PHP with the artifact. A key written again takes the new value.
+     *
+     * @throws DatabaseException
+     *
+     * @param array<string, string> $values
+     */
+    public function remember(array $values): void;
+
+    /**
+     * What {@see self::remember()} noted under these keys. A key never noted has no member in the answer.
+     *
+     * @throws DatabaseException
+     *
+     * @param list<string> $keys
+     *
+     * @return array<string, string>
+     */
+    public function recall(array $keys): array;
+
+    /**
      * Every entry of the section, in the order the file declares them, by entry key.
      *
      * @return Generator<string, array<string, mixed>>

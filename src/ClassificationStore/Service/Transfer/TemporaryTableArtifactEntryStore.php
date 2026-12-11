@@ -25,6 +25,7 @@ use function array_chunk;
 use function array_fill;
 use function array_keys;
 use function array_map;
+use function array_merge;
 use function array_unique;
 use function array_values;
 use function bin2hex;
@@ -58,6 +59,8 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
     private const int CHUNK_SIZE = 200;
 
     private const string TABLE_PREFIX = 'studio_artifact_spill_';
+
+    private const string LEDGER_SUFFIX = '_ledger';
 
     private bool $closed = false;
 
@@ -98,6 +101,15 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
                 . 'KEY `bySection` (`section`, `ordinal`), '
                 . 'KEY `byName` (`nameDigest`))',
                 $spill->table
+            ));
+
+            $spill->connection->executeStatement(sprintf(
+                'CREATE TEMPORARY TABLE `%s%s` ('
+                . '`ledgerDigest` BINARY(32) NOT NULL, '
+                . '`ledgerValue` LONGBLOB NOT NULL, '
+                . 'PRIMARY KEY (`ledgerDigest`))',
+                $spill->table,
+                self::LEDGER_SUFFIX
             ));
         } catch (DBALException $e) {
             throw new DatabaseException(
@@ -317,6 +329,62 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
     /**
      * {@inheritdoc}
      */
+    public function remember(array $values): void
+    {
+        foreach (array_chunk($values, self::CHUNK_SIZE, true) as $chunk) {
+            $parameters = [];
+            foreach ($chunk as $key => $value) {
+                $parameters[] = hash('sha256', (string) $key);
+                $parameters[] = $value;
+            }
+
+            $this->wrap(fn () => $this->connection->executeStatement(
+                sprintf(
+                    'INSERT INTO `%s%s` (`ledgerDigest`, `ledgerValue`) VALUES %s '
+                    . 'ON DUPLICATE KEY UPDATE `ledgerValue` = VALUES(`ledgerValue`)',
+                    $this->table,
+                    self::LEDGER_SUFFIX,
+                    implode(', ', array_fill(0, count($chunk), '(UNHEX(?), ?)'))
+                ),
+                $parameters
+            ));
+        }
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function recall(array $keys): array
+    {
+        $keysByDigest = [];
+        foreach ($keys as $key) {
+            $keysByDigest[hash('sha256', $key)] = $key;
+        }
+
+        $found = [];
+        foreach (array_chunk(array_keys($keysByDigest), self::CHUNK_SIZE) as $chunk) {
+            $rows = $this->wrap(fn () => $this->connection->fetchAllAssociative(
+                sprintf(
+                    'SELECT LOWER(HEX(`ledgerDigest`)) AS `digest`, `ledgerValue` FROM `%s%s` '
+                    . 'WHERE `ledgerDigest` IN (%s)',
+                    $this->table,
+                    self::LEDGER_SUFFIX,
+                    $this->placeholders(count($chunk))
+                ),
+                $chunk
+            ));
+
+            foreach ($rows as $row) {
+                $found[$keysByDigest[(string) $row['digest']]] = (string) $row['ledgerValue'];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * {@inheritdoc}
+     */
     public function entries(ArtifactSection $section): Generator
     {
         yield from $this->cursor($section, '');
@@ -344,7 +412,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
 
         try {
             $this->connection->executeStatement(
-                sprintf('DROP TEMPORARY TABLE IF EXISTS `%s`', $this->table)
+                sprintf('DROP TEMPORARY TABLE IF EXISTS `%1$s`, `%1$s%2$s`', $this->table, self::LEDGER_SUFFIX)
             );
         } catch (DBALException) {
             // a temporary table belongs to its session: where the DROP cannot be run the connection is

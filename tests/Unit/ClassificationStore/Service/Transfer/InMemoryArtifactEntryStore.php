@@ -43,6 +43,11 @@ final class InMemoryArtifactEntryStore implements ArtifactEntryStoreInterface
      */
     private array $claimed = [];
 
+    /**
+     * @var array<string, string>
+     */
+    private array $ledger = [];
+
     private bool $closed = false;
 
     public function open(): ArtifactEntryStoreInterface
@@ -108,6 +113,26 @@ final class InMemoryArtifactEntryStore implements ArtifactEntryStoreInterface
         foreach ($claims as $entryKey => $claimedBy) {
             $this->claimed[$section->value][$entryKey] = $claimedBy;
         }
+    }
+
+    public function remember(array $values): void
+    {
+        foreach ($values as $key => $value) {
+            $this->ledger[$key] = $value;
+        }
+    }
+
+    public function recall(array $keys): array
+    {
+        $found = [];
+
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $this->ledger)) {
+                $found[$key] = $this->ledger[$key];
+            }
+        }
+
+        return $found;
     }
 
     public function entries(ArtifactSection $section): Generator

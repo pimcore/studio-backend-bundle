@@ -87,7 +87,12 @@ final readonly class Reconciler implements ReconcilerInterface
         bool $replace = false,
         ?Closure $onDecision = null,
     ): ApplyReport {
-        $context = new ApplyContext($dryRun, new ApplyReport(), $onDecision);
+        $context = new ApplyContext(
+            $dryRun,
+            new ApplyReport(),
+            $onDecision,
+            new ApplyLedger($document->getEntryStore())
+        );
 
         // a dry run writes nothing, so it needs nothing to roll back
         $ownTransaction = !$dryRun && !$this->connection->isTransactionActive();
