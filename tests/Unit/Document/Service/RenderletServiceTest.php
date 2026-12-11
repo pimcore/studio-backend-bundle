@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
 use Pimcore\Bundle\StudioBackendBundle\Document\MappedParameter\RenderletParameter;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\RenderletService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Document\Editable\EditableHandler;
 use Pimcore\Localization\LocaleServiceInterface;
@@ -27,7 +28,6 @@ use Pimcore\Model\UserInterface;
 use Pimcore\Templating\Renderer\ActionRenderer;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Routing\Attribute\Route;
-use Throwable;
 
 /**
  * @internal
@@ -67,14 +67,9 @@ final class RenderletServiceTest extends Unit
     {
         $this->handler->expects($this->never())->method('renderAction');
 
-        $thrown = null;
-        try {
-            $this->service->render(new RenderletParameter(1, 'document', $controller), []);
-        } catch (Throwable $e) {
-            $thrown = $e;
-        }
+        $this->expectException(ForbiddenException::class);
 
-        $this->assertNotNull($thrown, 'Controller must be refused: ' . $controller);
+        $this->service->render(new RenderletParameter(1, 'document', $controller), []);
     }
 
     public static function refusedProvider(): array
