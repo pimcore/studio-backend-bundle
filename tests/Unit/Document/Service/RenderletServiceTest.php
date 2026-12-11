@@ -86,6 +86,7 @@ final class RenderletServiceTest extends Unit
             'bare function' => ['phpinfo'],
             'missing class' => ['NonExisting\\Class::action'],
             'missing method' => [LegitFixtureController::class . '::missingAction'],
+            'internal class without source file' => ['finfo::file'],
             'private method' => [LegitFixtureController::class . '::hiddenAction'],
         ];
     }
