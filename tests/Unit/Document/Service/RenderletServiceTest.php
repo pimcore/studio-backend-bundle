@@ -83,6 +83,7 @@ final class RenderletServiceTest extends Unit
             'studio controller' => [self::STUDIO_FLUSH],
             'api controller subclass outside studio namespace' => [ApiFixtureController::class . '::someAction'],
             'delete only route' => [DeleteRouteFixtureController::class . '::deleteAction'],
+            'only unsafe repeated routes' => [MultiRouteFixtureController::class . '::unsafeAction'],
             'bare function' => ['phpinfo'],
             'missing class' => ['NonExisting\\Class::action'],
             'missing method' => [LegitFixtureController::class . '::missingAction'],
@@ -102,6 +103,7 @@ final class RenderletServiceTest extends Unit
                 $this->callback(
                     static fn (string $c): bool => ltrim($c, '\\') === LegitFixtureController::class . '::galleryAction'
                     || ltrim($c, '\\') === GetRouteFixtureController::class . '::getAction'
+                    || ltrim($c, '\\') === MultiRouteFixtureController::class . '::mixedAction'
                 ),
                 $this->anything(),
                 $this->equalTo(['foo' => 'bar'])
@@ -122,6 +124,7 @@ final class RenderletServiceTest extends Unit
             'plain' => [LegitFixtureController::class . '::galleryAction'],
             'leading backslash' => ['\\' . LegitFixtureController::class . '::galleryAction'],
             'get route' => [GetRouteFixtureController::class . '::getAction'],
+            'separate get and post routes' => [MultiRouteFixtureController::class . '::mixedAction'],
         ];
     }
 }
@@ -152,6 +155,23 @@ class DeleteRouteFixtureController
 {
     #[Route('/x', methods: ['DELETE'])]
     public function deleteAction(): string
+    {
+        return '';
+    }
+}
+
+class MultiRouteFixtureController
+{
+    #[Route('/a', methods: ['POST'])]
+    #[Route('/b', methods: ['GET'])]
+    public function mixedAction(): string
+    {
+        return '';
+    }
+
+    #[Route('/a', methods: ['POST'])]
+    #[Route('/b', methods: ['DELETE'])]
+    public function unsafeAction(): string
     {
         return '';
     }
