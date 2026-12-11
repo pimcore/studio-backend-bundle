@@ -41,8 +41,8 @@ final class ApplyStoreCommandTest extends Unit
 
     /**
      * The help says what is true of the apply now: it reads the file incrementally, so its peak does
-     * not grow with the entities and the stock limit is enough; the statements that said otherwise -
-     * raise the limit, or apply the configuration in parts - are gone. What an operator has to act on
+     * no longer scales with the file and no absolute figure is claimed; the statements that said
+     * otherwise - raise the limit, or apply the configuration in parts - are gone. What an operator has to act on
      * comes after what changed for them.
      */
     public function testTheHelpStatesWhatTheMemoryBehaviourIsNow(): void
@@ -55,10 +55,9 @@ final class ApplyStoreCommandTest extends Unit
 
         $statements = [
             'reads the file incrementally',
-            'does not grow with the number of entities',
-            "completes under PHP's stock memory limit of 128M",
+            'no longer scales with the size of the file',
+            'no longer has to be split into parts',
             'commits whole or not at all',
-            'no need to raise memory_limit or to apply the configuration in parts',
             'CREATE TEMPORARY TABLES privilege',
             '--no-debug does not switch it off',
             'doctrine.dbal.profiling: false',
@@ -72,7 +71,7 @@ final class ApplyStoreCommandTest extends Unit
             $offset = $position;
         }
 
-        foreach (['grows with the number of entities the file holds', 'roughly 222 MB', 'Raise memory_limit', 'applied in parts'] as $gone) {
+        foreach (['grows with the number of entities the file holds', 'roughly 222 MB', 'Raise memory_limit', 'applied in parts', 'stock memory limit', '128M'] as $gone) {
             $this->assertStringNotContainsString($gone, $help);
         }
     }

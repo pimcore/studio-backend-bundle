@@ -228,6 +228,29 @@ final class ArtifactEntryStoreTest extends Unit
         }
     }
 
+    /**
+     * close() runs in a finally after the commit: a DROP the connection refuses must not turn a
+     * committed apply into a thrown one, nor replace the exception of a writer.
+     */
+    public function testADropTheConnectionRefusesIsNotThrownOutOfClose(): void
+    {
+        $connection = $this->makeEmpty(Connection::class, [
+            'executeStatement' => function (string $sql): int {
+                if (str_starts_with($sql, 'DROP TEMPORARY TABLE')) {
+                    throw new ConnectionException($this->createStub(DriverException::class), null);
+                }
+
+                return 0;
+            },
+        ]);
+        $store = new TemporaryTableArtifactEntryStore($connection, 'spill');
+
+        $store->close();
+        $store->close();
+
+        $this->addToAssertionCount(1);
+    }
+
     public function testClosingTwiceDropsTheTableOnce(): void
     {
         $store = $this->createStore(self::TABLE);

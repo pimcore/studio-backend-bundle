@@ -341,9 +341,16 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
 
         $this->closed = true;
         $this->pending = [];
-        $this->wrap(fn () => $this->connection->executeStatement(
-            sprintf('DROP TEMPORARY TABLE IF EXISTS `%s`', $this->table)
-        ));
+
+        try {
+            $this->connection->executeStatement(
+                sprintf('DROP TEMPORARY TABLE IF EXISTS `%s`', $this->table)
+            );
+        } catch (DBALException) {
+            // a temporary table belongs to its session: where the DROP cannot be run the connection is
+            // gone and the table with it, and close() runs in a finally after the commit, where a throw
+            // would report a committed apply as failed or replace the writer's own exception
+        }
     }
 
     /**

@@ -49,10 +49,10 @@ final class ApplyStoreCommand extends Command
         the only thing this command does. It never regenerates identifiers and never replaces a configuration;
         importing a file into a store of your choosing is the import endpoint's job.
 
-        Apply reads the file incrementally and keeps the entries in a temporary database table rather than in
-        memory, so its peak memory does not grow with the number of entities the file holds: a store of ETIM
-        shape completes under PHP's stock memory limit of 128M, in one transaction that commits whole or not
-        at all. There is no need to raise memory_limit or to apply the configuration in parts.
+        Apply reads the file incrementally and spills it to a temporary database table, reading it back a chunk
+        at a time, so its peak memory no longer scales with the size of the file: it follows the number of rows
+        held at once. The configuration no longer has to be split into parts to fit
+        PHP's default memory limit. The apply runs in one transaction that commits whole or not at all.
 
         The apply needs the CREATE TEMPORARY TABLES privilege on the application's database connection. In the
         dev environment the profiling of database statements keeps every statement in memory, and --no-debug

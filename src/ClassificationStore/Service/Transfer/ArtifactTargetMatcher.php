@@ -64,7 +64,7 @@ final readonly class ArtifactTargetMatcher implements ArtifactTargetMatcherInter
         $matched = [];
 
         foreach ($targets as $position => $target) {
-            $matched[] = isset($identifiers[$position])
+            $matched[$position] = isset($identifiers[$position])
                 ? ($byIdentifier[$identifiers[$position]] ?? null)
                 : ($byName[$names[$position]] ?? null);
         }
