@@ -57,6 +57,7 @@ final class ApplyStoreCommandTest extends Unit
             'reads the file incrementally',
             'no longer scales with the size of the file',
             'commits whole or not at all',
+            'no longer the fallback',
             'CREATE TEMPORARY TABLES privilege',
             '--no-debug does not switch it off',
             'doctrine.dbal.profiling: false',
@@ -70,7 +71,7 @@ final class ApplyStoreCommandTest extends Unit
             $offset = $position;
         }
 
-        foreach (['grows with the number of entities the file holds', 'roughly 222 MB', 'Raise memory_limit', 'applied in parts', 'stock memory limit', '128M', 'split into parts', 'default memory limit'] as $gone) {
+        foreach (['grows with the number of entities the file holds', 'roughly 222 MB', 'Raise memory_limit', 'applied in parts', '128M', 'split into parts', 'default memory limit'] as $gone) {
             $this->assertStringNotContainsString($gone, $help);
         }
     }
