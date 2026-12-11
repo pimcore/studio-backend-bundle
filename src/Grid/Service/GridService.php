@@ -779,7 +779,8 @@ final class GridService implements GridServiceInterface
     private function getColumnKeyName(Column $column, bool $withGroup, ?string $groupTitle): string
     {
         $fd = $column->getConfig()['fieldDefinition'] ?? null;
-        $title = $fd ? ($fd[$withGroup ? 'name' : 'title'] ?? null) : null;
+        $titleField = $withGroup ? 'name' : 'title';
+        $title = $fd ? ($fd[$titleField] ?? null) : null;
         $key = $title ?? $column->getKey();
 
         // an empty title is no title: a header never starts from nothing
