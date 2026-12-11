@@ -43,7 +43,7 @@ final class LocalizedFieldsAdapterTest extends Unit
         $adapter = $this->createAdapter(allowedLanguages: ['en'], allLanguages: ['en', 'de', 'fr']);
         $object = $this->makeEmpty(Concrete::class);
         $fieldDefinition = $this->makeEmpty(Localizedfields::class, [
-            'getChildren' => [$this->makeEmpty(Input::class, ['getName' => 'title'])],
+            'getFieldDefinitions' => ['title' => $this->makeEmpty(Input::class, ['getName' => 'title'])],
         ]);
 
         $result = $adapter->getFieldInheritance(
@@ -63,7 +63,7 @@ final class LocalizedFieldsAdapterTest extends Unit
         $adapter = $this->createAdapter(allowedLanguages: ['en'], allLanguages: ['en', 'de', 'fr']);
         $object = $this->makeEmpty(Concrete::class);
         $fieldDefinition = $this->makeEmpty(Localizedfields::class, [
-            'getChildren' => [$this->makeEmpty(Input::class, ['getName' => 'title'])],
+            'getFieldDefinitions' => ['title' => $this->makeEmpty(Input::class, ['getName' => 'title'])],
         ]);
 
         $result = $adapter->getFieldInheritance(
@@ -76,6 +76,29 @@ final class LocalizedFieldsAdapterTest extends Unit
         // without the opt-in, no value ever crosses the wire - the inheritable/inherited flags remain
         // structural metadata and are still built for every configured language, unfiltered by permission
         $this->assertSame(['en', 'de', 'fr'], array_keys($result['title']));
+    }
+
+    public function testInheritanceCoversFieldsOfEveryLocalizedFieldsContainer(): void
+    {
+        $adapter = $this->createAdapter(allowedLanguages: ['en'], allLanguages: ['en']);
+        $object = $this->makeEmpty(Concrete::class);
+        // fields of further localizedfields containers are only part of getFieldDefinitions(), not of getChildren()
+        $fieldDefinition = $this->makeEmpty(Localizedfields::class, [
+            'getChildren' => [$this->makeEmpty(Input::class, ['getName' => 'title'])],
+            'getFieldDefinitions' => [
+                'title' => $this->makeEmpty(Input::class, ['getName' => 'title']),
+                'subtitle' => $this->makeEmpty(Input::class, ['getName' => 'subtitle']),
+            ],
+        ]);
+
+        $result = $adapter->getFieldInheritance(
+            $object,
+            $fieldDefinition,
+            'localizedfields',
+            new FieldContextData(resolveInheritedValue: false)
+        );
+
+        $this->assertSame(['title', 'subtitle'], array_keys($result));
     }
 
     public function testNullLocalizedDataKeepsTheLocalizedFieldUnchanged(): void
