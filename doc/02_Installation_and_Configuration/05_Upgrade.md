@@ -2,13 +2,6 @@
 
 The following steps are necessary during updating to newer versions.
 
-## Upgrade to 2027.1.0
-- [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
-  of holding it in memory, so on an ETIM-shape configuration it now fits a 128M `memory_limit`; it needs the
-  `CREATE TEMPORARY TABLES` privilege on the application's database connection, and on a host running the `dev`
-  environment it does not fit unless `doctrine.dbal.profiling: false` is set (`--no-debug` does not switch profiling
-  off, as it is bound to `kernel.debug`).
-
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
@@ -204,6 +197,11 @@ The following steps are necessary during updating to newer versions.
   *different* store duplicates it: the configuration the target held is replaced, **which removes the stored values
   under every removed group, and importing again does not bring them back**. Send `dryRun` for the report without
   writing.
+- [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
+  of holding it in memory, so on an ETIM-shape configuration it now fits a 128M `memory_limit`; it needs the
+  `CREATE TEMPORARY TABLES` privilege on the application's database connection, and on a host running the `dev`
+  environment it does not fit unless `doctrine.dbal.profiling: false` is set (`--no-debug` does not switch profiling
+  off, as it is bound to `kernel.debug`).
 - [Classification Store] Changed: a key's own `localized` flag is honoured by the object data endpoints, so a key
   localized inside a non-localized field is read and written per language.
 - [Classification Store] Changed: a classification store grid column reads the language its key decides, and may be
