@@ -237,8 +237,14 @@ final readonly class RenderletService implements RenderletServiceInterface
 
     private function isRestrictedToUnsafeMethods(ReflectionClass $class, ReflectionMethod $method): bool
     {
+        // The router only uses the first class-level Route attribute as global route options
+        $classAttributes = array_slice(
+            $class->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF),
+            0,
+            1
+        );
         $routeAttributes = [
-            ...$class->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF),
+            ...$classAttributes,
             ...$method->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF),
         ];
 
