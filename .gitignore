@@ -48,12 +48,3 @@ package-lock.json
 /.htaccess
 /auth.json
 /config.json
-
-# test kernel scaffold
-/config/bundles.php
-/config/config.yaml
-/config/system.yaml
-/config/packages/security.yaml
-/config/packages/test/config.yaml
-/public/.htaccess
-/public/index_test.php
