@@ -2050,17 +2050,12 @@ final class GridServiceTest extends Unit
             $this->markTestSkipped('The resolved core does not ship ResolvedLabel.');
         }
 
-        $throwing = $this->makeEmpty(GroupTitleResolverInterface::class, [
-            'resolve' => static fn (): ResolvedLabel => throw new RuntimeException('group is gone'),
-            'preload' => null,
-        ]);
         $identifiersOnly = ['groupIdentifier' => 'g', 'keyIdentifier' => 'k'];
 
         foreach ([
             'no group id' => [['keyId' => 7], $this->createGroupATitleResolver(), null],
             'identifiers without a class id' => [$identifiersOnly, $this->createGroupATitleResolver(), null],
             'identifiers that do not resolve' => [$identifiersOnly, $this->createGroupATitleResolver(), 'class'],
-            'a group resolver that throws' => [['groupId' => 3, 'keyId' => 7], $throwing, null],
         ] as $case => [$config, $resolver, $classId]) {
             $service = $this->createVariantService(
                 'input',
@@ -2079,6 +2074,26 @@ final class GridServiceTest extends Unit
 
             $this->assertSame(['Length (en)'], $service->getColumnKeys($columns, false, $classId), $case);
         }
+    }
+
+    public function testAFailingGroupTitleLookupIsNotSwallowedIntoAnUnprefixedHeader(): void
+    {
+        if (!class_exists(ResolvedLabel::class)) {
+            $this->markTestSkipped('The resolved core does not ship ResolvedLabel.');
+        }
+
+        $throwing = $this->makeEmpty(GroupTitleResolverInterface::class, [
+            'resolve' => static fn (): ResolvedLabel => throw new RuntimeException('database is down'),
+            'preload' => null,
+        ]);
+        $service = $this->createVariantService('input', '{"fieldtype":"input"}', groupTitleResolver: $throwing);
+        $columns = $service->getConfigurationForExport(
+            $this->savedColumn(['groupId' => 3, 'keyId' => 7], 'en', 'Length'),
+            [$this->createExportableColumnConfiguration()]
+        );
+
+        $this->expectException(RuntimeException::class);
+        $service->getColumnKeys($columns);
     }
 
     public function testTheGroupIdIsReadFromTheIdentifiersWhereTheyResolve(): void

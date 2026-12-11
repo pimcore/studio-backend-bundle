@@ -828,12 +828,8 @@ final class GridService implements GridServiceInterface
 
         $titles = [];
         foreach ($targets as $index => [$groupId, $language]) {
-            try {
-                $title = $this->groupTitleResolver->resolve($groupId, $language)->getValue();
-            } catch (Exception) {
-                // an export does not fail on a column whose group is gone
-                continue;
-            }
+            // a group that is gone resolves to nothing; a failure of the lookup itself is not swallowed
+            $title = $this->groupTitleResolver->resolve($groupId, $language)->getValue();
 
             if ($title !== null && $title !== '') {
                 $titles[$index] = $title;
