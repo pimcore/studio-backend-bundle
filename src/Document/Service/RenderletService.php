@@ -37,6 +37,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use function array_merge;
 use function class_exists;
 use function count;
 use function dirname;
@@ -238,22 +239,23 @@ final readonly class RenderletService implements RenderletServiceInterface
     private function isRestrictedToUnsafeMethods(ReflectionClass $class, ReflectionMethod $method): bool
     {
         // The router only uses the first class-level Route attribute as global route options
-        $classAttributes = array_slice(
-            $class->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF),
-            0,
-            1
-        );
-        $routeAttributes = [
-            ...$classAttributes,
-            ...$method->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF),
-        ];
+        // and merges its methods into every method-level route
+        $classAttributes = $class->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF);
+        $globalMethods = $classAttributes === [] ? [] : $classAttributes[0]->newInstance()->getMethods();
 
-        if ($routeAttributes === []) {
-            return false;
+        $methodSets = [];
+        foreach ($method->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF) as $routeAttribute) {
+            $methodSets[] = array_merge($globalMethods, $routeAttribute->newInstance()->getMethods());
         }
 
-        foreach ($routeAttributes as $routeAttribute) {
-            $httpMethods = $routeAttribute->newInstance()->getMethods();
+        if ($methodSets === []) {
+            if ($classAttributes === []) {
+                return false;
+            }
+            $methodSets[] = $globalMethods;
+        }
+
+        foreach ($methodSets as $httpMethods) {
             if ($httpMethods === []) {
                 return false;
             }
