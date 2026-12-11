@@ -51,8 +51,7 @@ final class ApplyStoreCommand extends Command
 
         Apply reads the file incrementally and spills it to a temporary database table, reading it back a chunk
         at a time, so its peak memory no longer scales with the size of the file: it follows the number of rows
-        held at once. The configuration no longer has to be split into parts to fit
-        PHP's default memory limit. The apply runs in one transaction that commits whole or not at all.
+        held at once. The apply runs in one transaction that commits whole or not at all.
 
         The apply needs the CREATE TEMPORARY TABLES privilege on the application's database connection. In the
         dev environment the profiling of database statements keeps every statement in memory, and --no-debug

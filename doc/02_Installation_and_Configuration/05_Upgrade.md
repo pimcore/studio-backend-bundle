@@ -3,12 +3,9 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
-- [Classification Store] Changed: applying or importing a store configuration no longer reads the whole file into
-  memory: it spills to a `TEMPORARY` table and reads it back a chunk at a time, so peak memory no longer scales with
-  the size of the file. On a host running the `dev` environment, set `doctrine.dbal.profiling: false`, because
-  profiling keeps every statement in memory, is bound to `kernel.debug` and `--no-debug` does not switch it off.
-- [Classification Store] Changed: the apply and the store import now need the `CREATE TEMPORARY TABLES` privilege on the
-  application's own database connection, and fail naming it where the connection lacks it.
+- [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
+  of holding it in memory, which needs the `CREATE TEMPORARY TABLES` privilege on the application's database connection;
+  set `doctrine.dbal.profiling: false` on a host running the `dev` environment.
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
   spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes
