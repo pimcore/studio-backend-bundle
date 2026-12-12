@@ -36,6 +36,7 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Tool\Email\Log;
 use Pimcore\Twig\Extension\Templating\Placeholder\Exception;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use function array_key_exists;
 use function count;
 use function is_array;
 use function sprintf;
@@ -230,8 +231,13 @@ final readonly class EmailLogService implements EmailLogServiceInterface
             return;
         }
 
-        $mail->setParam(self::LOGGED_SUBJECT_PARAM, $subject);
-        $mail->subject('{{ ' . self::LOGGED_SUBJECT_PARAM . ' }}');
+        $paramName = self::LOGGED_SUBJECT_PARAM;
+        while (array_key_exists($paramName, $mail->getParams())) {
+            $paramName .= '_';
+        }
+
+        $mail->setParam($paramName, $subject);
+        $mail->subject('{{ ' . $paramName . ' }}');
     }
 
     /**
@@ -251,8 +257,6 @@ final readonly class EmailLogService implements EmailLogServiceInterface
         $htmlLog = $emailLogEntry->getHtmlLog();
         if ($htmlLog) {
             $mail->html($htmlLog);
-
-            return;
         }
 
         $textLog = $emailLogEntry->getTextLog();
