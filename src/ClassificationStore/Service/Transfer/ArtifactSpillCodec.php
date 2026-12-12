@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
 use const JSON_THROW_ON_ERROR;
+use Doctrine\DBAL\Exception as DBALException;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use function array_fill;
 use function hash;
 use function implode;
@@ -46,5 +48,25 @@ final class ArtifactSpillCodec
     public static function decode(mixed $entry): array
     {
         return json_decode((string) $entry, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    public static function hydrate(array $row): ArtifactStoredEntry
+    {
+        return new ArtifactStoredEntry(
+            (string) $row['entryKey'],
+            $row['claimedBy'] === null ? null : (int) $row['claimedBy'],
+            self::decode($row['entry'])
+        );
+    }
+
+    public static function failure(DBALException $e): DatabaseException
+    {
+        return new DatabaseException(
+            'The configuration could not be read through the temporary table: ' . $e->getMessage(),
+            $e
+        );
     }
 }

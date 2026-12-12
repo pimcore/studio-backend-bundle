@@ -203,7 +203,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         } catch (UniqueConstraintViolationException) {
             // fall through to the row by row write
         } catch (DBALException $e) {
-            throw $this->failed($e);
+            throw ArtifactSpillCodec::failure($e);
         }
 
         foreach ($rows as $values) {
@@ -219,19 +219,11 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
             } catch (UniqueConstraintViolationException) {
                 $this->repeated = true;
             } catch (DBALException $e) {
-                throw $this->failed($e);
+                throw ArtifactSpillCodec::failure($e);
             }
         }
 
         return !$this->repeated;
-    }
-
-    private function failed(DBALException $e): DatabaseException
-    {
-        return new DatabaseException(
-            'The configuration could not be read through the temporary table: ' . $e->getMessage(),
-            $e
-        );
     }
 
     /**
@@ -248,7 +240,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         try {
             return $call();
         } catch (DBALException $e) {
-            throw $this->failed($e);
+            throw ArtifactSpillCodec::failure($e);
         }
     }
 
@@ -276,7 +268,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         $found = [];
 
         foreach ($this->read('`entryDigest`', $digests) as $row) {
-            $found[(string) $row['entryKey']] = $this->hydrate($row);
+            $found[(string) $row['entryKey']] = ArtifactSpillCodec::hydrate($row);
         }
 
         return $found;
@@ -322,7 +314,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
             ));
 
             foreach ($rows as $row) {
-                $first[(string) $row['digest']] = $this->hydrate($row);
+                $first[(string) $row['digest']] = ArtifactSpillCodec::hydrate($row);
             }
         }
 
@@ -528,17 +520,5 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
     private function quotedLedger(): string
     {
         return $this->connection->quoteIdentifier($this->table . self::LEDGER_SUFFIX);
-    }
-
-    /**
-     * @param array<string, mixed> $row
-     */
-    private function hydrate(array $row): ArtifactStoredEntry
-    {
-        return new ArtifactStoredEntry(
-            (string) $row['entryKey'],
-            $row['claimedBy'] === null ? null : (int) $row['claimedBy'],
-            ArtifactSpillCodec::decode($row['entry'])
-        );
     }
 }
