@@ -50,6 +50,8 @@ final readonly class EmailLogService implements EmailLogServiceInterface
 
     private const string CHILDREN_PARAMS_KEY = 'children';
 
+    private const string LOGGED_SUBJECT_PARAM = 'studio_logged_subject';
+
     public function __construct(
         private DocumentResolverInterface $documentResolver,
         private EmailLogRepositoryInterface $emailLogRepository,
@@ -210,10 +212,26 @@ final readonly class EmailLogService implements EmailLogServiceInterface
         $mail->subject($this->getSubjectLine($emailLogEntry) ?? '');
         $this->mailService->setMailFromAddress($this->getFromAddress($emailLogEntry) ?? '', $mail);
         $this->setEmailContentFromLog($emailLogEntry, $mail);
+        $this->setLiteralSubjectForDocumentEntry($emailLogEntry, $mail);
         $mail->preventDebugInformationAppending();
         $mail->setIgnoreDebugMode(true);
 
         return $mail;
+    }
+
+    /**
+     * Document-based entries are rendered again on send. The logged subject is already final text,
+     * so it is passed as a parameter and the subject template only prints that parameter.
+     */
+    private function setLiteralSubjectForDocumentEntry(Log $emailLogEntry, Mail $mail): void
+    {
+        $subject = $mail->getSubject();
+        if ($emailLogEntry->getDocumentId() === null || $subject === null || $subject === '') {
+            return;
+        }
+
+        $mail->setParam(self::LOGGED_SUBJECT_PARAM, $subject);
+        $mail->subject('{{ ' . self::LOGGED_SUBJECT_PARAM . ' }}');
     }
 
     /**
