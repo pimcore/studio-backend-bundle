@@ -2,6 +2,13 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2025.4.24
+- [GDPR] Security: the GDPR export of Pimcore users (`providerKey=pimcore_users`) no longer contains credential
+  material. `passwordRecoveryToken` is removed and `twoFactorAuthentication` only contains `enabled`, `required` and
+  `type`. Non-admin users can no longer find or export administrators through this provider (export returns `403`).
+  Administrators should rotate the two-factor secrets of users that were exported through the GDPR data extractor
+  before this update.
+
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
   `POST /data-objects/{sourceId}/replace/{targetId}`) now requires the `save` permission on the target in addition to
