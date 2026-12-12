@@ -237,7 +237,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
 
         try {
             foreach ((new ArtifactFileReader())->read($path) as [$member, $event, $value]) {
-                if ($event === ArtifactFileReader::DOCUMENT) {
+                if ($event === ArtifactFileReaderEventInterface::DOCUMENT) {
                     throw $this->notAnArtifact($value);
                 }
 
@@ -292,21 +292,21 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     ): ?ArtifactSection {
         $member = $section->value;
 
-        if ($event === ArtifactFileReader::BEGIN) {
+        if ($event === ArtifactFileReaderEventInterface::BEGIN) {
             $this->beginSection($entries, $current, $section, isset($seen[$member]));
             $seen[$member] = true;
 
             return $section;
         }
 
-        if ($event === ArtifactFileReader::ELEMENT) {
+        if ($event === ArtifactFileReaderEventInterface::ELEMENT) {
             $this->spillEntry($entries, $section, $value);
 
             return $current;
         }
 
         // the reader ends every list section; the section stays open until the next one begins
-        if ($event === ArtifactFileReader::END) {
+        if ($event === ArtifactFileReaderEventInterface::END) {
             return $current;
         }
 
@@ -386,7 +386,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     private function readStoreEntry(string $event, mixed $store): array
     {
         // a store member that is an array arrives as its begin and elements, never as a value
-        if ($event !== ArtifactFileReader::VALUE || !is_array($store)) {
+        if ($event !== ArtifactFileReaderEventInterface::VALUE || !is_array($store)) {
             throw new InvalidArgumentException(self::NO_STORE_ENTRY);
         }
 

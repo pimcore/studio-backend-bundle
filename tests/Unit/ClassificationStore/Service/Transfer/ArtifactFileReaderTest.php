@@ -132,9 +132,9 @@ final class ArtifactFileReaderTest extends Unit
 
         foreach ((new ArtifactFileReader())->read($path) as [$member, $event, $value]) {
             match ($event) {
-                ArtifactFileReader::VALUE => $document[$member] = $value,
-                ArtifactFileReader::BEGIN => $document[$member] = [],
-                ArtifactFileReader::ELEMENT => $document[$member][] = $value,
+                ArtifactFileReaderEventInterface::VALUE => $document[$member] = $value,
+                ArtifactFileReaderEventInterface::BEGIN => $document[$member] = [],
+                ArtifactFileReaderEventInterface::ELEMENT => $document[$member][] = $value,
                 default => null,
             };
         }

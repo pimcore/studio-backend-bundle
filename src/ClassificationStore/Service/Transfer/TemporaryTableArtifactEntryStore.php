@@ -87,7 +87,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
 
         try {
             $spill->connection->executeStatement(sprintf(
-                'CREATE TEMPORARY TABLE `%s` ('
+                'CREATE TEMPORARY TABLE %s ('
                 . '`entryDigest` BINARY(32) NOT NULL, '
                 . '`ordinal` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, '
                 . '`section` VARCHAR(32) CHARACTER SET ascii NOT NULL, '
@@ -99,16 +99,15 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
                 . 'KEY `byOrdinal` (`ordinal`), '
                 . 'KEY `bySection` (`section`, `ordinal`), '
                 . 'KEY `byName` (`nameDigest`))',
-                $spill->table
+                $spill->quotedTable()
             ));
 
             $spill->connection->executeStatement(sprintf(
-                'CREATE TEMPORARY TABLE `%s%s` ('
+                'CREATE TEMPORARY TABLE %s ('
                 . '`ledgerDigest` BINARY(32) NOT NULL, '
                 . '`ledgerValue` LONGBLOB NOT NULL, '
                 . 'PRIMARY KEY (`ledgerDigest`))',
-                $spill->table,
-                self::LEDGER_SUFFIX
+                $spill->quotedLedger()
             ));
         } catch (DBALException $e) {
             // whichever of the two tables was created is dropped: the spill is not handed back
@@ -193,8 +192,8 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         try {
             $this->connection->executeStatement(
                 sprintf(
-                    'INSERT INTO `%s` (`entryDigest`, `section`, `nameDigest`, `entryKey`, `entry`) VALUES %s',
-                    $this->table,
+                    'INSERT INTO %s (`entryDigest`, `section`, `nameDigest`, `entryKey`, `entry`) VALUES %s',
+                    $this->quotedTable(),
                     implode(', ', array_fill(0, count($rows), $row))
                 ),
                 array_merge(...$rows)
@@ -211,9 +210,9 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
             try {
                 $this->connection->executeStatement(
                     sprintf(
-                        'INSERT INTO `%s` (`entryDigest`, `section`, `nameDigest`, `entryKey`, `entry`) '
+                        'INSERT INTO %s (`entryDigest`, `section`, `nameDigest`, `entryKey`, `entry`) '
                         . 'VALUES (UNHEX(?), ?, UNHEX(?), ?, ?)',
-                        $this->table
+                        $this->quotedTable()
                     ),
                     $values
                 );
@@ -262,7 +261,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         $this->repeated = false;
 
         $this->wrap(fn () => $this->connection->executeStatement(
-            sprintf('DELETE FROM `%s` WHERE `section` = ?', $this->table),
+            sprintf('DELETE FROM %s WHERE `section` = ?', $this->quotedTable()),
             [$section->value]
         ));
     }
@@ -295,9 +294,36 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         }
 
         $first = [];
-        // in the file's order, so that the first entry of a name is the one that is kept
-        foreach ($this->read('`nameDigest`', array_keys($namesByDigest)) as $row) {
-            $first[(string) $row['digest']] ??= $this->hydrate($row);
+        // the earliest entry of each name is chosen in SQL, so that a name carried by many keys does not
+        // bring all of their payloads into PHP: the first pass reads two small columns, the second
+        // reads the payloads of the chosen entries only
+        foreach (array_chunk(array_keys($namesByDigest), self::CHUNK_SIZE) as $chunk) {
+            $ordinals = $this->wrap(fn () => $this->connection->fetchFirstColumn(
+                sprintf(
+                    'SELECT MIN(`ordinal`) FROM %s WHERE `nameDigest` IN (%s) GROUP BY `nameDigest`',
+                    $this->quotedTable(),
+                    ArtifactSpillCodec::placeholders(count($chunk))
+                ),
+                $chunk
+            ));
+
+            if ($ordinals === []) {
+                continue;
+            }
+
+            $rows = $this->wrap(fn () => $this->connection->fetchAllAssociative(
+                sprintf(
+                    'SELECT LOWER(HEX(`nameDigest`)) AS `digest`, `entryKey`, `claimedBy`, `entry` FROM %s '
+                    . 'WHERE `ordinal` IN (%s)',
+                    $this->quotedTable(),
+                    implode(', ', array_fill(0, count($ordinals), '?'))
+                ),
+                $ordinals
+            ));
+
+            foreach ($rows as $row) {
+                $first[(string) $row['digest']] = $this->hydrate($row);
+            }
         }
 
         $found = [];
@@ -333,8 +359,8 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         $this->writePending();
         $this->wrap(fn () => $this->connection->executeStatement(
             sprintf(
-                'UPDATE `%s` SET `claimedBy` = CASE `entryDigest` %s END WHERE `entryDigest` IN (%s)',
-                $this->table,
+                'UPDATE %s SET `claimedBy` = CASE `entryDigest` %s END WHERE `entryDigest` IN (%s)',
+                $this->quotedTable(),
                 implode(' ', $when),
                 ArtifactSpillCodec::placeholders(count($digests))
             ),
@@ -356,10 +382,9 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
 
             $this->wrap(fn () => $this->connection->executeStatement(
                 sprintf(
-                    'INSERT INTO `%s%s` (`ledgerDigest`, `ledgerValue`) VALUES %s '
+                    'INSERT INTO %s (`ledgerDigest`, `ledgerValue`) VALUES %s '
                     . 'ON DUPLICATE KEY UPDATE `ledgerValue` = VALUES(`ledgerValue`)',
-                    $this->table,
-                    self::LEDGER_SUFFIX,
+                    $this->quotedLedger(),
                     implode(', ', array_fill(0, count($chunk), '(UNHEX(?), ?)'))
                 ),
                 $parameters
@@ -381,10 +406,9 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         foreach (array_chunk(array_keys($keysByDigest), self::CHUNK_SIZE) as $chunk) {
             $rows = $this->wrap(fn () => $this->connection->fetchAllAssociative(
                 sprintf(
-                    'SELECT LOWER(HEX(`ledgerDigest`)) AS `digest`, `ledgerValue` FROM `%s%s` '
+                    'SELECT LOWER(HEX(`ledgerDigest`)) AS `digest`, `ledgerValue` FROM %s '
                     . 'WHERE `ledgerDigest` IN (%s)',
-                    $this->table,
-                    self::LEDGER_SUFFIX,
+                    $this->quotedLedger(),
                     ArtifactSpillCodec::placeholders(count($chunk))
                 ),
                 $chunk
@@ -428,7 +452,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
 
         try {
             $this->connection->executeStatement(
-                sprintf('DROP TEMPORARY TABLE IF EXISTS `%1$s`, `%1$s%2$s`', $this->table, self::LEDGER_SUFFIX)
+                sprintf('DROP TEMPORARY TABLE IF EXISTS %s, %s', $this->quotedTable(), $this->quotedLedger())
             );
         } catch (DBALException) {
             // a temporary table belongs to its session: where the DROP cannot be run the connection is
@@ -451,9 +475,9 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         do {
             $rows = $this->wrap(fn () => $this->connection->fetchAllAssociative(
                 sprintf(
-                    'SELECT `ordinal`, `entryKey`, `entry` FROM `%s` WHERE `section` = ?%s AND `ordinal` > ? '
+                    'SELECT `ordinal`, `entryKey`, `entry` FROM %s WHERE `section` = ?%s AND `ordinal` > ? '
                     . 'ORDER BY `ordinal` LIMIT %d',
-                    $this->table,
+                    $this->quotedTable(),
                     $condition,
                     self::CHUNK_SIZE
                 ),
@@ -483,10 +507,10 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         foreach (array_chunk($digests, self::CHUNK_SIZE) as $chunk) {
             $rows = [...$rows, ...$this->wrap(fn () => $this->connection->fetchAllAssociative(
                 sprintf(
-                    'SELECT LOWER(HEX(%1$s)) AS `digest`, `entryKey`, `claimedBy`, `entry` FROM `%2$s` '
+                    'SELECT LOWER(HEX(%1$s)) AS `digest`, `entryKey`, `claimedBy`, `entry` FROM %2$s '
                     . 'WHERE %1$s IN (%3$s) ORDER BY `ordinal`',
                     $column,
-                    $this->table,
+                    $this->quotedTable(),
                     ArtifactSpillCodec::placeholders(count($chunk))
                 ),
                 $chunk
@@ -494,6 +518,16 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         }
 
         return $rows;
+    }
+
+    private function quotedTable(): string
+    {
+        return $this->connection->quoteIdentifier((string) $this->table);
+    }
+
+    private function quotedLedger(): string
+    {
+        return $this->connection->quoteIdentifier($this->table . self::LEDGER_SUFFIX);
     }
 
     /**

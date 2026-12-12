@@ -43,18 +43,8 @@ use function substr;
  *
  * @internal
  */
-final class ArtifactFileReader
+final class ArtifactFileReader implements ArtifactFileReaderEventInterface
 {
-    public const string BEGIN = 'begin';
-
-    public const string DOCUMENT = 'document';
-
-    public const string ELEMENT = 'element';
-
-    public const string END = 'end';
-
-    public const string VALUE = 'value';
-
     private const int READ_SIZE = 65536;
 
     /**

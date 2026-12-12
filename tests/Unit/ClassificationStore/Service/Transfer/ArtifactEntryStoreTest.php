@@ -236,6 +236,7 @@ final class ArtifactEntryStoreTest extends Unit
     public function testAStatementTheDatabaseRefusesIsTheBundlesOwnException(): void
     {
         $connection = $this->makeEmpty(Connection::class, [
+            'quoteIdentifier' => static fn (string $identifier): string => '`' . $identifier . '`',
             'executeStatement' => function (): int {
                 throw new \Doctrine\DBAL\Exception\DriverException(
                     $this->createStub(DriverException::class),
@@ -253,6 +254,7 @@ final class ArtifactEntryStoreTest extends Unit
     public function testAConnectionThatCannotCreateTheTableFailsNamingWhatItCouldNotDo(): void
     {
         $connection = $this->makeEmpty(Connection::class, [
+            'quoteIdentifier' => static fn (string $identifier): string => '`' . $identifier . '`',
             'executeStatement' => function (): int {
                 throw new ConnectionException($this->createStub(DriverException::class), null);
             },
@@ -273,6 +275,7 @@ final class ArtifactEntryStoreTest extends Unit
     public function testADropTheConnectionRefusesIsNotThrownOutOfClose(): void
     {
         $connection = $this->makeEmpty(Connection::class, [
+            'quoteIdentifier' => static fn (string $identifier): string => '`' . $identifier . '`',
             'executeStatement' => function (string $sql): int {
                 if (str_starts_with($sql, 'DROP TEMPORARY TABLE')) {
                     throw new ConnectionException($this->createStub(DriverException::class), null);
@@ -342,6 +345,7 @@ final class ArtifactEntryStoreTest extends Unit
         $ordinal = 0;
 
         return $this->makeEmpty(Connection::class, [
+            'quoteIdentifier' => static fn (string $identifier): string => '`' . $identifier . '`',
             'executeStatement' => function (string $sql, array $parameters = []) use (&$ordinal): int {
                 $this->statements[] = [$sql, $parameters];
 
@@ -389,8 +393,32 @@ final class ArtifactEntryStoreTest extends Unit
 
                 return 1;
             },
+            'fetchFirstColumn' => function (string $sql, array $parameters = []): array {
+                $this->statements[] = [$sql, $parameters];
+
+                // the earliest ordinal of every name asked for
+                $first = [];
+                foreach ($this->rows as $row) {
+                    if (in_array($row['nameDigest'], $parameters, true)) {
+                        $first[$row['nameDigest']] = min($first[$row['nameDigest']] ?? PHP_INT_MAX, $row['ordinal']);
+                    }
+                }
+
+                return array_values($first);
+            },
             'fetchAllAssociative' => function (string $sql, array $parameters = []): array {
                 $this->statements[] = [$sql, $parameters];
+
+                if (str_contains($sql, '`ordinal` IN')) {
+                    $answer = [];
+                    foreach ($this->rows as $row) {
+                        if (in_array($row['ordinal'], $parameters, true)) {
+                            $answer[] = [...$row, 'digest' => $row['nameDigest']];
+                        }
+                    }
+
+                    return $answer;
+                }
 
                 if (str_contains($sql, '_ledger')) {
                     $answer = [];
