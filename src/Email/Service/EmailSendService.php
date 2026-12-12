@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Mail;
+use Pimcore\Model\Tool\Email\Log;
 use Pimcore\Model\UserInterface;
 use function sprintf;
 
@@ -83,7 +84,7 @@ final readonly class EmailSendService implements EmailSendServiceInterface
         $mail->disableLogging();
 
         try {
-            $mail->send();
+            $this->sendLoggedMail($emailLogEntry, $mail);
         } catch (Exception $exception) {
             throw new EnvironmentException(
                 sprintf(
@@ -107,7 +108,7 @@ final readonly class EmailSendService implements EmailSendServiceInterface
         $this->mailService->addMailAddress($parameter->getEmail(), EmailAddressType::TO->value, $mail);
 
         try {
-            $mail->send();
+            $this->sendLoggedMail($emailLogEntry, $mail);
         } catch (Exception $exception) {
             throw new EnvironmentException(
                 sprintf(
@@ -116,6 +117,23 @@ final readonly class EmailSendService implements EmailSendServiceInterface
                 )
             );
         }
+    }
+
+    /**
+     * Logged mails without a document already contain their final text and are sent as they are.
+     * Document-based mails are rebuilt from the document and need rendering.
+     *
+     * @throws Exception
+     */
+    private function sendLoggedMail(Log $emailLogEntry, Mail $mail): void
+    {
+        if ($emailLogEntry->getDocumentId() === null) {
+            $mail->sendWithoutRendering();
+
+            return;
+        }
+
+        $mail->send();
     }
 
     /**
