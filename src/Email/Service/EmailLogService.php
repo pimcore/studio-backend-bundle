@@ -37,6 +37,7 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Tool\Email\Log;
 use Pimcore\Twig\Extension\Templating\Placeholder\Exception;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use function array_key_exists;
 use function count;
 use function is_array;
 use function is_bool;
@@ -54,6 +55,8 @@ final readonly class EmailLogService implements EmailLogServiceInterface
     use EmailLogFieldTrait;
 
     private const string CHILDREN_PARAMS_KEY = 'children';
+
+    private const string LOGGED_SUBJECT_PARAM = 'studio_logged_subject';
 
     public function __construct(
         private DocumentResolverInterface $documentResolver,
@@ -215,10 +218,31 @@ final readonly class EmailLogService implements EmailLogServiceInterface
         $mail->subject($this->getSubjectLine($emailLogEntry) ?? '');
         $this->mailService->setMailFromAddress($this->getFromAddress($emailLogEntry) ?? '', $mail);
         $this->setEmailContentFromLog($emailLogEntry, $mail);
+        $this->setLiteralSubjectForDocumentEntry($emailLogEntry, $mail);
         $mail->preventDebugInformationAppending();
         $mail->setIgnoreDebugMode(true);
 
         return $mail;
+    }
+
+    /**
+     * Document-based entries are rendered again on send. The logged subject is already final text,
+     * so it is passed as a parameter and the subject template only prints that parameter.
+     */
+    private function setLiteralSubjectForDocumentEntry(Log $emailLogEntry, Mail $mail): void
+    {
+        $subject = $mail->getSubject();
+        if ($emailLogEntry->getDocumentId() === null || $subject === null || $subject === '') {
+            return;
+        }
+
+        $paramName = self::LOGGED_SUBJECT_PARAM;
+        while (array_key_exists($paramName, $mail->getParams())) {
+            $paramName .= '_';
+        }
+
+        $mail->setParam($paramName, $subject);
+        $mail->subject('{{ ' . $paramName . ' }}');
     }
 
     /**
@@ -238,8 +262,6 @@ final readonly class EmailLogService implements EmailLogServiceInterface
         $htmlLog = $emailLogEntry->getHtmlLog();
         if ($htmlLog) {
             $mail->html($htmlLog);
-
-            return;
         }
 
         $textLog = $emailLogEntry->getTextLog();

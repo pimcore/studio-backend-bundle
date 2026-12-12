@@ -326,7 +326,7 @@ final class DatabaseCauseKeptByServicesTest extends Unit
             $this->failing(Mail::class, 'setDocument')
         ));
 
-        $mail = $this->failing(Mail::class, 'send');
+        $mail = $this->broken(Mail::class, only: ['send', 'sendWithoutRendering']);
         $sending = $this->service(EmailSendService::class, [
             'emailLogService' => $this->makeEmpty(EmailLogServiceInterface::class, [
                 'getEntry' => $this->makeEmpty(Log::class),
