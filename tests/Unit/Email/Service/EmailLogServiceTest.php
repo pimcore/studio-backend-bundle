@@ -54,6 +54,20 @@ final class EmailLogServiceTest extends Unit
         $this->assertSame(self::SUBJECT, $rendered);
     }
 
+    public function testLoggedParamsAreNotOverwrittenBySubjectHandling(): void
+    {
+        $entry = $this->createEntry(5, '<p>body</p>', false, [
+            ['key' => 'studio_logged_subject', 'data' => ['type' => 'text', 'value' => 'original value']],
+        ]);
+        $mail = $this->createService(true)->getEmailFromLogEntry($entry);
+
+        $this->assertSame('original value', $mail->getParams()['studio_logged_subject'] ?? null);
+
+        $twig = new Environment(new ArrayLoader(), ['autoescape' => false]);
+        $rendered = $twig->createTemplate($mail->getSubject() ?? '')->render($mail->getParams());
+        $this->assertSame(self::SUBJECT, $rendered);
+    }
+
     public function testEntryWithoutDocumentKeepsLoggedSubjectAndHtml(): void
     {
         $entry = $this->createEntry(null, '<p>body {{ 7*7 }}</p>', 'text');
@@ -72,14 +86,14 @@ final class EmailLogServiceTest extends Unit
         $this->assertSame('plain {{ 7*7 }}', $mail->getTextBody());
     }
 
-    private function createEntry(?int $documentId, string|false $html, string|false $text): Log
+    private function createEntry(?int $documentId, string|false $html, string|false $text, array $params = []): Log
     {
         $entry = $this->createMock(Log::class);
         $entry->method('getObjectVars')->willReturn(['subject' => self::SUBJECT]);
         $entry->method('getDocumentId')->willReturn($documentId);
         $entry->method('getHtmlLog')->willReturn($html);
         $entry->method('getTextLog')->willReturn($text);
-        $entry->method('getParams')->willReturn([]);
+        $entry->method('getParams')->willReturn($params);
 
         return $entry;
     }
