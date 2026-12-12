@@ -17,6 +17,7 @@ use const JSON_THROW_ON_ERROR;
 use Codeception\Test\Unit;
 use JsonException;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactFileReader;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactFileReaderEventInterface;
 use function file_get_contents;
 use function json_decode;
 use function json_encode;
