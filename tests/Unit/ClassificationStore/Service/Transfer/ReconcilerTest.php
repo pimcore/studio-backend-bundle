@@ -37,8 +37,10 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryMapper;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactNamedEntityWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
@@ -2240,10 +2242,8 @@ final class ReconcilerTest extends Unit
         return new Reconciler(
             $matcher,
             new ArtifactEntryWriter(
-                $parser,
                 $matcher,
                 $diagnostics,
-                $refusals,
                 new ArtifactRelationWriter(
                     $parser,
                     $matcher,
@@ -2252,9 +2252,22 @@ final class ReconcilerTest extends Unit
                     $collectionRelationRepository,
                     $keyGroupRelationRepository
                 ),
-                $labelWriter ??= $this->makeEmpty(ArtifactLabelWriterInterface::class),
-                $keyRepository,
-                $remapTrigger
+                new ArtifactNamedEntityWriter(
+                    $parser,
+                    $matcher,
+                    $diagnostics,
+                    $refusals,
+                    $labelWriter ??= $this->makeEmpty(ArtifactLabelWriterInterface::class)
+                ),
+                new ArtifactKeyWriter(
+                    $parser,
+                    $matcher,
+                    $diagnostics,
+                    $refusals,
+                    $labelWriter,
+                    $keyRepository,
+                    $remapTrigger
+                )
             ),
             $diagnostics,
             $collectionRepository,

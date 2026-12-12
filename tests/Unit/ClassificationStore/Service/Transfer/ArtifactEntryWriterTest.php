@@ -31,7 +31,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Appl
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDocument;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryStoreInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactNamedEntityWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedKeyAssignment;
@@ -350,10 +352,8 @@ final class ArtifactEntryWriterTest extends Unit
         );
 
         return new ArtifactEntryWriter(
-            $parser,
             $matcher,
             $diagnostics,
-            $refusals,
             new ArtifactRelationWriter(
                 $parser,
                 $matcher,
@@ -362,9 +362,22 @@ final class ArtifactEntryWriterTest extends Unit
                 $this->makeEmpty(CollRelationRepositoryInterface::class),
                 $this->makeEmpty(KeyGroupRelationRepositoryInterface::class)
             ),
-            $this->makeEmpty(ArtifactLabelWriterInterface::class),
-            $this->makeEmpty(KeyRepositoryInterface::class),
-            $this->makeEmpty(SearchIndexRemapTriggerInterface::class)
+            new ArtifactNamedEntityWriter(
+                $parser,
+                $matcher,
+                $diagnostics,
+                $refusals,
+                $this->makeEmpty(ArtifactLabelWriterInterface::class)
+            ),
+            new ArtifactKeyWriter(
+                $parser,
+                $matcher,
+                $diagnostics,
+                $refusals,
+                $this->makeEmpty(ArtifactLabelWriterInterface::class),
+                $this->makeEmpty(KeyRepositoryInterface::class),
+                $this->makeEmpty(SearchIndexRemapTriggerInterface::class)
+            )
         );
     }
 }

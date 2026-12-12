@@ -50,7 +50,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDuplicatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactNamedEntityWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ReconcilerInterface;
@@ -1640,10 +1642,8 @@ final class KeyIndexRemapTriggerTest extends Unit
         ]);
 
         return new ArtifactEntryWriter(
-            $parser,
             $matcher,
             $diagnostics,
-            $refusals,
             new ArtifactRelationWriter(
                 $parser,
                 $matcher,
@@ -1654,9 +1654,22 @@ final class KeyIndexRemapTriggerTest extends Unit
                     'createOrUpdateFromArtifact' => new KeyGroupRelation(),
                 ])
             ),
-            $this->makeEmpty(ArtifactLabelWriterInterface::class),
-            $keyRepository,
-            $trigger
+            new ArtifactNamedEntityWriter(
+                $parser,
+                $matcher,
+                $diagnostics,
+                $refusals,
+                $this->makeEmpty(ArtifactLabelWriterInterface::class)
+            ),
+            new ArtifactKeyWriter(
+                $parser,
+                $matcher,
+                $diagnostics,
+                $refusals,
+                $this->makeEmpty(ArtifactLabelWriterInterface::class),
+                $keyRepository,
+                $trigger
+            )
         );
     }
 

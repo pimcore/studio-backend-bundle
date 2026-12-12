@@ -32,7 +32,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Appl
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyRefusals;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryStoreInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactNamedEntityWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParserInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
@@ -375,10 +377,8 @@ final class ArtifactParseMemoryTest extends Unit
         return new Reconciler(
             $matcher,
             new ArtifactEntryWriter(
-                $parser,
                 $matcher,
                 $diagnostics,
-                $refusals,
                 new ArtifactRelationWriter(
                     $parser,
                     $matcher,
@@ -387,9 +387,22 @@ final class ArtifactParseMemoryTest extends Unit
                     $collectionRelationRepository,
                     $keyGroupRelationRepository
                 ),
-                $this->createLabelWriter(),
-                $keyRepository,
-                $remapTrigger
+                new ArtifactNamedEntityWriter(
+                    $parser,
+                    $matcher,
+                    $diagnostics,
+                    $refusals,
+                    $this->createLabelWriter()
+                ),
+                new ArtifactKeyWriter(
+                    $parser,
+                    $matcher,
+                    $diagnostics,
+                    $refusals,
+                    $this->createLabelWriter(),
+                    $keyRepository,
+                    $remapTrigger
+                )
             ),
             $diagnostics,
             $collectionRepository,

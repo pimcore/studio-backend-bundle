@@ -253,23 +253,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
                     continue;
                 }
 
-                if ($event === ArtifactFileReader::BEGIN) {
-                    $this->beginSection($entries, $current, $section, isset($seen[$member]));
-                    $current = $section;
-                    $seen[$member] = true;
-                } elseif ($event === ArtifactFileReader::ELEMENT) {
-                    $this->spillEntry($entries, $section, $value);
-                } else {
-                    // the section carried a plain value, not entries: as the last member it is what the
-                    // file says, so what an earlier copy spilled is dropped and the section is unseen
-                    $this->closeSection($entries, $current);
-                    $current = null;
-
-                    if (isset($seen[$member])) {
-                        $entries->clearSection($section);
-                        unset($seen[$member]);
-                    }
-                }
+                $current = $this->readSectionEvent($entries, $current, $section, $event, $value, $seen);
             }
 
             $this->closeSection($entries, $current);
@@ -289,6 +273,48 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             $this->readNullableString($store, ArtifactField::DESCRIPTION->value),
             $entries
         );
+    }
+
+    /**
+     * One event of an entry section, and the section left open after it.
+     *
+     * @param array<string, true> $seen
+     *
+     * @throws InvalidArgumentException
+     */
+    private function readSectionEvent(
+        ArtifactEntryStoreInterface $entries,
+        ?ArtifactSection $current,
+        ArtifactSection $section,
+        string $event,
+        mixed $value,
+        array &$seen,
+    ): ?ArtifactSection {
+        $member = $section->value;
+
+        if ($event === ArtifactFileReader::BEGIN) {
+            $this->beginSection($entries, $current, $section, isset($seen[$member]));
+            $seen[$member] = true;
+
+            return $section;
+        }
+
+        if ($event === ArtifactFileReader::ELEMENT) {
+            $this->spillEntry($entries, $section, $value);
+
+            return $current;
+        }
+
+        // the section carried a plain value, not entries: as the last member it is what the
+        // file says, so what an earlier copy spilled is dropped and the section is unseen
+        $this->closeSection($entries, $current);
+
+        if (isset($seen[$member])) {
+            $entries->clearSection($section);
+            unset($seen[$member]);
+        }
+
+        return null;
     }
 
     private function notAnArtifact(mixed $value): InvalidArgumentException
