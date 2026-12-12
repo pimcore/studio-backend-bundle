@@ -80,11 +80,12 @@ final readonly class ArtifactDuplicator implements ArtifactDuplicatorInterface
     {
         $source = $document->getEntryStore();
         $duplicate = $source->open();
-
-        // old identifier => fresh one, in a spill of its own: a PHP map of it is one member per entity
-        $regenerated = $source->open();
+        $regenerated = null;
 
         try {
+            // old identifier => fresh one, in a spill of its own: a PHP map of it is one member per entity
+            $regenerated = $source->open();
+
             foreach (self::ENTITY_SECTIONS as $section) {
                 $this->rewriteEntities($source, $duplicate, $section, $regenerated);
             }
@@ -101,7 +102,7 @@ final readonly class ArtifactDuplicator implements ArtifactDuplicatorInterface
             }
         } catch (Throwable $e) {
             $duplicate->close();
-            $regenerated->close();
+            $regenerated?->close();
 
             throw $e;
         }

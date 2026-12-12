@@ -259,6 +259,16 @@ final readonly class ArtifactParser implements ArtifactParserInterface
                     $seen[$member] = true;
                 } elseif ($event === ArtifactFileReader::ELEMENT) {
                     $this->spillEntry($entries, $section, $value);
+                } else {
+                    // the section carried a plain value, not entries: as the last member it is what the
+                    // file says, so what an earlier copy spilled is dropped and the section is unseen
+                    $this->closeSection($entries, $current);
+                    $current = null;
+
+                    if (isset($seen[$member])) {
+                        $entries->clearSection($section);
+                        unset($seen[$member]);
+                    }
                 }
             }
 

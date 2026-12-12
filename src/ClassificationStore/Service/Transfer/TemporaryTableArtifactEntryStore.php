@@ -32,7 +32,6 @@ use function bin2hex;
 use function count;
 use function hash;
 use function implode;
-use function json_decode;
 use function json_encode;
 use function mb_strtolower;
 use function random_bytes;
@@ -112,6 +111,9 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
                 self::LEDGER_SUFFIX
             ));
         } catch (DBALException $e) {
+            // whichever of the two tables was created is dropped: the spill is not handed back
+            $spill->close();
+
             throw new DatabaseException(
                 'The configuration could not be applied: the database connection cannot create the temporary '
                 . 'table the apply reads the file through. It needs the CREATE TEMPORARY TABLES privilege.',
@@ -136,7 +138,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
             $this->writePending();
         }
 
-        $digest = $this->digest($section, $entryKey);
+        $digest = ArtifactSpillCodec::digest($section, $entryKey);
 
         if (isset($this->pending[$digest])) {
             return false;
@@ -146,7 +148,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         $this->pending[$digest] = [
             $digest,
             $section->value,
-            $name === null ? null : $this->digest($section, mb_strtolower($name)),
+            $name === null ? null : ArtifactSpillCodec::digest($section, mb_strtolower($name)),
             $entryKey,
             json_encode($entry, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION),
         ];
@@ -271,7 +273,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
     public function findByKeys(ArtifactSection $section, array $entryKeys): array
     {
         $this->writePending();
-        $digests = array_map(fn (string $key): string => $this->digest($section, $key), $entryKeys);
+        $digests = array_map(fn (string $key): string => ArtifactSpillCodec::digest($section, $key), $entryKeys);
         $found = [];
 
         foreach ($this->read('`entryDigest`', $digests) as $row) {
@@ -289,7 +291,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         $this->writePending();
         $namesByDigest = [];
         foreach ($names as $name) {
-            $namesByDigest[$this->digest($section, mb_strtolower($name))][] = $name;
+            $namesByDigest[ArtifactSpillCodec::digest($section, mb_strtolower($name))][] = $name;
         }
 
         $first = [];
@@ -321,7 +323,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         $parameters = [];
         $digests = [];
         foreach ($claims as $entryKey => $claimedBy) {
-            $digest = $this->digest($section, (string) $entryKey);
+            $digest = ArtifactSpillCodec::digest($section, (string) $entryKey);
             $when[] = 'WHEN UNHEX(?) THEN ?';
             $parameters[] = $digest;
             $parameters[] = $claimedBy;
@@ -334,7 +336,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
                 'UPDATE `%s` SET `claimedBy` = CASE `entryDigest` %s END WHERE `entryDigest` IN (%s)',
                 $this->table,
                 implode(' ', $when),
-                $this->placeholders(count($digests))
+                ArtifactSpillCodec::placeholders(count($digests))
             ),
             [...$parameters, ...$digests]
         ));
@@ -383,7 +385,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
                     . 'WHERE `ledgerDigest` IN (%s)',
                     $this->table,
                     self::LEDGER_SUFFIX,
-                    $this->placeholders(count($chunk))
+                    ArtifactSpillCodec::placeholders(count($chunk))
                 ),
                 $chunk
             ));
@@ -461,7 +463,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
             foreach ($rows as $row) {
                 $after = (int) $row['ordinal'];
 
-                yield (string) $row['entryKey'] => $this->decode($row['entry']);
+                yield (string) $row['entryKey'] => ArtifactSpillCodec::decode($row['entry']);
             }
         } while (count($rows) === self::CHUNK_SIZE);
     }
@@ -485,7 +487,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
                     . 'WHERE %1$s IN (%3$s) ORDER BY `ordinal`',
                     $column,
                     $this->table,
-                    $this->placeholders(count($chunk))
+                    ArtifactSpillCodec::placeholders(count($chunk))
                 ),
                 $chunk
             ))];
@@ -502,28 +504,7 @@ final class TemporaryTableArtifactEntryStore implements ArtifactEntryStoreInterf
         return new ArtifactStoredEntry(
             (string) $row['entryKey'],
             $row['claimedBy'] === null ? null : (int) $row['claimedBy'],
-            $this->decode($row['entry'])
+            ArtifactSpillCodec::decode($row['entry'])
         );
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function decode(mixed $entry): array
-    {
-        return json_decode((string) $entry, true, 512, JSON_THROW_ON_ERROR);
-    }
-
-    private function placeholders(int $count): string
-    {
-        return implode(', ', array_fill(0, $count, 'UNHEX(?)'));
-    }
-
-    /**
-     * Hex, because it is bound through `UNHEX(?)`, so that no binary string crosses the driver.
-     */
-    private function digest(ArtifactSection $section, string $value): string
-    {
-        return hash('sha256', $section->value . "\0" . $value);
     }
 }
