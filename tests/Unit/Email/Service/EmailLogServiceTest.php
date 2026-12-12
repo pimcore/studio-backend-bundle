@@ -86,6 +86,15 @@ final class EmailLogServiceTest extends Unit
         $this->assertSame('plain {{ 7*7 }}', $mail->getTextBody());
     }
 
+    public function testEntryWithoutDocumentKeepsBothHtmlAndTextBodies(): void
+    {
+        $entry = $this->createEntry(null, '<p>body</p>', 'plain body');
+        $mail = $this->createService(false)->getEmailFromLogEntry($entry);
+
+        $this->assertSame('<p>body</p>', $mail->getHtmlBody());
+        $this->assertSame('plain body', $mail->getTextBody());
+    }
+
     private function createEntry(?int $documentId, string|false $html, string|false $text, array $params = []): Log
     {
         $entry = $this->createMock(Log::class);
