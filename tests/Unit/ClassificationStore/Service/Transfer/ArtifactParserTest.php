@@ -136,6 +136,40 @@ final class ArtifactParserTest extends Unit
     }
 
     /**
+     * The reader ends every list section, so an end event must not be read as a plain value.
+     */
+    public function testAValidArtifactWithNonEmptyListSectionsParses(): void
+    {
+        $document = ArtifactFile::parse($this->encode($this->createArtifact()));
+
+        $this->assertCount(1, ArtifactFile::entries($document, ArtifactSection::KEYS));
+        $this->assertCount(1, ArtifactFile::entries($document, ArtifactSection::GROUPS));
+    }
+
+    public function testAValidArtifactWithEmptyListSectionsParses(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['groups'] = [];
+        $artifact['keys'] = [];
+        $artifact['keyGroupRelations'] = [];
+
+        $document = ArtifactFile::parse($this->encode($artifact));
+
+        $this->assertSame([], ArtifactFile::entries($document, ArtifactSection::GROUPS));
+        $this->assertSame([], ArtifactFile::entries($document, ArtifactSection::KEYS));
+    }
+
+    public function testASectionCarriedAsAListThenAsNullIsUnseenAndRefused(): void
+    {
+        $artifact = $this->createArtifact();
+        $json = substr($this->encode($artifact), 0, -1) . ',"groups":null}';
+
+        $this->expectException(InvalidArgumentException::class);
+
+        ArtifactFile::parse($json);
+    }
+
+    /**
      * The three per assignment columns are written only when the entry supplies them, so the parser
      * has to keep an omitted field apart from one supplied as null - which is what the model's own
      * initialized guards gate the write on.

@@ -305,6 +305,11 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             return $current;
         }
 
+        // the reader ends every list section; the section stays open until the next one begins
+        if ($event === ArtifactFileReader::END) {
+            return $current;
+        }
+
         // the section carried a plain value, not entries: as the last member it is what the
         // file says, so what an earlier copy spilled is dropped and the section is unseen
         $this->closeSection($entries, $current);
