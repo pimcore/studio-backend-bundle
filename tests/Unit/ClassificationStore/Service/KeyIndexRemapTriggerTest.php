@@ -50,8 +50,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDuplicatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriterInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactNamedEntityWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactRelationWriter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ReconcilerInterface;
@@ -61,6 +62,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\Artifac
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ConflictException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\Transfer\ArtifactFile;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
@@ -365,7 +367,7 @@ final class KeyIndexRemapTriggerTest extends Unit
 
         $this
             ->createTransferService($trigger, new ApplyReport())
-            ->importStore(self::STORE_ID, $this->createArtifactJson());
+            ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
 
         $this->assertSame([self::CLASS_ID], $this->getRemappedClassIds());
     }
@@ -381,7 +383,7 @@ final class KeyIndexRemapTriggerTest extends Unit
         try {
             $this
                 ->createTransferService($trigger, $this->createRefusedReport())
-                ->importStore(self::STORE_ID, $this->createArtifactJson());
+                ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
             $this->fail('A refused configuration cannot be applied.');
         } catch (ConflictException) {
             // the 409 is the refusal's own answer; what it must not leave behind is the remap
@@ -400,7 +402,7 @@ final class KeyIndexRemapTriggerTest extends Unit
 
         $report = $this
             ->createTransferService($trigger, $this->createRefusedReport())
-            ->applyArtifact($this->createArtifactJson(), false);
+            ->applyArtifact(ArtifactFile::write($this->createArtifactJson()), false);
 
         $this->assertTrue($report->hasConflicts());
         $this->assertSame([], $this->getRemappedClassIds());
@@ -419,7 +421,7 @@ final class KeyIndexRemapTriggerTest extends Unit
         try {
             $this
                 ->createTransferService($trigger, new ApplyReport(), $failure)
-                ->importStore(self::STORE_ID, $this->createArtifactJson());
+                ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
             $this->fail('A failing apply cannot answer with a report.');
         } catch (ElementSavingFailedException) {
             // the failure is the caller's to handle; what it must not leave behind is the remap
@@ -429,7 +431,7 @@ final class KeyIndexRemapTriggerTest extends Unit
 
         $this
             ->createTransferService($trigger, new ApplyReport())
-            ->importStore(self::STORE_ID, $this->createArtifactJson());
+            ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
 
         $this->assertSame([self::CLASS_ID], $this->getRemappedClassIds());
     }
@@ -690,7 +692,7 @@ final class KeyIndexRemapTriggerTest extends Unit
 
         $this
             ->createTransferService($trigger, new ApplyReport())
-            ->importStore(self::STORE_ID, $this->createArtifactJson());
+            ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
 
         $this->assertSame([], $this->getRemappedClassIds());
 
@@ -714,7 +716,7 @@ final class KeyIndexRemapTriggerTest extends Unit
 
         $report = $this
             ->createTransferService($trigger, $this->createRefusedReport())
-            ->applyArtifact($this->createArtifactJson(), false);
+            ->applyArtifact(ArtifactFile::write($this->createArtifactJson()), false);
 
         $this->assertTrue($report->hasConflicts());
         $this->assertSame([], $this->getRemappedClassIds());
@@ -752,7 +754,7 @@ final class KeyIndexRemapTriggerTest extends Unit
         $this->transactionActive = false;
         $report = $this
             ->createTransferService($trigger, $this->createRefusedReport())
-            ->applyArtifact($this->createArtifactJson(), false);
+            ->applyArtifact(ArtifactFile::write($this->createArtifactJson()), false);
 
         $this->assertTrue($report->hasConflicts());
 
@@ -783,7 +785,7 @@ final class KeyIndexRemapTriggerTest extends Unit
 
         $report = $this
             ->createTransferService($trigger, $this->createRefusedReport())
-            ->applyArtifact($this->createArtifactJson(), true);
+            ->applyArtifact(ArtifactFile::write($this->createArtifactJson()), true);
 
         $this->assertTrue($report->hasConflicts());
         $this->assertSame([], $this->getRemappedClassIds());
@@ -1624,7 +1626,7 @@ final class KeyIndexRemapTriggerTest extends Unit
         SearchIndexRemapTrigger $trigger,
         ?string $heldDefinition = null,
     ): ArtifactEntryWriter {
-        $parser = new ArtifactParser();
+        $parser = ArtifactFile::parser();
         $matcher = new ArtifactTargetMatcher(new InMemoryKeyLocalizationResolver());
         $diagnostics = new ApplyDiagnostics();
         $refusals = $this->makeEmpty(ApplyRefusalsInterface::class);
@@ -1640,10 +1642,8 @@ final class KeyIndexRemapTriggerTest extends Unit
         ]);
 
         return new ArtifactEntryWriter(
-            $parser,
             $matcher,
             $diagnostics,
-            $refusals,
             new ArtifactRelationWriter(
                 $parser,
                 $matcher,
@@ -1654,9 +1654,22 @@ final class KeyIndexRemapTriggerTest extends Unit
                     'createOrUpdateFromArtifact' => new KeyGroupRelation(),
                 ])
             ),
-            $this->makeEmpty(ArtifactLabelWriterInterface::class),
-            $keyRepository,
-            $trigger
+            new ArtifactNamedEntityWriter(
+                $parser,
+                $matcher,
+                $diagnostics,
+                $refusals,
+                $this->makeEmpty(ArtifactLabelWriterInterface::class)
+            ),
+            new ArtifactKeyWriter(
+                $parser,
+                $matcher,
+                $diagnostics,
+                $refusals,
+                $this->makeEmpty(ArtifactLabelWriterInterface::class),
+                $keyRepository,
+                $trigger
+            )
         );
     }
 
@@ -1677,7 +1690,7 @@ final class KeyIndexRemapTriggerTest extends Unit
         return new StoreTransferService(
             $this->makeEmpty(ArtifactBuilderInterface::class, ['stream' => []]),
             $this->makeEmpty(ArtifactDuplicatorInterface::class),
-            new ArtifactParser(),
+            ArtifactFile::parser(),
             $this->makeEmpty(KeyRelationResolverInterface::class),
             $this->makeEmpty(ReconcilerInterface::class, [
                 'apply' => function (

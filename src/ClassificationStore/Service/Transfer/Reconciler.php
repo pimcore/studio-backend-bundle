@@ -87,7 +87,12 @@ final readonly class Reconciler implements ReconcilerInterface
         bool $replace = false,
         ?Closure $onDecision = null,
     ): ApplyReport {
-        $context = new ApplyContext($dryRun, new ApplyReport(), $onDecision);
+        $context = new ApplyContext(
+            $dryRun,
+            new ApplyReport(),
+            $onDecision,
+            new ApplyLedger($document->getEntryStore())
+        );
 
         // a dry run writes nothing, so it needs nothing to roll back
         $ownTransaction = !$dryRun && !$this->connection->isTransactionActive();
@@ -105,7 +110,7 @@ final readonly class Reconciler implements ReconcilerInterface
             // a store step that conflicted left no store to write the sections into: they would read
             // as all new against store 0 and insert rows there
             if ($context->getStoreId() === null && $context->getReport()->hasConflicts()) {
-                return $this->finish($context, $ownTransaction, $mark);
+                return $this->finish($context, $document, $ownTransaction, $mark);
             }
 
             $this->holdTheGroupsOfTheStore($context);
@@ -126,31 +131,47 @@ final readonly class Reconciler implements ReconcilerInterface
             $this->writer->reconcileCollectionRelations($context, $document);
             $this->writer->reconcileKeyAssignments($context, $document);
         } catch (Throwable $e) {
-            // Throwable, not Exception: an Error has to leave the store as it was just the same
-            if ($ownTransaction && $this->connection->isTransactionActive()) {
-                $this->connection->rollBack();
-                // the rows these notes are about are gone with the rollback that just happened,
-                // which is the one case a note may be dropped rather than handed over
-                $this->searchIndexRemapTrigger->discardSince($mark);
+            try {
+                // Throwable, not Exception: an Error has to leave the store as it was just the same
+                if ($ownTransaction && $this->connection->isTransactionActive()) {
+                    $this->connection->rollBack();
+                    // the rows these notes are about are gone with the rollback that just happened,
+                    // which is the one case a note may be dropped rather than handed over
+                    $this->searchIndexRemapTrigger->discardSince($mark);
+                }
+            } finally {
+                $document->close();
             }
 
             throw $e;
         }
 
-        return $this->finish($context, $ownTransaction, $mark);
+        return $this->finish($context, $document, $ownTransaction, $mark);
     }
 
-    private function finish(ApplyContext $context, bool $ownTransaction, int $mark): ApplyReport
-    {
+    /**
+     * Ends the apply: the transaction first, and the spill after it, on every way out. The spill is
+     * session scoped, so a document left open would outlive the apply on a connection that is kept.
+     */
+    private function finish(
+        ApplyContext $context,
+        ArtifactDocument $document,
+        bool $ownTransaction,
+        int $mark,
+    ): ApplyReport {
         $report = $context->getReport();
 
-        if ($ownTransaction) {
-            if ($report->hasConflicts()) {
-                $this->connection->rollBack();
-                $this->searchIndexRemapTrigger->discardSince($mark);
-            } else {
-                $this->connection->commit();
+        try {
+            if ($ownTransaction) {
+                if ($report->hasConflicts()) {
+                    $this->connection->rollBack();
+                    $this->searchIndexRemapTrigger->discardSince($mark);
+                } else {
+                    $this->connection->commit();
+                }
             }
+        } finally {
+            $document->close();
         }
 
         return $report;
@@ -375,7 +396,7 @@ final readonly class Reconciler implements ReconcilerInterface
         $this->writer->reconcileWalkedTargets(
             $context,
             ArtifactSection::KEYS,
-            $document->getEntries(ArtifactSection::KEYS),
+            $document->getEntryStore(),
             $this->keyTargetWalks((int) $context->getStoreId()),
             function (?KeyConfig $target, array $entry) use ($context): void {
                 $this->writer->writeKey($context, $target, $entry);

@@ -23,8 +23,11 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Iden
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
+use function array_key_last;
 use function array_keys;
+use function array_slice;
 use function array_values;
+use function count;
 use function explode;
 use function json_encode;
 use function sprintf;
@@ -76,7 +79,7 @@ final class ArtifactDuplicatorTest extends Unit
         ];
 
         foreach ($expected as $section => $fresh) {
-            $entries = $duplicated->getEntries(ArtifactSection::from($section));
+            $entries = ArtifactFile::entries($duplicated, ArtifactSection::from($section));
 
             $this->assertSame([$fresh], array_keys($entries), $section);
             $this->assertSame(
@@ -94,8 +97,10 @@ final class ArtifactDuplicatorTest extends Unit
      */
     public function testACollectionRelationNamesTheRegeneratedEndpoints(): void
     {
-        $entries = $this->duplicate($this->createArtifact())
-            ->getEntries(ArtifactSection::COLLECTION_GROUP_RELATIONS);
+        $entries = ArtifactFile::entries(
+            $this->duplicate($this->createArtifact()),
+            ArtifactSection::COLLECTION_GROUP_RELATIONS
+        );
         $entry = array_values($entries)[0];
 
         $this->assertSame(
@@ -109,7 +114,7 @@ final class ArtifactDuplicatorTest extends Unit
 
     public function testAKeyAssignmentNamesTheRegeneratedGroupKeyAndSubGroup(): void
     {
-        $entries = $this->duplicate($this->createArtifact())->getEntries(ArtifactSection::KEY_GROUP_RELATIONS);
+        $entries = ArtifactFile::entries($this->duplicate($this->createArtifact()), ArtifactSection::KEY_GROUP_RELATIONS);
         $entry = array_values($entries)[0];
 
         $this->assertSame(
@@ -131,7 +136,7 @@ final class ArtifactDuplicatorTest extends Unit
         unset($artifact[ArtifactSection::KEY_GROUP_RELATIONS->value][0][ArtifactField::SUB_GROUP->value]);
 
         $entry = array_values(
-            $this->duplicate($artifact)->getEntries(ArtifactSection::KEY_GROUP_RELATIONS)
+            ArtifactFile::entries($this->duplicate($artifact), ArtifactSection::KEY_GROUP_RELATIONS)
         )[0];
 
         $this->assertArrayNotHasKey(ArtifactField::SUB_GROUP->value, $entry);
@@ -147,7 +152,7 @@ final class ArtifactDuplicatorTest extends Unit
         $artifact[ArtifactSection::KEY_GROUP_RELATIONS->value][0][ArtifactField::KEY->value] = '01NOBODY';
 
         $entry = array_values(
-            $this->duplicate($artifact)->getEntries(ArtifactSection::KEY_GROUP_RELATIONS)
+            ArtifactFile::entries($this->duplicate($artifact), ArtifactSection::KEY_GROUP_RELATIONS)
         )[0];
 
         $this->assertSame('01NOBODY', $entry[ArtifactField::KEY->value]);
@@ -171,12 +176,42 @@ final class ArtifactDuplicatorTest extends Unit
      */
     public function testAnEntryKeepsItsLabelsUnderTheFreshIdentifier(): void
     {
-        $entries = $this->duplicate($this->createArtifactWithLabels())->getEntries(ArtifactSection::GROUPS);
+        $entries = ArtifactFile::entries($this->duplicate($this->createArtifactWithLabels()), ArtifactSection::GROUPS);
 
         $this->assertSame(
             [MetadataLabelCodecInterface::TITLE_PREFIX . self::FRENCH => self::FRENCH_GROUP_TITLE],
             $entries[self::GROUP_FRESH][ArtifactField::CUSTOM_METADATA->value]
         );
+    }
+
+    /**
+     * The regenerated entries go through a spill of their own, read from the source's as a cursor:
+     * no section is held as an array while it is rewritten, and the source is given back once the
+     * duplicate is whole.
+     */
+    public function testTheRegeneratedEntriesAreWrittenThroughASpillOfTheirOwn(): void
+    {
+        $log = [];
+        $source = ArtifactFile::parse(
+            (string) json_encode($this->createArtifact(), JSON_THROW_ON_ERROR),
+            new ArtifactParser(new RecordingArtifactEntryStore(new InMemoryArtifactEntryStore(), $log))
+        );
+        $afterParse = count($log);
+
+        $duplicate = (new ArtifactDuplicator($this->makeEmpty(IdentifierGeneratorInterface::class, [
+            'generate' => static fn (): string => '01FRESH' . count($log),
+        ])))->duplicate($source);
+
+        $steps = array_slice($log, $afterParse);
+
+        // the duplicate's own spill, and the one the old-to-fresh identifiers are kept in instead of a PHP map
+        $this->assertSame(2, count(array_keys($steps, 'spill.open', true)));
+        $this->assertSame(2, count(array_keys($steps, 'spill.close', true)));
+        $this->assertSame('spill.close', $steps[array_key_last($steps)]);
+        $this->assertContains('spill.entries:groups', $steps);
+        $this->assertContains('spill.entries:keyGroupRelations', $steps);
+        $this->assertNotSame($source->getEntryStore(), $duplicate->getEntryStore());
+        $this->assertCount(1, ArtifactFile::entries($duplicate, ArtifactSection::GROUPS));
     }
 
     /**
@@ -196,7 +231,7 @@ final class ArtifactDuplicatorTest extends Unit
         );
 
         return $duplicator->duplicate(
-            (new ArtifactParser())->parse((string) json_encode($artifact, JSON_THROW_ON_ERROR))
+            ArtifactFile::parse((string) json_encode($artifact, JSON_THROW_ON_ERROR))
         );
     }
 

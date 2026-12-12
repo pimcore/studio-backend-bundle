@@ -24,6 +24,14 @@ use function sprintf;
  * decided so far, and the row ids the identifiers of the earlier sections resolved to - a relation
  * can only be written once both of its endpoints are known by id.
  *
+ * What it holds per entry of the file - the ids the identifiers resolved to and the identifiers the
+ * ids resolved to (a relation of the target names its endpoints by the identifiers their rows carry,
+ * and an adopted row carries the file's only once the adoption is written, which a dry run never does),
+ * the identifiers planned (a reference the file itself declares is valid in both modes), the identifiers
+ * skipped, and the names already answered for (a file naming two identifiers the same way is refused in
+ * both modes) - is in the {@see ApplyLedger}, not in PHP. A chunk of work announces what it will ask
+ * with {@see self::startChunk()} and {@see self::preload()}, which only saves statements.
+ *
  * @internal
  */
 final class ApplyContext
@@ -32,46 +40,15 @@ final class ApplyContext
 
     private const string CLAIM_CARRIED = 'carried';
 
-    /**
-     * @var array<string, array<string, int>>
-     */
-    private array $resolved = [];
+    private const string RESOLVED = 'resolved';
 
-    /**
-     * The same resolutions the other way round, row id to identifier, per level.
-     *
-     * A relation of the target names its endpoints by the identifiers their rows carry, and an
-     * adopted row carries the file's identifier only once the adoption has been written - which a
-     * dry run never does. Asking this instead of the row answers with the identifier the run has
-     * decided the row has, in both modes, so a dry run reports an existing relation as the update
-     * or the match it is rather than as target only and then created.
-     *
-     * @var array<string, array<int, string>>
-     */
-    private array $identifiersById = [];
+    private const string IDENTIFIER_OF = 'identifier';
 
-    /**
-     * The identifiers the run has decided will exist once it is done, whether or not it wrote a row
-     * for them. A dry run writes nothing and so resolves no new id at all, which is why a planned
-     * identifier is tracked beside the resolved ones rather than instead of them: a reference the
-     * file itself declares is valid in both modes, and only a reference that is in neither the file
-     * nor the store is the missing one apply has to refuse.
-     *
-     * @var array<string, array<string, bool>>
-     */
-    private array $planned = [];
+    private const string PLANNED = 'planned';
 
-    /**
-     * The names this run has already answered for, per level, lowercased the way the name columns
-     * are compared by the database the rows live in.
-     *
-     * A real run finds a second entry's collision in the row the first one left, so this is what a
-     * dry run has in hand instead: it writes nothing, and a file naming two identifiers the same
-     * way has to be refused in both modes rather than only once it is applied.
-     *
-     * @var array<string, array<string, string>>
-     */
-    private array $claimedNames = [];
+    private const string SKIPPED = 'skipped';
+
+    private const string NAME = 'name';
 
     /**
      * The names this run is renaming rows away from, per level: the store still holds them until the
@@ -96,14 +73,6 @@ final class ApplyContext
      */
     private array $targetDisabledKeys = [];
 
-    /**
-     * The identifiers of the entries this run skipped, per level: an entry naming one of them is
-     * skipped with it rather than refused for an endpoint that does not exist.
-     *
-     * @var array<string, array<string, bool>>
-     */
-    private array $skipped = [];
-
     private bool $storeCreated = false;
 
     private bool $targetCleared = false;
@@ -114,7 +83,51 @@ final class ApplyContext
         private readonly bool $dryRun,
         private readonly ApplyReport $report,
         private readonly ?Closure $onDecision = null,
+        private readonly ApplyLedger $ledger = new ApplyLedger(),
     ) {
+    }
+
+    /**
+     * Starts a chunk of work: what the last one noted is written out and its answers let go.
+     */
+    public function startChunk(): void
+    {
+        $this->ledger->release();
+    }
+
+    /**
+     * Reads ahead what the chunk is about to ask about a section's entries, in a few statements
+     * rather than one per question: by identifier (resolved, planned and skipped), by row id, and by
+     * name (the names already answered for).
+     *
+     * @param list<string> $identifiers
+     * @param list<int> $ids
+     * @param list<string> $names
+     */
+    public function preload(ArtifactSection $section, array $identifiers = [], array $ids = [], array $names = []): void
+    {
+        $keys = [];
+
+        foreach ($identifiers as $identifier) {
+            $keys[] = $this->ledgerKey(self::RESOLVED, $section, $identifier);
+            $keys[] = $this->ledgerKey(self::PLANNED, $section, $identifier);
+            $keys[] = $this->ledgerKey(self::SKIPPED, $section, $identifier);
+        }
+
+        foreach ($ids as $id) {
+            $keys[] = $this->ledgerKey(self::IDENTIFIER_OF, $section, (string) $id);
+        }
+
+        foreach ($names as $name) {
+            $keys[] = $this->ledgerKey(self::NAME, $section, mb_strtolower($name));
+        }
+
+        $this->ledger->warm($keys);
+    }
+
+    private function ledgerKey(string $kind, ArtifactSection $section, string $subject): string
+    {
+        return $kind . "\0" . $section->value . "\0" . $subject;
     }
 
     public function isDryRun(): bool
@@ -157,7 +170,7 @@ final class ApplyContext
      *
      * A dry run removes nothing, so the rows are still there to be read - and reading them would
      * make the two modes disagree about the one thing the dry run is asked for. What is walked is
-     * what is matched ({@see ArtifactTargetMatcherInterface::walkTargetByIdCursor()}), so the flag
+     * what is matched ({@see ArtifactTargetMatcherInterface::walkTargetChunksByIdCursor()}), so the flag
      * is what closes the walks instead, and both modes then decide the file against an empty store.
      */
     public function isTargetCleared(): bool
@@ -194,25 +207,27 @@ final class ApplyContext
 
     public function register(ArtifactSection $section, string $identifier, int $id): void
     {
-        $this->resolved[$section->value][$identifier] = $id;
-        $this->identifiersById[$section->value][$id] = $identifier;
+        $this->ledger->put($this->ledgerKey(self::RESOLVED, $section, $identifier), (string) $id);
+        $this->ledger->put($this->ledgerKey(self::IDENTIFIER_OF, $section, (string) $id), $identifier);
         $this->plan($section, $identifier);
     }
 
     public function resolve(ArtifactSection $section, string $identifier): ?int
     {
-        return $this->resolved[$section->value][$identifier] ?? null;
+        $id = $this->ledger->get($this->ledgerKey(self::RESOLVED, $section, $identifier));
+
+        return $id === null ? null : (int) $id;
     }
 
     /**
      * The identifier this run has resolved for the row, or null for a row it has not registered.
      *
-     * {@see self::$identifiersById} for why a relation reads its endpoints through this rather than
-     * off the row it was read with.
+     * A relation reads its endpoints through this rather than off the row it was read with, because
+     * an adopted row carries the file's identifier only once the adoption is written.
      */
     public function identifierOf(ArtifactSection $section, int $id): ?string
     {
-        return $this->identifiersById[$section->value][$id] ?? null;
+        return $this->ledger->get($this->ledgerKey(self::IDENTIFIER_OF, $section, (string) $id));
     }
 
     /**
@@ -220,7 +235,7 @@ final class ApplyContext
      */
     public function plan(ArtifactSection $section, string $identifier): void
     {
-        $this->planned[$section->value][$identifier] = true;
+        $this->ledger->put($this->ledgerKey(self::PLANNED, $section, $identifier), '1');
     }
 
     /**
@@ -228,17 +243,17 @@ final class ApplyContext
      */
     public function isKnown(ArtifactSection $section, string $identifier): bool
     {
-        return $this->planned[$section->value][$identifier] ?? false;
+        return $this->ledger->get($this->ledgerKey(self::PLANNED, $section, $identifier)) !== null;
     }
 
     public function skip(ArtifactSection $section, string $identifier): void
     {
-        $this->skipped[$section->value][$identifier] = true;
+        $this->ledger->put($this->ledgerKey(self::SKIPPED, $section, $identifier), '1');
     }
 
     public function isSkipped(ArtifactSection $section, string $identifier): bool
     {
-        return $this->skipped[$section->value][$identifier] ?? false;
+        return $this->ledger->get($this->ledgerKey(self::SKIPPED, $section, $identifier)) !== null;
     }
 
     /**
@@ -250,14 +265,14 @@ final class ApplyContext
      */
     public function claimName(ArtifactSection $section, string $name, bool $carried = false): bool
     {
-        $claim = mb_strtolower($name);
-        $held = $this->claimedNames[$section->value][$claim] ?? null;
+        $claim = $this->ledgerKey(self::NAME, $section, mb_strtolower($name));
+        $held = $this->ledger->get($claim);
 
         if ($held !== null) {
             return $carried && $held === self::CLAIM_CARRIED;
         }
 
-        $this->claimedNames[$section->value][$claim] = $carried ? self::CLAIM_CARRIED : self::CLAIM_WRITTEN;
+        $this->ledger->put($claim, $carried ? self::CLAIM_CARRIED : self::CLAIM_WRITTEN);
 
         return true;
     }

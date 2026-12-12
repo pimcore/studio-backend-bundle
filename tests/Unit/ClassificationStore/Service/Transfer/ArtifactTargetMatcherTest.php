@@ -17,15 +17,24 @@ use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyContext;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ApplyReport;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactAssignmentEntry;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryStoreInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactKeyEntry;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactTargetMatcher;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ScopedKeyAssignment;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\InMemoryKeyLocalizationResolver;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use function array_fill;
+use function array_filter;
+use function array_map;
+use function array_merge;
+use function count;
 use function iterator_to_array;
+use function min;
+use function range;
+use function str_starts_with;
 
 /**
  * The half of an apply that decides nothing: which row an entry describes, whether that row
@@ -55,15 +64,15 @@ final class ArtifactTargetMatcherTest extends Unit
      */
     public function testARowWithAnIdentifierIsMatchedByItAlone(): void
     {
-        $matcher = $this->createTargetMatcher();
-        $entries = [self::IDENTIFIER => ['name' => self::NAME]];
-        $byName = $matcher->indexByName($entries, 'name');
+        $entries = $this->createEntries([self::IDENTIFIER => ['name' => self::NAME]]);
 
-        $this->assertSame(
-            self::IDENTIFIER,
-            $matcher->matchEntryKey($entries, $byName, self::IDENTIFIER, 'Another name')
-        );
-        $this->assertNull($matcher->matchEntryKey($entries, $byName, '01OTHER', self::NAME));
+        $matched = $this->createTargetMatcher()->matchEntries($entries, ArtifactSection::GROUPS, [
+            $this->createNamedGroup(1, self::IDENTIFIER, 'Another name'),
+            $this->createNamedGroup(2, '01OTHER', self::NAME),
+        ]);
+
+        $this->assertSame(self::IDENTIFIER, $matched[0]?->getEntryKey());
+        $this->assertNull($matched[1]);
     }
 
     /**
@@ -72,33 +81,35 @@ final class ArtifactTargetMatcherTest extends Unit
      */
     public function testARowWithoutAnIdentifierIsMatchedByNameCaseInsensitively(): void
     {
-        $matcher = $this->createTargetMatcher();
-        $entries = [self::IDENTIFIER => ['name' => self::NAME]];
-        $byName = $matcher->indexByName($entries, 'name');
+        $entries = $this->createEntries([self::IDENTIFIER => ['name' => self::NAME]]);
 
-        $this->assertSame(self::IDENTIFIER, $matcher->matchEntryKey($entries, $byName, null, 'MEASUREMENTS'));
-        $this->assertNull($matcher->matchEntryKey($entries, $byName, null, 'Logistics'));
+        $matched = $this->createTargetMatcher()->matchEntries($entries, ArtifactSection::GROUPS, [
+            $this->createNamedGroup(1, null, 'MEASUREMENTS'),
+            $this->createNamedGroup(2, null, 'Logistics'),
+        ]);
+
+        $this->assertSame(self::IDENTIFIER, $matched[0]?->getEntryKey());
+        $this->assertNull($matched[1]);
     }
 
     /**
-     * The index answers with one entry per name, and a value that is not a name at all is no entry
-     * of it.
+     * A name answers with one entry, the first in the file, and a value that is not a name at all
+     * is no entry of it.
      */
-    public function testTheNameIndexKeepsTheFirstEntryAndSkipsWhatIsNotAName(): void
+    public function testTheNameLookupKeepsTheFirstEntryAndSkipsWhatIsNotAName(): void
     {
-        $matcher = $this->createTargetMatcher();
+        $entries = $this->createEntries([
+            'first' => ['name' => self::NAME],
+            'second' => ['name' => 'measurements'],
+            'third' => ['name' => null],
+            'fourth' => [],
+        ]);
 
-        $byName = $matcher->indexByName(
-            [
-                'first' => ['name' => self::NAME],
-                'second' => ['name' => 'measurements'],
-                'third' => ['name' => null],
-                'fourth' => [],
-            ],
-            'name'
-        );
+        $matched = $this->createTargetMatcher()->matchEntries($entries, ArtifactSection::GROUPS, [
+            $this->createNamedGroup(1, null, 'MEASUREMENTS'),
+        ]);
 
-        $this->assertSame(['measurements' => 'first'], $byName);
+        $this->assertSame('first', $matched[0]?->getEntryKey());
     }
 
     /**
@@ -114,7 +125,7 @@ final class ArtifactTargetMatcherTest extends Unit
             return [];
         };
 
-        $walked = iterator_to_array(($this->createTargetMatcher())->walkTargetByIdCursor(
+        $walked = iterator_to_array(($this->createTargetMatcher())->walkTargetChunksByIdCursor(
             $this->createContext(null),
             $walk
         ));
@@ -136,12 +147,51 @@ final class ArtifactTargetMatcherTest extends Unit
             return $afterId === 0 ? $this->createGroups($limit) : [$this->createGroup(9_000)];
         };
 
-        $walked = iterator_to_array(
-            ($this->createTargetMatcher())->walkTargetByIdCursor($this->createContext(1), $walk)
-        );
+        $walked = array_merge(...iterator_to_array(
+            ($this->createTargetMatcher())->walkTargetChunksByIdCursor($this->createContext(1), $walk)
+        ));
 
         $this->assertCount(self::CHUNK_SIZE + 1, $walked);
         $this->assertSame([0, self::CHUNK_SIZE], $chunks);
+    }
+
+    /**
+     * The spill is asked once per walked chunk and never once per row: for N rows the lookups
+     * follow N / C, whatever C the walk is given.
+     *
+     * @dataProvider chunkSizeProvider
+     */
+    public function testTheSpillLookupsFollowTheChunkCountAndNotTheRowCount(int $chunkSize, int $lookups): void
+    {
+        $rows = 450;
+        $log = [];
+        $spill = new RecordingArtifactEntryStore(new InMemoryArtifactEntryStore(), $log);
+        $matcher = new ArtifactTargetMatcher($this->keyLocalizationResolver, $chunkSize);
+        $walk = fn (int $afterId, int $limit): array => array_map(
+            fn (int $id): GroupConfig => $this->createNamedGroup($id, '01G' . $id, 'Group'),
+            $afterId >= $rows ? [] : range($afterId + 1, min($afterId + $limit, $rows))
+        );
+        $walked = 0;
+
+        foreach ($matcher->walkTargetChunksByIdCursor($this->createContext(1), $walk) as $targets) {
+            $walked += count($targets);
+            $matcher->matchEntries($spill, ArtifactSection::GROUPS, $targets);
+        }
+
+        $this->assertSame($rows, $walked);
+        $this->assertCount($lookups, array_filter($log, static fn (string $call): bool => str_starts_with($call, 'spill.findByKeys')));
+        $this->assertSame([], array_filter($log, static fn (string $call): bool => str_starts_with($call, 'spill.findByNames')));
+    }
+
+    /**
+     * @return array<string, array{0: int, 1: int}>
+     */
+    public static function chunkSizeProvider(): array
+    {
+        return [
+            'a chunk of 50' => [50, 9],
+            'a chunk of 200' => [200, 3],
+        ];
     }
 
     /**
@@ -158,9 +208,9 @@ final class ArtifactTargetMatcherTest extends Unit
             return $after === null ? $this->createAssignments($limit) : [];
         };
 
-        $walked = iterator_to_array(
-            ($this->createTargetMatcher())->walkTargetByRowCursor($this->createContext(1), $walk)
-        );
+        $walked = array_merge(...iterator_to_array(
+            ($this->createTargetMatcher())->walkTargetChunksByRowCursor($this->createContext(1), $walk)
+        ));
 
         $this->assertCount(self::CHUNK_SIZE, $walked);
         $this->assertSame([null, '01KEY' . (self::CHUNK_SIZE - 1)], $cursors);
@@ -365,6 +415,33 @@ final class ArtifactTargetMatcherTest extends Unit
         $this->assertSame('Sizes', $matcher->readNullableString(['description' => 'Sizes'], 'description'));
         $this->assertNull($matcher->readNullableString(['description' => null], 'description'));
         $this->assertNull($matcher->readNullableString([], 'description'));
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $entries
+     */
+    private function createEntries(array $entries): ArtifactEntryStoreInterface
+    {
+        $store = new InMemoryArtifactEntryStore();
+
+        foreach ($entries as $entryKey => $entry) {
+            $store->add(ArtifactSection::GROUPS, $entryKey, $entry['name'] ?? null, $entry);
+        }
+
+        return $store;
+    }
+
+    private function createNamedGroup(int $id, ?string $identifier, string $name): GroupConfig
+    {
+        $group = new GroupConfig();
+        $group->setId($id);
+        if ($identifier !== null) {
+            $group->setIdentifier($identifier);
+        }
+
+        $group->setName($name);
+
+        return $group;
     }
 
     private function createContext(?int $storeId): ApplyContext

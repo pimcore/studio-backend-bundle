@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDuplicatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryMapper;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryMapperInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryStoreInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParserInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGenerator;
@@ -40,6 +41,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Stor
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\StoreMemberPurgerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\StoreTransferService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\StoreTransferServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\TemporaryTableArtifactEntryStore;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
 use ReflectionClass;
 use Symfony\Component\Config\FileLocator;
@@ -80,6 +82,7 @@ final class ConfigurationTransferWiringTest extends Unit
         $bindings = [
             ArtifactEntryMapperInterface::class => ArtifactEntryMapper::class,
             ArtifactBuilderInterface::class => ArtifactBuilder::class,
+            ArtifactEntryStoreInterface::class => TemporaryTableArtifactEntryStore::class,
             ArtifactParserInterface::class => ArtifactParser::class,
             IdentifierGeneratorInterface::class => IdentifierGenerator::class,
             ArtifactDuplicatorInterface::class => ArtifactDuplicator::class,
