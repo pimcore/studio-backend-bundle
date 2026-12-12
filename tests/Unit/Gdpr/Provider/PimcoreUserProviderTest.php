@@ -19,6 +19,7 @@ use Pimcore;
 use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Gdpr\Provider\PimcoreUserProvider;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\User;
@@ -32,12 +33,25 @@ final class PimcoreUserProviderTest extends Unit
 {
     private ?KernelInterface $previousKernel = null;
 
+    /** @var string[] */
+    private array $executedSql = [];
+
     protected function _before(): void
     {
         $this->previousKernel = Pimcore::getKernel();
 
+        $this->executedSql = [];
         $connection = $this->createMock(Connection::class);
-        $connection->method('fetchAllAssociative')->willReturn([]);
+        $connection->method('fetchAllAssociative')->willReturnCallback(
+            function (string $sql): array {
+                $this->executedSql[] = $sql;
+
+                return [];
+            }
+        );
+        $connection->method('fetchOne')->willReturn(0);
+        $connection->method('quoteIdentifier')->willReturnArgument(0);
+        $connection->method('quote')->willReturnArgument(0);
 
         $container = new Container();
         $container->set('doctrine.dbal.default_connection', $connection);
@@ -106,6 +120,22 @@ final class PimcoreUserProviderTest extends Unit
     {
         $this->expectException(NotFoundException::class);
         $this->createProvider(null, true)->getSingleItemForDownload(999);
+    }
+
+    public function testSearchExcludesAdminsForNonAdminCaller(): void
+    {
+        $this->createProvider(null, false)->findData(new FilterParameter());
+
+        $this->assertNotEmpty($this->executedSql);
+        $this->assertMatchesRegularExpression('/admin.{0,2}\s*=\s*0/', $this->executedSql[0]);
+    }
+
+    public function testSearchDoesNotRestrictAdminCaller(): void
+    {
+        $this->createProvider(null, true)->findData(new FilterParameter());
+
+        $this->assertNotEmpty($this->executedSql);
+        $this->assertDoesNotMatchRegularExpression('/admin.{0,2}\s*=\s*0/', $this->executedSql[0]);
     }
 
     private function createTarget(bool $admin): User
