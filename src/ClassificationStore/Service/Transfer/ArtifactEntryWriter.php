@@ -113,10 +113,11 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
             foreach ($this->matcher->walkTargetChunksByIdCursor($context, $walk) as $targets) {
                 $claims = [];
                 $found = $this->matcher->matchEntries($entries, $section, $targets);
-                $this->startChunk($context, $section, array_map(
+                $foundEntries = array_map(
                     static fn (?ArtifactStoredEntry $stored): ?array => $stored?->getEntry(),
                     $found
-                ));
+                );
+                $this->startChunk($context, $section, $foundEntries);
 
                 foreach ($targets as $position => $target) {
                     $entry = $this->claimEntry($found[$position], $target, $claims, $reportUnmatched);
@@ -146,8 +147,12 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
     /**
      * @param list<array<string, mixed>> $remainder
      */
-    private function writeRemainder(ApplyContext $context, ArtifactSection $section, array $remainder, Closure $write): void
-    {
+    private function writeRemainder(
+        ApplyContext $context,
+        ArtifactSection $section,
+        array $remainder,
+        Closure $write,
+    ): void {
         $this->startChunk($context, $section, $remainder);
 
         foreach ($remainder as $entry) {

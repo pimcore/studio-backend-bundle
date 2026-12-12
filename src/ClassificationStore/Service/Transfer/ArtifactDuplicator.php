@@ -181,6 +181,34 @@ final readonly class ArtifactDuplicator implements ArtifactDuplicatorInterface
         ArtifactEntryStoreInterface $regenerated,
         array $chunk,
     ): void {
+        $fresh = $this->regeneratedReferences($regenerated, $references, $chunk);
+
+        foreach ($chunk as $entry) {
+            foreach ($references as $field => $target) {
+                // a field the entry leaves out stays left out: supplying it is what makes a write of it
+                if (array_key_exists($field, $entry) && is_string($entry[$field])
+                    && isset($fresh[$field][$entry[$field]])) {
+                    $entry[$field] = $fresh[$field][$entry[$field]]->getEntry()[ArtifactField::IDENTIFIER->value];
+                }
+            }
+
+            $this->spill($duplicate, $section, $this->buildEntryKey($entry, $entryKeyFields), null, $entry);
+        }
+    }
+
+    /**
+     * What each referencing field of the chunk was regenerated to, one lookup per field.
+     *
+     * @param array<string, ArtifactSection> $references
+     * @param list<array<string, mixed>> $chunk
+     *
+     * @return array<string, array<string, ArtifactStoredEntry>>
+     */
+    private function regeneratedReferences(
+        ArtifactEntryStoreInterface $regenerated,
+        array $references,
+        array $chunk,
+    ): array {
         $fresh = [];
 
         foreach ($references as $field => $target) {
@@ -194,17 +222,7 @@ final readonly class ArtifactDuplicator implements ArtifactDuplicatorInterface
             $fresh[$field] = $named === [] ? [] : $regenerated->findByKeys($target, $named);
         }
 
-        foreach ($chunk as $entry) {
-            foreach ($references as $field => $target) {
-                // a field the entry leaves out stays left out: supplying it is what makes a write of it
-                if (array_key_exists($field, $entry) && is_string($entry[$field])
-                    && isset($fresh[$field][$entry[$field]])) {
-                    $entry[$field] = $fresh[$field][$entry[$field]]->getEntry()[ArtifactField::IDENTIFIER->value];
-                }
-            }
-
-            $this->spill($duplicate, $section, $this->buildEntryKey($entry, $entryKeyFields), null, $entry);
-        }
+        return $fresh;
     }
 
     /**

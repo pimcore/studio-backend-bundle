@@ -55,7 +55,9 @@ final class ApplyLedger
             return null;
         }
 
-        return $this->cache[$key] = $this->spill->recall([$key])[$key] ?? null;
+        $this->cache[$key] = $this->spill->recall([$key])[$key] ?? null;
+
+        return $this->cache[$key];
     }
 
     public function put(string $key, string $value): void

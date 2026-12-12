@@ -53,6 +53,8 @@ final readonly class ArtifactParser implements ArtifactParserInterface
         ],
     ];
 
+    private const string NO_STORE_ENTRY = 'The configuration file carries no store entry.';
+
     private const string REQUIRED_STRING = 'a non empty string';
 
     private const string OPTIONAL_STRING = 'a string or null';
@@ -236,9 +238,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
         try {
             foreach ((new ArtifactFileReader())->read($path) as [$member, $event, $value]) {
                 if ($event === ArtifactFileReader::DOCUMENT) {
-                    throw new InvalidArgumentException(is_array($value)
-                        ? 'The configuration file carries no store entry.'
-                        : 'The configuration file does not carry an artifact.');
+                    throw $this->notAnArtifact($value);
                 }
 
                 $section = ArtifactSection::tryFrom($member);
@@ -254,13 +254,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
                 }
 
                 if ($event === ArtifactFileReader::BEGIN) {
-                    $this->closeSection($entries, $current);
-
-                    // a section carried twice is read as json_decode reads it: the later copy replaces the earlier
-                    if (isset($seen[$member])) {
-                        $entries->clearSection($section);
-                    }
-
+                    $this->beginSection($entries, $current, $section, isset($seen[$member]));
                     $current = $section;
                     $seen[$member] = true;
                 } elseif ($event === ArtifactFileReader::ELEMENT) {
@@ -274,16 +268,10 @@ final readonly class ArtifactParser implements ArtifactParserInterface
         }
 
         if ($store === null) {
-            throw new InvalidArgumentException('The configuration file carries no store entry.');
+            throw new InvalidArgumentException(self::NO_STORE_ENTRY);
         }
 
-        foreach (ArtifactSection::cases() as $section) {
-            if ($section !== ArtifactSection::STORE && !isset($seen[$section->value])) {
-                throw new InvalidArgumentException(
-                    sprintf('The configuration file carries no "%s" section.', $section->value)
-                );
-            }
-        }
+        $this->assertEverySectionSeen($seen);
 
         return new ArtifactDocument(
             $this->requireString($store, ArtifactField::IDENTIFIER->value, ArtifactSection::STORE->value),
@@ -291,6 +279,47 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             $this->readNullableString($store, ArtifactField::DESCRIPTION->value),
             $entries
         );
+    }
+
+    private function notAnArtifact(mixed $value): InvalidArgumentException
+    {
+        return new InvalidArgumentException(
+            is_array($value) ? self::NO_STORE_ENTRY : 'The configuration file does not carry an artifact.'
+        );
+    }
+
+    /**
+     * A section carried twice is read as json_decode reads it: the later copy replaces the earlier.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function beginSection(
+        ArtifactEntryStoreInterface $entries,
+        ?ArtifactSection $current,
+        ArtifactSection $section,
+        bool $carriedBefore,
+    ): void {
+        $this->closeSection($entries, $current);
+
+        if ($carriedBefore) {
+            $entries->clearSection($section);
+        }
+    }
+
+    /**
+     * @param array<string, true> $seen
+     *
+     * @throws InvalidArgumentException
+     */
+    private function assertEverySectionSeen(array $seen): void
+    {
+        foreach (ArtifactSection::cases() as $section) {
+            if ($section !== ArtifactSection::STORE && !isset($seen[$section->value])) {
+                throw new InvalidArgumentException(
+                    sprintf('The configuration file carries no "%s" section.', $section->value)
+                );
+            }
+        }
     }
 
     /**
@@ -317,7 +346,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     {
         // a store member that is an array arrives as its begin and elements, never as a value
         if ($event !== ArtifactFileReader::VALUE || !is_array($store)) {
-            throw new InvalidArgumentException('The configuration file carries no store entry.');
+            throw new InvalidArgumentException(self::NO_STORE_ENTRY);
         }
 
         $this->assertEntryShape($store, ArtifactSection::STORE);
