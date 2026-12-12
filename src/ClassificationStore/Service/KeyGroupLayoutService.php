@@ -21,6 +21,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\LayoutParameter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\VariantLayout;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField;
@@ -61,6 +62,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         private ProvidedOptionNarrowerInterface $providedOptionNarrower,
         private OptionLabelLocalizerInterface $optionLabelLocalizer,
         private LoggerInterface $logger,
+        private GroupTitleResolverInterface $groupTitleResolver,
     ) {
     }
 
@@ -191,6 +193,10 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         $labels = $this->resolveKeyLabels($key, $definition);
         $title = $labels->getTitle();
         $description = $labels->getDescription();
+        $groupTitle = $this->groupTitleResolver->resolve(
+            $groupId,
+            $this->labelLanguageResolver->getLabelLanguage()
+        );
 
         return new KeyLayout(
             id: $key->getKeyId(),
@@ -206,6 +212,8 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
             titleTranslated: $title->isFromLabelRow(),
             descriptionTranslated: $description->isFromLabelRow(),
             tooltipTranslated: $labels->isTooltipTranslated(),
+            groupTitle: $groupTitle->getValue(),
+            groupTitleTranslated: $groupTitle->isFromLabelRow(),
         );
     }
 

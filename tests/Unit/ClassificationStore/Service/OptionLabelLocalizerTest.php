@@ -434,7 +434,8 @@ final class OptionLabelLocalizerTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $localizer,
-            new NullLogger()
+            new NullLogger(),
+            $this->createGroupTitleResolver()
         );
 
         return $service->getLayoutDefinition($relation, self::FIELD_NAME, $object);

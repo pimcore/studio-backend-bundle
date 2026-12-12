@@ -15,9 +15,12 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Serv
 
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolver;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolver;
@@ -197,6 +200,25 @@ trait LabelResolverMockTrait
         return new KeyTitleResolver(
             $keyConfigResolver,
             $this->createLabelResolver($labels, $labelsByEntityType)
+        );
+    }
+
+    /**
+     * @param array<int, GroupConfig> $groupConfigs group id => configuration; any other id resolves to null
+     * @param array<string, array<int, array<string, string>>> $labelsByEntityType
+     */
+    private function createGroupTitleResolver(
+        array $groupConfigs = [],
+        array $labelsByEntityType = []
+    ): GroupTitleResolverInterface {
+        $groupConfigResolver = $this->createMock(GroupConfigResolverInterface::class);
+        $groupConfigResolver
+            ->method('getById')
+            ->willReturnCallback(static fn (int $groupId): ?GroupConfig => $groupConfigs[$groupId] ?? null);
+
+        return new GroupTitleResolver(
+            $groupConfigResolver,
+            $this->createLabelResolver([], $labelsByEntityType)
         );
     }
 

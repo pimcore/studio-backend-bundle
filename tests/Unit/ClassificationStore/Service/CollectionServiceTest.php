@@ -310,13 +310,15 @@ final class CollectionServiceTest extends Unit
                 new KeyQualifierResolver($serviceResolver),
                 new ProvidedOptionNarrower(),
                 $this->createOptionLabelLocalizer(),
-                new NullLogger()
+                new NullLogger(),
+                $this->createGroupTitleResolver()
             ),
             $this->createGroupLayoutHydrator(),
             $this->createMock(ClassDefinitionResolverInterface::class),
             $this->createSubGroupLayoutResolver($this->createMock(SubGroupRepositoryInterface::class)),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             $this->createKeyTitleResolver($keyConfigs),
+            $this->createGroupTitleResolver(),
         );
     }
 
