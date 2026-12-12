@@ -30,17 +30,31 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Collection\ColumnCollection;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ExportViewAccessTrait;
 use Pimcore\Bundle\StudioBackendBundle\Version\Schema\DataObjectVersion;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
+use Pimcore\Model\Asset\Image as AssetImage;
 use Pimcore\Model\DataObject as DataObjectModel;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\EqualComparisonInterface;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Hotspotimage as HotspotimageDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Image as ImageDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyObjectRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToOneRelation;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\Hotspotimage as HotspotimageData;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
+use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\Element\Service as ElementService;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version as DataObjectVersionModel;
 use Pimcore\Normalizer\NormalizerInterface;
+use ReflectionMethod;
 use function array_key_exists;
+use function is_array;
 
 /**
  * @internal
@@ -48,6 +62,7 @@ use function array_key_exists;
 final readonly class DataService implements DataServiceInterface
 {
     use ValidateObjectDataTrait;
+    use ExportViewAccessTrait;
 
     public function __construct(
         private ClassDefinitionResolverInterface $classDefinitionResolver,
@@ -264,10 +279,80 @@ final readonly class DataService implements DataServiceInterface
             $dataObject = $contextData->getContextObject();
         }
 
-        return $fieldDefinition->getForCsvExport(
-            $dataObject,
-            $contextData ? $contextData->getLegacyParameters() : []
-        );
+        $params = $contextData ? $contextData->getLegacyParameters() : [];
+        $user = $contextData?->getUser();
+        if ($user !== null && $this->isElementReferenceField($fieldDefinition)) {
+            return $this->getRestrictedReferenceExportValue($fieldDefinition, $dataObject, $params, $user);
+        }
+
+        return $fieldDefinition->getForCsvExport($dataObject, $params);
+    }
+
+    private function isElementReferenceField(Data $fieldDefinition): bool
+    {
+        return $fieldDefinition instanceof ManyToOneRelation ||
+            $fieldDefinition instanceof ManyToManyRelation ||
+            $fieldDefinition instanceof ManyToManyObjectRelation ||
+            $fieldDefinition instanceof ImageDefinition ||
+            $fieldDefinition instanceof HotspotimageDefinition;
+    }
+
+    /**
+     * Same format as core getForCsvExport(), but elements the export user may not view are written as id only
+     * (GHSA-pg5f-74vr-w237). Paths always start with '/', so the placeholder is unambiguous.
+     */
+    private function getRestrictedReferenceExportValue(
+        Data $fieldDefinition,
+        mixed $dataObject,
+        array $params,
+        UserInterface $user
+    ): string {
+        // read the value exactly like core getForCsvExport() does (contexts, localized fields, injected data)
+        $data = (new ReflectionMethod($fieldDefinition, 'getDataFromObjectParam'))
+            ->invoke($fieldDefinition, $dataObject, $params);
+
+        if ($fieldDefinition instanceof HotspotimageDefinition) {
+            $image = $data instanceof HotspotimageData ? $data->getImage() : null;
+            if (!$image instanceof AssetImage) {
+                return '';
+            }
+
+            return $this->isViewableForExport($image, $user)
+                ? $image->getFrontendFullPath()
+                : (string) $image->getId();
+        }
+
+        $withType = $fieldDefinition instanceof ManyToOneRelation ||
+            $fieldDefinition instanceof ManyToManyRelation;
+
+        if ($fieldDefinition instanceof ManyToOneRelation || $fieldDefinition instanceof ImageDefinition) {
+            return $data instanceof ElementInterface ? $this->getElementExportValue($data, $withType, $user) : '';
+        }
+
+        if (!is_array($data)) {
+            return '';
+        }
+
+        $values = [];
+        foreach ($data as $item) {
+            $element = $item instanceof ElementMetadata || $item instanceof ObjectMetadata
+                ? $item->getElement()
+                : $item;
+            if ($element instanceof ElementInterface) {
+                $values[] = $this->getElementExportValue($element, $withType, $user);
+            }
+        }
+
+        return implode(',', $values);
+    }
+
+    private function getElementExportValue(ElementInterface $element, bool $withType, UserInterface $user): string
+    {
+        $value = $this->isViewableForExport($element, $user)
+            ? $element->getRealFullPath()
+            : (string) $element->getId();
+
+        return $withType ? ElementService::getElementType($element) . ':' . $value : $value;
     }
 
     private function removeEmptyValues(array $previewFields): array

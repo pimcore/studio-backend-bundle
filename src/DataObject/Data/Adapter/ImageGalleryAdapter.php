@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInter
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Asset\SubTypes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ExportViewAccessTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Hotspotimage;
 use Pimcore\Model\DataObject\ClassDefinition\Data\ImageGallery;
@@ -41,6 +42,7 @@ final readonly class ImageGalleryAdapter implements
     DataExportInterface
 {
     use ValidateObjectDataTrait;
+    use ExportViewAccessTrait;
 
     public function __construct(
         private HotspotImageAdapter $hotspotImageAdapter,
@@ -143,11 +145,19 @@ final readonly class ImageGalleryAdapter implements
             return '';
         }
 
-        $items = $data->getItems();
-        $paths = array_map(
-            static fn ($item) => $item->getImage()?->getFrontendFullPath(),
-            $items
-        );
+        $user = $contextData?->getUser();
+        $paths = [];
+        foreach ($data->getItems() as $item) {
+            $image = $item->getImage();
+            if ($image === null) {
+                continue;
+            }
+
+            // id only for images the export user may not view (GHSA-pg5f-74vr-w237)
+            $paths[] = $user === null || $this->isViewableForExport($image, $user)
+                ? $image->getFrontendFullPath()
+                : (string) $image->getId();
+        }
 
         return implode(', ', array_filter($paths));
     }
