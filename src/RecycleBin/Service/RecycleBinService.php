@@ -141,7 +141,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
 
         $storedElement = $this->getStoredElement($item);
         $this->validateParentPermission($storedElement, $user);
-        $this->validateStoredElementNoLongerExists($item, $storedElement);
+        $this->validateStoredElementNoLongerExists($id, $item->getType(), $storedElement);
 
         try {
             $this->synchronousProcessing->enable();
@@ -198,14 +198,17 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
      *
      * @throws EnvironmentException
      */
-    private function validateStoredElementNoLongerExists(Item $item, ElementInterface $element): void
-    {
+    private function validateStoredElementNoLongerExists(
+        int $itemId,
+        string $elementType,
+        ElementInterface $element
+    ): void {
         $elementId = $element->getId();
-        if ($elementId !== null && $this->elementExists($item->getType(), $elementId)) {
+        if ($elementId !== null && $this->elementExists($elementType, $elementId)) {
             throw new EnvironmentException(
                 sprintf(
                     'Recycle bin item %s cannot be restored, because element %s still exists',
-                    $item->getId(),
+                    $itemId,
                     $elementId
                 ),
                 HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value
@@ -213,7 +216,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         }
 
         foreach ($this->getStoredChildren($element) as $child) {
-            $this->validateStoredElementNoLongerExists($item, $child);
+            $this->validateStoredElementNoLongerExists($itemId, $elementType, $child);
         }
     }
 
