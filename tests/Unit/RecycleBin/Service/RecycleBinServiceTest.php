@@ -30,6 +30,8 @@ use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\JobServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RecycleBinService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Model\Document\Listing as DocumentListing;
+use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin\Item;
 use Pimcore\Model\UserInterface;
@@ -303,6 +305,42 @@ final class RecycleBinServiceTest extends Unit
             elementService: $elementService,
         );
 
+        $service->restoreItem(7, $this->makeEmpty(UserInterface::class));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreItemRefusedWhenStoredChildStillExists(): void
+    {
+        $parent = $this->make(Page::class);
+        $child = $this->make(Page::class, ['getId' => 6, 'getChildren' => (new DocumentListing())->setDocuments([])]);
+        $element = $this->make(Page::class, [
+            'getId' => 5,
+            'getParent' => $parent,
+            'getChildren' => (new DocumentListing())->setDocuments([$child]),
+        ]);
+        $item = $this->make(Item::class, [
+            'getElement' => $element,
+            'getType' => 'document',
+            'restore' => Expected::never(),
+        ]);
+        $elementService = $this->makeEmpty(ElementServiceInterface::class, [
+            'getElementById' => function (string $type, int $id) {
+                if ($id === 6) {
+                    return $this->makeEmpty(ElementInterface::class, ['getId' => 6]);
+                }
+
+                throw new NotFoundException($type, $id);
+            },
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
+            elementService: $elementService,
+        );
+
+        $this->expectException(EnvironmentException::class);
         $service->restoreItem(7, $this->makeEmpty(UserInterface::class));
     }
 
