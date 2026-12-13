@@ -130,6 +130,8 @@ final class ElementDeleteServiceTest extends Unit
             'isAllowed' => $allowed,
             'isLocked' => $locked,
             'getId' => 1,
+            // Item::save() reads the real full path first: it must never be reached (no recycle bin write).
+            'getRealFullPath' => Expected::never(),
         ]);
     }
 
