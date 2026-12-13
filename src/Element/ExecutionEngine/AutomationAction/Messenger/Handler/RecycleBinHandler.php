@@ -20,11 +20,15 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDeleteServiceInter
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\AutomationAction\AbstractHandler;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Model\AbortActionData;
+use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Trait\HandlerProgressTrait;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\PublishServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\UserTopicServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Element\ElementDescriptor;
+use Pimcore\Model\User;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use function ucfirst;
 
 /**
  * @internal
@@ -71,6 +75,31 @@ final class RecycleBinHandler extends AbstractHandler
             $user,
             $this->elementService
         );
+
+        // A snapshot must only be written for an element the user may actually delete.
+        /** @var User $user because of the core method */
+        if (!$element->isAllowed(ElementPermissions::DELETE_PERMISSION, $user)) {
+            $this->abort($this->getAbortData(
+                Config::ELEMENT_PERMISSION_MISSING_MESSAGE->value,
+                [
+                    'userId' => $user->getId(),
+                    'permission' => ElementPermissions::DELETE_PERMISSION,
+                    'type' => ucfirst($subject->getType()),
+                    'id' => $subject->getId(),
+                ],
+            ));
+        }
+
+        if ($element->isLocked()) {
+            $this->abort($this->getAbortData(
+                Config::ELEMENT_LOCKED_MESSAGE->value,
+                [
+                    'type' => ucfirst($subject->getType()),
+                    'id' => $subject->getId(),
+                ],
+            ));
+        }
+
         $this->elementDeleteService->addElementToRecycleBin($element, $user);
 
         $this->updateProgress(

@@ -69,6 +69,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
             $elementParameters->getId(),
             $user
         );
+        $this->validateDeletePermission($element, $user);
         if (!$this->elementService->hasElementChildren($element)) {
             $this->addElementToRecycleBin($element, $user);
             $this->deleteParentElement($element, $user);
@@ -153,21 +154,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         UserInterface $user,
         bool $skipChildrenCheck = false
     ): void {
-
-        /** @var User $user because of the core method */
-        if (!$element->isAllowed(ElementPermissions::DELETE_PERMISSION, $user)) {
-            throw new ForbiddenException(
-                sprintf(
-                    'Missing %s permission on target element %s',
-                    ElementPermissions::DELETE_PERMISSION,
-                    $element->getId()
-                )
-            );
-        }
-
-        if ($element->isLocked()) {
-            throw new ForbiddenException(sprintf('Element %s is locked', $element->getId()));
-        }
+        $this->validateDeletePermission($element, $user);
 
         if (!$skipChildrenCheck && $this->elementService->hasElementChildren($element)) {
             throw new EnvironmentException('Element has existing children');
@@ -206,8 +193,32 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         );
     }
 
+    /**
+     * Must run before a recycle bin item is written, so a refused delete leaves no snapshot of a live element.
+     *
+     * @throws ForbiddenException
+     */
+    private function validateDeletePermission(ElementInterface $element, UserInterface $user): void
+    {
+        /** @var User $user because of the core method */
+        if (!$element->isAllowed(ElementPermissions::DELETE_PERMISSION, $user)) {
+            throw new ForbiddenException(
+                sprintf(
+                    'Missing %s permission on target element %s',
+                    ElementPermissions::DELETE_PERMISSION,
+                    $element->getId()
+                )
+            );
+        }
+
+        if ($element->isLocked()) {
+            throw new ForbiddenException(sprintf('Element %s is locked', $element->getId()));
+        }
+    }
+
     private function deleteElementWithRecycleBin(ElementInterface $element, UserInterface $user): void
     {
+        $this->validateDeletePermission($element, $user);
         $this->addElementToRecycleBin($element, $user);
         $this->deleteParentElement($element, $user);
     }
@@ -238,6 +249,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
             }
 
             if ($useRecycleBin) {
+                $this->validateDeletePermission($element, $user);
                 $this->addElementToRecycleBin($element, $user);
             }
 
@@ -251,6 +263,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         bool $useRecycleBin
     ): void {
         if ($useRecycleBin) {
+            $this->validateDeletePermission($parentElement, $user);
             $this->addElementToRecycleBin($parentElement, $user);
         }
         $this->deleteParentElement($parentElement, $user);
