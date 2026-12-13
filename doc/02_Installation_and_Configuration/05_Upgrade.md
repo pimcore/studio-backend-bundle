@@ -3,6 +3,9 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.0
+- [Users] Changed: cloning a user (`POST /user/clone/{id}`) follows the rules of updating one. The id of a service user
+  answers `404`, and a non-administrator who clones a user with a permission or role they do not hold themselves gets
+  `403`, so no copy is created. Permission keys without a definition are not copied.
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
   spreadsheet programs no longer read them as formulas. This includes negative numbers stored as text (`-5` becomes

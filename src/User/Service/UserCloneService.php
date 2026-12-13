@@ -15,11 +15,13 @@ namespace Pimcore\Bundle\StudioBackendBundle\User\Service;
 
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Schema\TreeNode;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Event\UserTreeNodeEvent;
 use Pimcore\Bundle\StudioBackendBundle\User\Hydrator\UserTreeNodeHydratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\User;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -35,7 +37,9 @@ final class UserCloneService implements UserCloneServiceInterface
         private readonly WorkspaceCloneServiceInterface $workspaceCloneService,
         private readonly UserTreeNodeHydratorInterface $userTreeNodeHydrator,
         private readonly EventDispatcherInterface $eventDispatcher,
-        private readonly SecurityServiceInterface $securityService
+        private readonly SecurityServiceInterface $securityService,
+        private readonly UserRepositoryInterface $userRepository,
+        private readonly UpdateServiceInterface $updateService
     ) {
     }
 
@@ -46,14 +50,15 @@ final class UserCloneService implements UserCloneServiceInterface
     private ?User $userToClone;
 
     /**
-     * @throws DatabaseException|NotFoundException
+     * @throws DatabaseException|ForbiddenException|NotFoundException
      */
     public function cloneUser(int $userId, string $userName): TreeNode
     {
-        $this->userToClone = User::getById($userId);
-        if (!$this->userToClone) {
+        $userToClone = $this->userRepository->getPersonById($userId);
+        if (!$userToClone instanceof User) {
             throw new NotFoundException('User', $userId);
         }
+        $this->userToClone = $userToClone;
 
         $this->createUser();
         $this->setUserProperties($userName);
@@ -81,18 +86,20 @@ final class UserCloneService implements UserCloneServiceInterface
         $this->user = new User();
     }
 
+    /**
+     * @throws ForbiddenException|NotFoundException
+     */
     private function setUserProperties(string $userName): void
     {
         $this->user->setParentId($this->userToClone->getParentId());
         $this->user->setName($userName);
         $this->user->setActive($this->userToClone->getActive());
         $this->user->setPerspectives($this->userToClone->getPerspectives());
-        $this->user->setPermissions($this->userToClone->getPermissions());
         $this->user->setAdmin(false);
         if ($this->securityService->getCurrentUser()->isAdmin()) {
             $this->user->setAdmin($this->userToClone->isAdmin());
         }
-        $this->user->setRoles($this->userToClone->getRoles());
+        $this->setPermissionsAndRoles();
         $this->user->setWelcomeScreen($this->userToClone->getWelcomescreen());
         $this->user->setMemorizeTabs($this->userToClone->getMemorizeTabs());
         $this->user->setCloseWarning($this->userToClone->getCloseWarning());
@@ -106,6 +113,21 @@ final class UserCloneService implements UserCloneServiceInterface
         if ($this->userToClone->getDocTypes()) {
             $this->user->setDocTypes(implode(',', $this->userToClone->getDocTypes()));
         }
+    }
+
+    /**
+     * Copies them under the same rules as an update of the user.
+     *
+     * @throws ForbiddenException|NotFoundException
+     */
+    private function setPermissionsAndRoles(): void
+    {
+        $permissions = $this->userToClone->getPermissions();
+
+        // Stored first, so that keys without a definition are dropped instead of reported as not found
+        $this->user->setPermissions($permissions);
+        $this->updateService->updatePermissions($permissions, $this->user);
+        $this->updateService->updateRoles($this->userToClone->getRoles(), $this->user);
     }
 
     /**
