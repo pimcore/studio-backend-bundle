@@ -66,6 +66,26 @@ final class PropertyRepositoryTest extends Unit
     /**
      * @throws Exception
      */
+    public function testSameTargetUnderDifferentKeyIsRejected(): void
+    {
+        $existing = new Property();
+        $existing->setName('foo');
+        $existing->setType('document');
+        $existing->setData($this->getTarget(7));
+        $document = $this->getHost(['foo' => $existing]);
+
+        $payload = ['properties' => [
+            ['key' => 'foo', 'type' => 'document', 'data' => 7, 'inheritable' => false],
+            ['key' => 'bar', 'type' => 'document', 'data' => 7, 'inheritable' => false],
+        ]];
+
+        $this->expectException(ForbiddenException::class);
+        $this->getRepository(true)->updateElementProperties($document, $payload);
+    }
+
+    /**
+     * @throws Exception
+     */
     public function testViewableTargetIsAccepted(): void
     {
         $document = $this->getHost([]);
