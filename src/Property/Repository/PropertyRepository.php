@@ -134,7 +134,8 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
             }
 
             $currentTargets ??= $this->getCurrentPropertyTargets($element);
-            if (in_array($type . '_' . (int)$targetId, $currentTargets, true)) {
+            $targetKey = ($propertyData['key'] ?? '') . '_' . $type . '_' . (int)$targetId;
+            if (in_array($targetKey, $currentTargets, true)) {
                 continue;
             }
 
@@ -163,7 +164,7 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
             }
 
             if (is_numeric($data)) {
-                $targets[] = $type . '_' . (int)$data;
+                $targets[] = $property->getName() . '_' . $type . '_' . (int)$data;
             }
         }
 
