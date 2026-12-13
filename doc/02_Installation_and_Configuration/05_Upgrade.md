@@ -8,6 +8,13 @@ The following steps are necessary during updating to newer versions.
   `type`. Non-admin users can no longer find or export administrators through this provider (export returns `403`).
   Administrators should rotate the two-factor secrets of users that were exported through the GDPR data extractor
   before this update.
+- [Recycle Bin] Security: deleting an element (`DELETE /elements/{elementType}/delete/{id}`, batch delete and the
+  recycle-bin step of the delete job) now checks the `delete` permission and the lock before the recycle bin item is
+  written. A refused delete no longer leaves a recycle bin item behind.
+- [Recycle Bin] Security: restoring a recycle bin item (`POST /recycle-bin/restore`, also as a job) is now refused with
+  the error key `error_recycle_bin_restore` if the stored element, or one of its stored children, still exists.
+  Before, the restore overwrote the live element and renamed it to `<key>_restore`. Recycle bin items of elements that
+  were never deleted can no longer be restored and can be deleted from the recycle bin.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
