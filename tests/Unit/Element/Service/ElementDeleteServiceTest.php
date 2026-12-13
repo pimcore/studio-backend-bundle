@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\ElementSearchServiceInt
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDeleteService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ExecutionEngine\DeleteServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementDeletionFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ElementParameters;
 use Pimcore\Model\Document;
@@ -86,6 +87,43 @@ final class ElementDeleteServiceTest extends Unit
     /**
      * @throws Exception
      */
+    public function testEventVetoedDeleteWritesNoRecycleBinItem(): void
+    {
+        $element = $this->makeElement(allowed: true, locked: false);
+        $service = $this->createService($element, hasChildren: false, dispatcher: $this->vetoDispatcher());
+
+        // The veto must surface before the snapshot is saved (saving would need a database).
+        $this->expectException(ElementDeletionFailedException::class);
+        $service->deleteElements(new ElementParameters('document', 1), new User());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testEventVetoedBatchDeleteWritesNoRecycleBinItem(): void
+    {
+        $element = $this->makeElement(allowed: true, locked: false);
+        $service = $this->createService($element, hasChildren: false, dispatcher: $this->vetoDispatcher());
+
+        $this->expectException(ElementDeletionFailedException::class);
+        $service->processBatchDelete($element, new User(), 'document');
+    }
+
+    private function vetoDispatcher(): EventDispatcherInterface
+    {
+        return $this->makeEmpty(EventDispatcherInterface::class, [
+            'dispatch' => static function (object $event): object {
+                $event->setDeletionAllowed(false);
+                $event->setReason('vetoed');
+
+                return $event;
+            },
+        ]);
+    }
+
+    /**
+     * @throws Exception
+     */
     private function makeElement(bool $allowed, bool $locked): Document
     {
         return $this->make(Document::class, [
@@ -101,7 +139,8 @@ final class ElementDeleteServiceTest extends Unit
     private function createService(
         Document $element,
         bool $hasChildren,
-        ?DeleteServiceInterface $deleteService = null
+        ?DeleteServiceInterface $deleteService = null,
+        ?EventDispatcherInterface $dispatcher = null
     ): ElementDeleteService {
         return new ElementDeleteService(
             $deleteService ?? $this->makeEmpty(DeleteServiceInterface::class),
@@ -110,7 +149,7 @@ final class ElementDeleteServiceTest extends Unit
                 'getAllowedElementById' => $element,
                 'hasElementChildren' => $hasChildren,
             ]),
-            $this->makeEmpty(EventDispatcherInterface::class),
+            $dispatcher ?? $this->makeEmpty(EventDispatcherInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
             100
         );
