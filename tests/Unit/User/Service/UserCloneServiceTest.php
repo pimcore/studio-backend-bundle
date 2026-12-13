@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\User\Service;
 
+use Codeception\Stub\Expected;
+use Codeception\Stub\StubMarshaler;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
@@ -46,9 +48,10 @@ final class UserCloneServiceTest extends Unit
 
     public function testSourceWhichIsNotAPersonIsNotFound(): void
     {
-        $service = $this->createService(static function (): never {
+        // The lookup that answers for persons only has to be the one asked
+        $service = $this->createService(Expected::once(static function (): never {
             throw new NotFoundException('User', self::SOURCE_ID);
-        });
+        }));
 
         $this->expectException(NotFoundException::class);
         $service->cloneUser(self::SOURCE_ID, 'copy');
@@ -85,7 +88,7 @@ final class UserCloneServiceTest extends Unit
         return $source;
     }
 
-    private function createService(callable $findSource): UserCloneService
+    private function createService(callable|StubMarshaler $findSource): UserCloneService
     {
         $currentUser = $this->makeEmpty(UserInterface::class, [
             'isAdmin' => false,
@@ -115,7 +118,10 @@ final class UserCloneServiceTest extends Unit
             $this->makeEmpty(UserTreeNodeHydratorInterface::class),
             $this->makeEmpty(EventDispatcherInterface::class),
             $securityService,
-            $this->makeEmpty(UserRepositoryInterface::class, ['getPersonById' => $findSource]),
+            $this->makeEmpty(UserRepositoryInterface::class, [
+                'getPersonById' => $findSource,
+                'getUserById' => Expected::never(),
+            ]),
             $updateService
         );
     }
