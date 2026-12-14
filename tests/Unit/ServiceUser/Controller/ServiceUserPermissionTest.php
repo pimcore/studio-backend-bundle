@@ -16,6 +16,8 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ServiceUser\Controller;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\ServiceUser\Controller\CreateController;
 use Pimcore\Bundle\StudioBackendBundle\ServiceUser\Controller\CreateFromUserController;
+use Pimcore\Bundle\StudioBackendBundle\ServiceUser\Controller\DeactivateController;
+use Pimcore\Bundle\StudioBackendBundle\ServiceUser\Controller\DeleteController;
 use Pimcore\Bundle\StudioBackendBundle\ServiceUser\Controller\IssueMcpTokenController;
 use Pimcore\Bundle\StudioBackendBundle\ServiceUser\Controller\RevokeMcpTokensController;
 use Pimcore\Bundle\StudioBackendBundle\ServiceUser\Controller\RotateSecretController;
@@ -53,6 +55,8 @@ final class ServiceUserPermissionTest extends Unit
         $actions = [
             [CreateController::class, 'createServiceUser'],
             [UpdateController::class, 'updateServiceUser'],
+            [DeactivateController::class, 'deactivateServiceUser'],
+            [DeleteController::class, 'deleteServiceUser'],
             [RevokeMcpTokensController::class, 'revokeMcpTokens'],
         ];
 
