@@ -188,9 +188,12 @@ final readonly class CustomLayoutService implements CustomLayoutServiceInterface
 
     public function getBrickCustomLayout(string $key, string $customLayoutId): CustomLayout
     {
+        // the editor must receive the stored definition — see getCustomLayout()
         return $this->hydrateLayout(
-            $this->customLayoutRepository->getCustomLayout(
-                $this->buildBrickLayoutId($key, $customLayoutId)
+            $this->storedDefinitionService->loadStored(
+                fn () => $this->customLayoutRepository->getCustomLayout(
+                    $this->buildBrickLayoutId($key, $customLayoutId)
+                )
             )
         );
     }
