@@ -221,7 +221,6 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         return $found->getEntry();
     }
 
-
     /**
      * {@inheritdoc}
      */
