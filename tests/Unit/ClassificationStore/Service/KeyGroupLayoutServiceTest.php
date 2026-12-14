@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\VariantLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -33,8 +34,10 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Multiselect;
 use Pimcore\Model\DataObject\ClassDefinition\Data\MultiValue;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Select;
+use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\DataObject\Concrete;
 use Psr\Log\NullLogger;
 use ReflectionClass;
@@ -68,6 +71,10 @@ final class KeyGroupLayoutServiceTest extends Unit
     private const string DEFAULT_LANGUAGE = 'en';
 
     private const string LABEL = 'Gewicht';
+
+    private const string GROUP_LABEL = 'Abmessungen';
+
+    private const string GROUP_NAME = 'dimensions';
 
     private const string COLUMN_TITLE = 'classificationstore.key.weight';
 
@@ -690,6 +697,60 @@ final class KeyGroupLayoutServiceTest extends Unit
     }
 
     /**
+     * @throws Exception
+     */
+    public function testTheKeyLayoutCarriesTheGroupsStoredLabelForTheLabelLanguage(): void
+    {
+        $keyLayout = $this->getKeyLayout(
+            $this->createKeyConfig(self::KEY_ID, self::KEY_NAME),
+            groupTitleResolver: $this->createGroupTitleResolver(
+                [self::GROUP_ID => $this->createGroup()],
+                [LabelEntityType::Group->value => [self::GROUP_ID => [self::LANGUAGE => self::GROUP_LABEL]]]
+            )
+        );
+
+        $this->assertSame(self::GROUP_LABEL, $keyLayout->getGroupTitle());
+        $this->assertTrue($keyLayout->isGroupTitleTranslated());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testTheKeyLayoutCarriesTheGroupsTechnicalNameWhereNoLabelRowAnswers(): void
+    {
+        $keyLayout = $this->getKeyLayout(
+            $this->createKeyConfig(self::KEY_ID, self::KEY_NAME),
+            groupTitleResolver: $this->createGroupTitleResolver([self::GROUP_ID => $this->createGroup()])
+        );
+
+        $this->assertSame(self::GROUP_NAME, $keyLayout->getGroupTitle());
+        $this->assertFalse($keyLayout->isGroupTitleTranslated());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testTheKeyLayoutOfAGroupThatCannotBeLoadedCarriesNoGroupTitle(): void
+    {
+        $keyLayout = $this->getKeyLayout(
+            $this->createKeyConfig(self::KEY_ID, self::KEY_NAME),
+            groupTitleResolver: $this->createGroupTitleResolver()
+        );
+
+        $this->assertNull($keyLayout->getGroupTitle());
+        $this->assertFalse($keyLayout->isGroupTitleTranslated());
+    }
+
+    private function createGroup(): GroupConfig
+    {
+        $group = new GroupConfig();
+        $group->setId(self::GROUP_ID);
+        $group->setName(self::GROUP_NAME);
+
+        return $group;
+    }
+
+    /**
      * @param array<int, array<string, string>> $labels
      *
      * @throws Exception
@@ -699,10 +760,11 @@ final class KeyGroupLayoutServiceTest extends Unit
         array $labels = [],
         ?string $userLanguage = self::LANGUAGE,
         ?string $subGroup = null,
-        ?bool $localized = null
+        ?bool $localized = null,
+        ?GroupTitleResolverInterface $groupTitleResolver = null
     ): KeyLayout {
         return $this
-            ->createService($keyConfig, $labels, $userLanguage, $subGroup, $localized)
+            ->createService($keyConfig, $labels, $userLanguage, $subGroup, $localized, $groupTitleResolver)
             ->getKeyLayout(new LayoutParameter(self::FIELD_NAME), self::KEY_ID, self::GROUP_ID);
     }
 
@@ -877,7 +939,8 @@ final class KeyGroupLayoutServiceTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createOptionLabelLocalizer(),
-            new NullLogger()
+            new NullLogger(),
+            $this->createGroupTitleResolver()
         );
     }
 
@@ -891,7 +954,8 @@ final class KeyGroupLayoutServiceTest extends Unit
         array $labels = [],
         ?string $userLanguage = self::LANGUAGE,
         ?string $subGroup = null,
-        ?bool $localized = null
+        ?bool $localized = null,
+        ?GroupTitleResolverInterface $groupTitleResolver = null
     ): KeyGroupLayoutService {
         $relation = new KeyGroupRelation();
         $relation->setKeyId(self::KEY_ID);
@@ -946,7 +1010,8 @@ final class KeyGroupLayoutServiceTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createOptionLabelLocalizer(),
-            new NullLogger()
+            new NullLogger(),
+            $groupTitleResolver ?? $this->createGroupTitleResolver()
         );
     }
 }

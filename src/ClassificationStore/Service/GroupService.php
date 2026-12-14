@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\ListC
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\GroupConfigRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\GroupLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyLayout;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
@@ -50,6 +51,7 @@ final readonly class GroupService implements GroupServiceInterface
         private SubGroupLayoutResolverInterface $subGroupLayoutResolver,
         private LabelLanguageResolverInterface $labelLanguageResolver,
         private KeyTitleResolverInterface $keyTitleResolver,
+        private GroupTitleResolverInterface $groupTitleResolver,
     ) {
     }
 
@@ -137,6 +139,10 @@ final readonly class GroupService implements GroupServiceInterface
             $language
         );
 
+        // the group heading the hydrator below reports, so a key and its group cannot disagree
+        $group = $this->groupConfigRepository->getById($groupId);
+        $groupTitle = $this->groupTitleResolver->resolve($groupId, $language);
+
         $keyLayouts = [];
         foreach ($keys as $key) {
             $definition = $this->keyGroupLayoutService->getLayoutDefinition(
@@ -164,10 +170,11 @@ final readonly class GroupService implements GroupServiceInterface
                 titleTranslated: $resolvedTitle->isFromLabelRow(),
                 descriptionTranslated: $labels->getDescription()->isFromLabelRow(),
                 tooltipTranslated: $labels->isTooltipTranslated(),
+                groupTitle: $groupTitle->getValue(),
+                groupTitleTranslated: $groupTitle->isFromLabelRow(),
             );
         }
 
-        $group = $this->groupConfigRepository->getById($groupId);
         $groupLayout = $this->groupLayoutHydrator->hydrate(
             $keyLayouts,
             $group,

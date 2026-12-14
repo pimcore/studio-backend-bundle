@@ -362,6 +362,11 @@ services:
     arguments:
       $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
 
+  Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolver
+    arguments:
+      $labelResolver: '@Pimcore\Model\DataObject\Classificationstore\ResolvedLabelProviderInterface'
+
   # what the editor's language pickers read: the languages one store already holds labels in
   Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageStorageInterface:
     class: Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\StoreLanguageStorage

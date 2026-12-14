@@ -247,7 +247,8 @@ final class KeyLabelPathAgreementTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createOptionLabelLocalizer(),
-            new NullLogger()
+            new NullLogger(),
+            $this->createGroupTitleResolver()
         );
     }
 

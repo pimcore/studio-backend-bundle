@@ -155,7 +155,11 @@ interface GridServiceInterface
         AdvancedColumnPreviewParameter $parameter,
     ): ColumnData;
 
-    public function getColumnKeys(ColumnCollection $columnCollection, bool $withGroup = false): array;
+    public function getColumnKeys(
+        ColumnCollection $columnCollection,
+        bool $withGroup = false,
+        ?string $classId = null
+    ): array;
 
     /**
      * @return array<string, ColumnDefinitionInterface>
