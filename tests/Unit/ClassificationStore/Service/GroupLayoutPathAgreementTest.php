@@ -468,7 +468,8 @@ final class GroupLayoutPathAgreementTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createOptionLabelLocalizer(),
-            new NullLogger()
+            new NullLogger(),
+            $this->createGroupTitleResolver()
         );
     }
 
@@ -508,7 +509,8 @@ final class GroupLayoutPathAgreementTest extends Unit
             $this->createMock(ClassDefinitionResolverInterface::class),
             $subGroupLayoutResolver,
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
-            $this->createKeyTitleResolver($keyConfigs, [], $labelsByEntityType)
+            $this->createKeyTitleResolver($keyConfigs, [], $labelsByEntityType),
+            $this->createGroupTitleResolver([self::GROUP_ID => $this->createGroupConfig()], $labelsByEntityType)
         );
     }
 

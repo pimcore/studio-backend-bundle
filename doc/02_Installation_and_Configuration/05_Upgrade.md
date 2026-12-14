@@ -8,6 +8,10 @@ The following steps are necessary during updating to newer versions.
   `CREATE TEMPORARY TABLES` privilege on the application's database connection, and under the `dev` environment
   `doctrine.dbal.profiling: false` must be set, because the profiler holds every query and so peak memory grows with
   the file again (`--no-debug` does not switch profiling off, as it is bound to `kernel.debug`).
+- [Export] Changed: the CSV and XLSX export header of a Classification Store column now carries the title of its group,
+  as `Group - Key`, so an importer configuration that matches on header text needs remapping. The group part is
+  resolved in the export's locale while the key part is the title saved when the column was configured, so the two
+  halves can be in different languages. Two groups that share a title still export identical headers for the same key.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,

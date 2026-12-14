@@ -126,7 +126,8 @@ final class KeyConfigBatchReuseTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createMock(\Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\OptionLabelLocalizerInterface::class),
-            new NullLogger()
+            new NullLogger(),
+            $this->createMock(\Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface::class)
         );
 
         $service->resolveKeyLabels($relation, $definition);
