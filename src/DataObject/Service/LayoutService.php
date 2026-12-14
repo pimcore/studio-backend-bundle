@@ -15,9 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
-use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\LayoutEvent;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\ObjectLayoutHydratorInterface;
@@ -50,7 +48,6 @@ final readonly class LayoutService implements LayoutServiceInterface
 
     public function __construct(
         private ActiveGroupTitleEnricherInterface $activeGroupTitleEnricher,
-        private ClassDefinitionRepositoryInterface $classDefinitionRepository,
         private CustomLayoutRepositoryInterface $customLayoutRepository,
         private DataObjectServiceInterface $dataObjectService,
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
@@ -59,7 +56,6 @@ final readonly class LayoutService implements LayoutServiceInterface
         private PreviewConfigServiceInterface $previewConfigService,
         private SecurityLayoutServiceInterface $securityLayoutService,
         private SecurityServiceInterface $securityService,
-        private StoredDefinitionServiceInterface $storedDefinitionService,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
     ) {
     }
@@ -100,26 +96,6 @@ final readonly class LayoutService implements LayoutServiceInterface
         $previewConfig = $this->previewConfigService->getPreviewConfig($dataObject, $class);
 
         return $this->hydrateLayout($layout, $previewConfig);
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function getClassLayout(string $classId): Layout
-    {
-        // Return the stored definition: enrichment would render Text layout templates and resolve
-        // dynamic options, and loading in admin mode would materialize display-only values (e.g.
-        // the valid units of quantity value fields) — the class editor would then persist those
-        // in place of the source.
-        $class = $this->storedDefinitionService->loadStored(
-            fn (): ClassDefinition => $this->classDefinitionRepository->getClassDefinitionById($classId)
-        );
-        $layout = $class->getLayoutDefinitions();
-        if (!$layout instanceof Panel) {
-            throw new NotFoundException(type: 'class layout for class definition', id: $classId);
-        }
-
-        return $this->hydrateLayout($layout);
     }
 
     /**

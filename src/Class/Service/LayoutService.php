@@ -20,6 +20,9 @@ use Pimcore\Bundle\StudioBackendBundle\Class\MappedParameter\TextLayoutPreviewPa
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\LayoutCompact;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\LayoutEvent;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\ObjectLayoutHydratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\Layout;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
@@ -28,6 +31,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\CustomLayout;
+use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Text;
 use Pimcore\Model\DataObject\Concrete;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -44,9 +48,34 @@ final readonly class LayoutService implements LayoutServiceInterface
         private DataObjectServiceInterface $dataObjectService,
         private CompactLayoutHydratorInterface $compactLayoutHydrator,
         private CustomLayoutRepositoryInterface $customLayoutRepository,
+        private ObjectLayoutHydratorInterface $objectLayoutHydrator,
         private SecurityServiceInterface $securityService,
+        private StoredDefinitionServiceInterface $storedDefinitionService,
         private EventDispatcherInterface $eventDispatcher,
     ) {
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function getClassLayout(string $classId): Layout
+    {
+        // Return the stored definition: enrichment would render Text layout templates and resolve
+        // dynamic options, and loading in admin mode would materialize display-only values (e.g.
+        // the valid units of quantity value fields) — the class editor would then persist those
+        // in place of the source.
+        $class = $this->storedDefinitionService->loadStored(
+            fn (): ClassDefinition => $this->classDefinitionRepository->getClassDefinitionById($classId)
+        );
+        $layout = $class->getLayoutDefinitions();
+        if (!$layout instanceof Panel) {
+            throw new NotFoundException(type: 'class layout for class definition', id: $classId);
+        }
+
+        $hydratedLayout = $this->objectLayoutHydrator->hydrateLayout($layout);
+        $this->eventDispatcher->dispatch(new LayoutEvent($hydratedLayout), LayoutEvent::EVENT_NAME);
+
+        return $hydratedLayout;
     }
 
     /**

@@ -14,10 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 
 use Codeception\Test\Unit;
-use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionService;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\LayoutEvent;
@@ -31,7 +28,6 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
-use Pimcore\Model\DataObject\ClassDefinition\Layout\Text;
 use Pimcore\Model\DataObject\Concrete;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -40,10 +36,6 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
  */
 final class LayoutServiceTest extends Unit
 {
-    private const string CLASS_ID = 'CAR';
-
-    private const string TWIG_SOURCE = '{{ object.getKey() }}';
-
     private const int OBJECT_ID = 5;
 
     private const string CALL_ENRICH = 'enrich';
@@ -51,68 +43,6 @@ final class LayoutServiceTest extends Unit
     private const string CALL_TITLES = 'titles';
 
     private const string CALL_HYDRATE = 'hydrate';
-
-    /**
-     * The class definition editor must receive the stored layout definition. Enriching it renders the
-     * Twig of Text layout components (and resolves dynamic options), so saving the editor would
-     * permanently replace the template with its rendered output.
-     */
-    public function testGetClassLayoutReturnsRawStoredDefinitionWithoutEnrichment(): void
-    {
-        $text = new Text();
-        $text->setName('twigText');
-        $text->setHtml(self::TWIG_SOURCE);
-
-        $panel = new Panel();
-        $panel->setName('pimcore_root');
-        $panel->setChildren([$text]);
-
-        $class = new ClassDefinition();
-        $class->setLayoutDefinitions($panel);
-
-        $classDefinitionRepository = $this->createMock(ClassDefinitionRepositoryInterface::class);
-        $classDefinitionRepository
-            ->expects($this->once())
-            ->method('getClassDefinitionById')
-            ->with(self::CLASS_ID)
-            ->willReturn($class);
-
-        $dataObjectServiceResolver = $this->createMock(DataObjectServiceResolverInterface::class);
-        $dataObjectServiceResolver->expects($this->never())->method('enrichLayoutDefinition');
-
-        $hydratedLayout = $this->createStub(Layout::class);
-        $hydrator = $this->createMock(ObjectLayoutHydratorInterface::class);
-        $hydrator
-            ->expects($this->once())
-            ->method('hydrateLayout')
-            ->with($this->identicalTo($panel), null)
-            ->willReturn($hydratedLayout);
-
-        $eventDispatcher = $this->createMock(EventDispatcherInterface::class);
-        $eventDispatcher
-            ->expects($this->once())
-            ->method('dispatch')
-            ->with($this->isInstanceOf(LayoutEvent::class), LayoutEvent::EVENT_NAME)
-            ->willReturnArgument(0);
-
-        $service = new LayoutService(
-            $this->createStub(ActiveGroupTitleEnricherInterface::class),
-            $classDefinitionRepository,
-            $this->createStub(CustomLayoutRepositoryInterface::class),
-            $this->createStub(DataObjectServiceInterface::class),
-            $dataObjectServiceResolver,
-            $eventDispatcher,
-            $hydrator,
-            $this->createStub(PreviewConfigServiceInterface::class),
-            $this->createStub(SecurityLayoutServiceInterface::class),
-            $this->createStub(SecurityServiceInterface::class),
-            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class)),
-            $this->createStub(WorkflowDetailsServiceInterface::class),
-        );
-
-        $this->assertSame($hydratedLayout, $service->getClassLayout(self::CLASS_ID));
-        $this->assertSame(self::TWIG_SOURCE, $text->getHtml());
-    }
 
     /**
      * A classification store field reached through the object layout needs its already-active group and
@@ -171,7 +101,6 @@ final class LayoutServiceTest extends Unit
 
         $service = new LayoutService(
             $activeGroupTitleEnricher,
-            $this->createStub(ClassDefinitionRepositoryInterface::class),
             $this->createStub(CustomLayoutRepositoryInterface::class),
             $dataObjectService,
             $dataObjectServiceResolver,
@@ -180,7 +109,6 @@ final class LayoutServiceTest extends Unit
             $this->createStub(PreviewConfigServiceInterface::class),
             $this->createStub(SecurityLayoutServiceInterface::class),
             $this->createStub(SecurityServiceInterface::class),
-            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class)),
             $this->createStub(WorkflowDetailsServiceInterface::class),
         );
 

@@ -26,8 +26,4 @@ interface LayoutServiceInterface
      */
     public function getDataObjectLayout(int $id, ?string $layoutId = null): Layout;
 
-    /**
-     * @throws NotFoundException
-     */
-    public function getClassLayout(string $classId): Layout;
 }
