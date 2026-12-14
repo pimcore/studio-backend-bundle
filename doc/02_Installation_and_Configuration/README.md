@@ -162,12 +162,10 @@ pimcore_studio_backend:
         # Optional configuration
 
         # The url to the mercure hub for the (frontend) client.
-        # If it is not set, the default will be set to "http(s)://<YOUR_CURRENT_PIMCORE_HOST>/hub".
+        # If it is not set, the default will be set to "http(s)://<YOUR_CURRENT_PIMCORE_HOST>/.well-known/mercure".
         # It is possible to use "<PIMCORE_SCHEMA_HOST>" as a placeholder for the current schema and host if path to mercure should be different.
         hub_url_client: 'https://your-app-domain.com/hub'
-        # "auto" (default), "0.x" or "1.0"
-        protocol_version: 'auto'
-        # Only for 1.x hubs without compatibility mode, see the Mercure Setup page
+        # Settings of the Mercure access tokens, see the Mercure Setup page
         issuer: 'https://your-app-domain.com'
         cookie_name: 'mercure_access_token'
         resource_identifier: 'https://hub.your-app-domain.com/.well-known/mercure'
@@ -178,7 +176,7 @@ pimcore_studio_backend:
 
 You need to configure the full URL including protocol, port and path to Mercure here.
 For client side url it is also possible to use `<PIMCORE_SCHEMA_HOST>` for the current schema and host of client. 
-If `hub_url_client` is not set, it is generated from the scheme and host of the current request and the default path `/hub`.
+If `hub_url_client` is not set, it is generated from the scheme and host of the current request and the default path `/.well-known/mercure`.
 `hub_url_server` must be set: it has no default and is not checked when the container is built. When it is empty,
 no Mercure updates are published and an error is written to the log.
 

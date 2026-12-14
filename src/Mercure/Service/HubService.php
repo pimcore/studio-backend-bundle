@@ -29,7 +29,6 @@ final readonly class HubService implements HubServiceInterface
         private bool $jwtCookieStrictness = true,
         private ?string $jwtCookieHost = null,
         private ?string $cookieName = null,
-        private ?AccessTokenFactoryInterface $tokenFactory = null,
     ) {
     }
 
@@ -40,31 +39,9 @@ final readonly class HubService implements HubServiceInterface
 
     public function createCookie(): Cookie
     {
-        return $this->buildLegacyCookie($this->tokenProvider->getJwt());
-    }
-
-    public function createCookies(): array
-    {
+        $name = $this->getCookieName($this->isSecure());
         $jwt = $this->tokenProvider->getJwt();
 
-        // Each hub reads only the cookie of its own protocol
-        return [
-            $this->buildLegacyCookie($jwt),
-            $this->buildCookie($this->getCookieName($this->isSecure()), $jwt),
-        ];
-    }
-
-    private function buildLegacyCookie(string $jwt): Cookie
-    {
-        // 1.x hubs in compatibility mode fall back to this cookie and accept only 0.x tokens in it
-        return $this->buildCookie(
-            Mercure::AUTHORIZATION_COOKIE_NAME->value,
-            $this->tokenFactory?->toLegacy($jwt) ?? $jwt
-        );
-    }
-
-    private function buildCookie(string $name, string $jwt): Cookie
-    {
         $urlParts = parse_url($this->urlService->getClientSideUrl());
 
         $host = '';

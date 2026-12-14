@@ -17,7 +17,6 @@ use Pimcore\Bundle\CoreBundle\DependencyInjection\ConfigurationHelper;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Encoder\TextEncoderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\InvalidHostException;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\McpPath;
-use Pimcore\Bundle\StudioBackendBundle\Mercure\Util\Constant\ProtocolVersion;
 use Pimcore\Bundle\StudioBackendBundle\OAuth\Util\CanonicalUri;
 use Pimcore\Bundle\StudioBackendBundle\Perspective\Util\Constant\WidgetTypes;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingRepository;
@@ -35,7 +34,6 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 use function array_diff;
 use function array_filter;
 use function array_keys;
-use function array_map;
 use function implode;
 use function in_array;
 use function is_array;
@@ -352,7 +350,7 @@ class Configuration implements ConfigurationInterface
                     ->scalarNode('hub_url_client')
                         ->info('The url to the mercure hub for the (frontend) client. ' .
                             'If it is not set, the default will be set to ' .
-                            '"http(s)://<YOUR_CURRENT_PIMCORE_HOST>/hub". ' .
+                            '"http(s)://<YOUR_CURRENT_PIMCORE_HOST>/.well-known/mercure". ' .
                             'It is possible to use "<PIMCORE_SCHEMA_HOST>" ' .
                             'as a placeholder for the current schema and host if path to mercure should be different.'
                         )
@@ -371,17 +369,6 @@ class Configuration implements ConfigurationInterface
                         )
                         ->defaultValue('https://localhost')
                     ->end()
-                    ->enumNode('protocol_version')
-                        ->info('Mercure protocol the clients subscribe with: "0.x" for 0.x hubs, "1.0" for 1.x hubs, ' .
-                            'or "auto" to detect it on hub_url_server. Tokens and cookies always serve both ' .
-                            'protocols. The 0.x protocol is removed in the next major version.'
-                        )
-                        ->values(array_map(
-                            static fn (ProtocolVersion $version): string => $version->value,
-                            ProtocolVersion::cases()
-                        ))
-                        ->defaultValue(ProtocolVersion::AUTO->value)
-                    ->end()
                     ->scalarNode('resource_identifier')
                         ->info('Audience ("aud" claim) of the Mercure access tokens: ' .
                             'the resource identifier of the hub. ' .
@@ -392,8 +379,7 @@ class Configuration implements ConfigurationInterface
                         ->defaultNull()
                     ->end()
                     ->scalarNode('cookie_name')
-                        ->info('Name of the Mercure 1.0 authorization cookie, next to the 0.x "mercureAuthorization" ' .
-                            'cookie. If it is not set, ' .
+                        ->info('Name of the Mercure authorization cookie. If it is not set, ' .
                             '"__Secure-mercure_access_token" is used for an https hub_url_client and ' .
                             '"mercure_access_token" otherwise. Must match the "cookie_name" directive of the hub.'
                         )

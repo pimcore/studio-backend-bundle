@@ -7,27 +7,20 @@ description: Configure Mercure for real-time updates in Pimcore Studio.
 
 ## Start and configure Mercure server
 
-Pimcore Studio works with Mercure 0.x and 1.x hubs (see the [Mercure docs](https://mercure.rocks/docs/getting-started/installation)):
+Pimcore Studio requires a Mercure 1.x hub in 1.0 mode (see the [Mercure docs](https://mercure.rocks/docs/getting-started/installation)):
+use the Docker image `dunglas/mercure:v1` with `anonymous` in `MERCURE_EXTRA_DIRECTIVES`.
 
-| Hub | Docker image | `MERCURE_EXTRA_DIRECTIVES` |
-|---|---|---|
-| 1.x (recommended) | `dunglas/mercure:v1` | `anonymous`; optionally `protocol_version_compatibility 8` |
-| 0.x | `dunglas/mercure:v0.24` | `anonymous`; never add `protocol_version_compatibility 8` |
+> Since 2027.1. Hubs 0.x (e.g. `dunglas/mercure:v0.24`) and the hub's `protocol_version_compatibility 8` mode are no
+> longer supported. Before 2027.1, Studio speaks the 0.x protocol and, since 2026.4, the 1.0 protocol as well.
 
-> Since 2026.4. Before 2026.4, Studio speaks only the 0.x protocol: a 1.x hub needs `protocol_version_compatibility 8`.
-
-Pin the image to `v1` or `v0.24`. The 0.x protocol is removed in the next major version.
-
-- `mercure_settings.protocol_version`: `auto` (default) detects the protocol via
-  `GET <hub origin>/.well-known/oauth-protected-resource<hub path>` of `hub_url_server`, from PHP; let it through
-  proxies. `0.x` or `1.0` skip the detection.
-- Studio sets two cookies with the same token: `mercureAuthorization` (0.x) and `__Secure-mercure_access_token` (1.0).
+Studio authorizes with a Mercure 1.0 access token (RFC 9068) that it sets as the subscriber cookie
+`__Secure-mercure_access_token` (`mercure_access_token` over plain HTTP, or the configured `cookie_name`).
 
 ### Mercure configuration
 - Add the same JWT key to `MERCURE_PUBLISHER_JWT_KEY` and `MERCURE_SUBSCRIBER_JWT_KEY`
 - The JWT key needs to be at least 256 bits (32 characters) long
 
-### 1.x hubs without compatibility mode
+### Hub settings for the access tokens
 - `issuer` (default `https://localhost`) must be in the hub's `MERCURE_TRUSTED_ISSUERS`.
 - `cookie_name`: over plain HTTP the cookie is `mercure_access_token`; add `cookie_name mercure_access_token` to the hub.
 - `resource_identifier`: set it, and the hub's `resource_identifier`, when a proxy exposes the hub under another host.
@@ -102,7 +95,8 @@ Add Mercure to your docker compose file and make sure to add the configuration f
 
 Configure Pimcore application with JWT key as well as the client side and server side URLs for Mercure.
 `hub_url_server` must be set and has no default; it is not checked at boot, but without it no updates are published.
-`hub_url_client` is optional; if it is not set, the scheme and host of the current request plus `/hub` is used.
+`hub_url_client` is optional; if it is not set, the scheme and host of the current request plus
+`/.well-known/mercure` is used, so route that path to the hub or configure `hub_url_client` (e.g. `/hub`, as below).
 
 ```yaml
 pimcore_studio_backend:
@@ -163,18 +157,17 @@ or Direct Edit events) are not delivered while the hub is down. Notifications th
 published, so they still show up after the next reload.
 
 If the hub itself needs to be highly available, Mercure offers clustered editions (Mercure Enterprise with a shared
-transport, or Mercure Cloud; both are licensed by Mercure, not by Pimcore). Note that these are Mercure 1.x hubs, which need
-the compatibility mode described at the top of this page, and their compatibility with this bundle's setup has not
+transport, or Mercure Cloud; both are licensed by Mercure, not by Pimcore). Their compatibility with this bundle's setup has not
 been verified. Alternatively, restart the single hub quickly with a process supervisor or your orchestrator.
 
 > The legacy Direct Edit path (`FileEditControllerTrait` of `pimcore/direct-edit`, deprecated since 2026.3, removal
 > planned for 2027.1) asks the hub which clients are subscribed (subscriptions API). This requires that all clients
 > are connected to the one hub the application asks, with the `subscriptions` directive enabled. If you run that hub as
-> a cluster, only the Redis/Valkey transport supports subscriptions cluster-wide. This path speaks only the 0.x protocol:
-> with a 1.x hub it needs `protocol_version_compatibility 8`.
+> a cluster, only the Redis/Valkey transport supports subscriptions cluster-wide.
 >
-> Direct Edit also has its own, deprecated hub settings (`mercure_settings.server_side_url`, `parameters.mercure.hub.*`)
-> that can override the hub URL and key. Remove them or set them to the same values as the hub configured above.
+> Direct Edit also has its own, deprecated hub setting (`mercure_settings.server_side_url`) that can override the hub
+> URL. Remove it or set it to the same value as the hub configured above. The keys `parameters.mercure.hub.*` are no
+> longer read: Direct Edit signs its tokens with the key and issuer of `pimcore_studio_backend.mercure_settings`.
 
 
 ### Running Mercure with external URL

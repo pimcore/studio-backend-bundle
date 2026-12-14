@@ -25,8 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Model\UserInterface;
 
 /**
- * Tokens serve both hub generations: Mercure 1.0 access token claims (RFC 9068 plus authorization
- * details) for 1.x hubs, the "mercure" claim for 0.x hubs. Each hub ignores the other's claims.
+ * Tokens are Mercure 1.0 access tokens (RFC 9068 plus authorization details) without the 0.x "mercure" claim.
  */
 final class TokenServiceTest extends Unit
 {
@@ -38,7 +37,7 @@ final class TokenServiceTest extends Unit
 
     private const string PUBLIC_RESOURCE_IDENTIFIER = 'https://pimcore.example.com/.well-known/mercure';
 
-    public function testServerTokenGrantsPublishingOnBothProtocols(): void
+    public function testServerTokenGrantsPublishing(): void
     {
         $service = new ServerTokenService(
             $this->createTopicLoader(new TopicCollection(['studio-backend-default', '*'])),
@@ -65,10 +64,10 @@ final class TokenServiceTest extends Unit
                 'topics' => [['match' => 'studio-backend-default'], ['match' => '*']],
             ],
         ], $claims['authorization_details']);
-        $this->assertSame(['publish' => ['studio-backend-default', '*']], $claims['mercure']);
+        $this->assertArrayNotHasKey('mercure', $claims);
     }
 
-    public function testClientTokenGrantsSubscriptionsToTheCurrentUserOnBothProtocols(): void
+    public function testClientTokenGrantsSubscriptionsToTheCurrentUser(): void
     {
         $service = new ClientTokenService(
             $this->createTopicLoader(
@@ -96,10 +95,7 @@ final class TokenServiceTest extends Unit
                 'topics' => [['match' => 'studio-backend-default'], ['match' => 'studio-backend-default/user/2']],
             ],
         ], $claims['authorization_details']);
-        $this->assertSame(
-            ['subscribe' => ['studio-backend-default', 'studio-backend-default/user/2']],
-            $claims['mercure']
-        );
+        $this->assertArrayNotHasKey('mercure', $claims);
     }
 
     public function testClientTokenWithoutUserUsesTheClientAsSubject(): void

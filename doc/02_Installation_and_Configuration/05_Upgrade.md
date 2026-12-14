@@ -2,6 +2,26 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2027.1.0
+- [Mercure] **BC break:** Studio requires a Mercure hub 1.x in 1.0 mode and drops the 0.x protocol. The hub image has
+  to be upgraded **before** the bundle (`dunglas/mercure:v1`, see [Mercure Setup](./01_Mercure_Setup.md)); a hub
+  0.x, or a hub 1.x started with `protocol_version_compatibility 8`, no longer accepts what Studio sends.
+  - Tokens carry only the Mercure 1.0 claims (RFC 9068 access token); the `mercure` claim is gone.
+  - Studio sets one cookie, `__Secure-mercure_access_token` (`mercure_access_token` over plain HTTP, or `cookie_name`).
+    The `mercureAuthorization` cookie is no longer set. `HubServiceInterface::createCookie()` returns that cookie,
+    `HubServiceInterface::createCookies()` is removed.
+  - `POST /pimcore-studio/api/mercure/auth` returns only `cookieLifetime`; `protocolVersion` is removed. The UI always
+    subscribes with `match` and `last_event_id`.
+  - `mercure_settings.protocol_version` is removed (the container fails to build while it is set) together with the
+    protocol detection (`ProtocolResolverInterface`).
+  - Changed: without `hub_url_client`, the client URL defaults to `<scheme>://<host>/.well-known/mercure` (before:
+    `/hub`). Route that path to the hub or set `hub_url_client` explicitly (e.g. `/hub`).
+  - Requires `symfony/mercure` `^0.10` and `symfony/mercure-bundle` `^0.7` (before: `^0.6.5` and `^0.3.9`); update with
+    `composer update -W`. The container service `Symfony\Component\Mercure\Jwt\TokenFactoryInterface` defined by the
+    bundle is removed, as its tokens are not accepted by a 1.x hub. Use `AccessTokenFactoryInterface`, or the
+    token factory of `symfony/mercure-bundle`, with `iss`, `aud`, `sub` and `client_id` claims.
+  - Restart the Messenger workers after updating.
+
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
@@ -85,7 +105,7 @@ The following steps are necessary during updating to newer versions.
   See [Mercure Setup](./01_Mercure_Setup.md).
   - Restart the Messenger workers after updating.
   - Fixed: long-running workers no longer publish with an expired token.
-  - The 0.x protocol is removed in the next major (https://github.com/pimcore/platform-version/issues/889).
+  - The 0.x protocol is removed in 2027.1 (https://github.com/pimcore/platform-version/issues/889).
 - [Elements] Deprecated: `coauthorType` and `coauthor` in the bodies of the element patch and update endpoints
   and of `PUT /pimcore-studio/api/versions/{id}`. They still work, are marked `deprecated` in the OpenAPI schema and
   raise a deprecation notice. They are removed in 2027.1 (https://github.com/pimcore/platform-version/issues/814).
