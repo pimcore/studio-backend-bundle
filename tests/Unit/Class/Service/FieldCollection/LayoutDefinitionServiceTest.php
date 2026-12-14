@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Class\Service\FieldCollection;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionService;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\FieldCollection\DefinitionResolverInterface;
@@ -115,6 +117,7 @@ final class LayoutDefinitionServiceTest extends Unit
             $this->createStub(ConfigLayoutDefinitionHydratorInterface::class),
             $eventDispatcher,
             $activeGroupTitleEnricher,
+            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class)),
         );
 
         $this->assertSame([$hydratedDefinition], $service->getLayoutDefinitionsForObject(self::OBJECT_ID));

@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionService;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
@@ -104,6 +106,7 @@ final class LayoutServiceTest extends Unit
             $this->createStub(PreviewConfigServiceInterface::class),
             $this->createStub(SecurityLayoutServiceInterface::class),
             $this->createStub(SecurityServiceInterface::class),
+            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class)),
             $this->createStub(WorkflowDetailsServiceInterface::class),
         );
 
@@ -177,6 +180,7 @@ final class LayoutServiceTest extends Unit
             $this->createStub(PreviewConfigServiceInterface::class),
             $this->createStub(SecurityLayoutServiceInterface::class),
             $this->createStub(SecurityServiceInterface::class),
+            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class)),
             $this->createStub(WorkflowDetailsServiceInterface::class),
         );
 

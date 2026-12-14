@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Class\Service\ObjectBrick;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionService;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
@@ -288,6 +290,7 @@ final class LayoutDefinitionServiceTest extends Unit
             $this->createStub(ConfigLayoutDefinitionHydratorInterface::class),
             $eventDispatcher ?? $this->createMock(EventDispatcherInterface::class),
             $activeGroupTitleEnricher ?? $this->createStub(ActiveGroupTitleEnricherInterface::class),
+            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class)),
         );
     }
 }

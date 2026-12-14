@@ -47,7 +47,8 @@ final readonly class CustomLayoutService implements CustomLayoutServiceInterface
         private DataObjectServiceInterface $dataObjectResolver,
         private DownloadServiceInterface $downloadService,
         private EventDispatcherInterface $eventDispatcher,
-        private LayoutServiceInterface $securityLayoutService
+        private LayoutServiceInterface $securityLayoutService,
+        private StoredDefinitionServiceInterface $storedDefinitionService
     ) {
     }
 
@@ -93,8 +94,13 @@ final readonly class CustomLayoutService implements CustomLayoutServiceInterface
 
     public function getCustomLayout(string $customLayoutId): CustomLayout
     {
+        // the editor must receive the stored definition — loading in admin mode would materialize
+        // display-only values (e.g. the valid units of quantity value fields), which the editor
+        // would then persist in place of the source
         return $this->hydrateLayout(
-            $this->customLayoutRepository->getCustomLayout($customLayoutId)
+            $this->storedDefinitionService->loadStored(
+                fn () => $this->customLayoutRepository->getCustomLayout($customLayoutId)
+            )
         );
     }
 

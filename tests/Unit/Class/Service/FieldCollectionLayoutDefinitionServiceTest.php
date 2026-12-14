@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Class\Service;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionService;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
@@ -139,6 +141,7 @@ final class FieldCollectionLayoutDefinitionServiceTest extends Unit
             $this->createMock(ConfigLayoutDefinitionHydratorInterface::class),
             $this->createMock(EventDispatcherInterface::class),
             $this->createMock(ActiveGroupTitleEnricherInterface::class),
+            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class)),
         );
     }
 }
