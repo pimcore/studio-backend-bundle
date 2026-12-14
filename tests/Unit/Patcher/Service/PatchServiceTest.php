@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\MappedParameter\PatchFolderParameter;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\AdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -50,6 +51,7 @@ use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version\CoauthorContext;
 use function array_column;
+use function array_keys;
 use function array_map;
 use function in_array;
 use function str_repeat;
@@ -140,6 +142,53 @@ final class PatchServiceTest extends Unit
 
         $this->assertSame([['mcp-server', 'pme-test']], $captured);
         $this->assertFalse($this->coauthorContext->isActive());
+    }
+
+    public function testQueuedBatchPatchCarriesNoCoauthorToTheWorkerSave(): void
+    {
+        $job = null;
+        $captured = [];
+        $service = $this->createService(function () use (&$captured): void {
+            $captured[] = $this->coauthorContext->isActive();
+        }, jobCapture: $job);
+
+        $service->patch(ElementTypes::TYPE_ASSET, [
+            ['id' => 1, 'coauthorType' => 'agent', 'coauthor' => 'claimed', 'key' => 'a'],
+            ['id' => 2, 'key' => 'b'],
+        ], $this->user);
+
+        $this->assertInstanceOf(Job::class, $job);
+        $queued = $job->getEnvironmentData();
+        $this->assertSame([1, 2], array_keys($queued));
+
+        // what the worker does with the queued payload
+        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, $queued[1], $this->user);
+
+        $this->assertSame([false], $captured);
+    }
+
+    public function testQueuedFolderPatchCarriesNoCoauthorToTheWorkerSave(): void
+    {
+        $job = null;
+        $captured = [];
+        $service = $this->createService(function () use (&$captured): void {
+            $captured[] = $this->coauthorContext->isActive();
+        }, jobCapture: $job);
+
+        $service->patchFolder(
+            5,
+            ElementTypes::TYPE_ASSET,
+            new PatchFolderParameter(['coauthorType' => 'agent', 'coauthor' => 'claimed', 'key' => 'a'], null),
+            $this->user
+        );
+
+        $this->assertInstanceOf(Job::class, $job);
+        $queued = $job->getEnvironmentData();
+        $this->assertSame([5], array_keys($queued));
+
+        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, $queued[5], $this->user);
+
+        $this->assertSame([false], $captured);
     }
 
     public function testPatchOfAnOverlongPayloadCoauthorIsNotRejected(): void
