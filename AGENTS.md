@@ -34,6 +34,19 @@ tests, and documentation across file boundaries.
 - For observable changes, check the relevant API documentation or the
   [upgrade notes](doc/02_Installation_and_Configuration/05_Upgrade.md) on the
   target branch. For schema changes, check fresh installation and upgrade paths.
+- Where a change introduces or modifies locking, transactions or concurrency
+  control, compare the order in which every affected read and write path
+  acquires locks. Trace at least two concurrent operations against the same
+  resource. Check for deadlocks, lost updates, stale reads and assumptions
+  about transaction isolation.
+- Where an operation modifies shared state, a runtime cache or a registry
+  before it completes, trace what remains observable if it fails partway
+  through. Check that exceptions, timeouts, cancellation and retries restore
+  the previous valid state or remove incomplete entries.
+- Verify recovery instructions against the actual behaviour of the public
+  API, including caching, transaction isolation and retry semantics. A
+  documented recovery path must obtain the fresh state it depends on and
+  allow the caller to complete the operation successfully.
 
 ### Regression tests
 
@@ -45,6 +58,15 @@ tests, and documentation across file boundaries.
 - Check assertions for the observable result and resulting state. For
   permission changes, look for allowed and denied cases with appropriately
   scoped users. Distinguish tests inspected from tests actually executed.
+- Where correctness depends on concurrency, cache state or failure recovery,
+  expect regression coverage that exercises the relevant sequence of
+  operations. Include warm and cold caches, partial failures, retries and
+  competing transactions where applicable. Verify the resulting state and
+  what subsequent callers observe.
+- When an existing regression test is modified or removed, establish which
+  previously supported behaviour it protected. Flag changes that make the
+  test pass by avoiding the original scenario unless the underlying
+  behaviour is deliberately changed and documented.
 
 ### PHP and Symfony
 
