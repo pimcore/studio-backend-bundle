@@ -13,18 +13,17 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
-use const JSON_THROW_ON_ERROR;
 use JsonException;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Trait\JsonObjectShapeTrait;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Throwable;
 use function array_key_exists;
 use function is_array;
 use function is_bool;
 use function is_int;
 use function is_string;
-use function json_decode;
 use function sprintf;
 
 /**
@@ -35,6 +34,7 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     use JsonObjectShapeTrait;
 
     public function __construct(
+        private ArtifactEntryStoreInterface $entryStore,
         private MetadataLabelCodecInterface $metadataLabelCodec = new MetadataLabelCodec(),
     ) {
     }
@@ -52,6 +52,8 @@ final readonly class ArtifactParser implements ArtifactParserInterface
             ArtifactField::KEY->value,
         ],
     ];
+
+    private const string NO_STORE_ENTRY = 'The configuration file carries no store entry.';
 
     private const string REQUIRED_STRING = 'a non empty string';
 
@@ -136,35 +138,22 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     /**
      * {@inheritdoc}
      */
-    public function parse(string $json): ArtifactDocument
+    public function parse(string $path): ArtifactDocument
     {
+        if (!ArtifactFileReader::canOpen($path)) {
+            throw new InvalidArgumentException('The configuration file could not be read.');
+        }
+
+        $entries = $this->entryStore->open();
+
         try {
-            $document = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException $e) {
-            throw new InvalidArgumentException('Failed to parse the configuration file: ' . $e->getMessage(), $e);
+            return $this->readDocument($path, $entries);
+        } catch (Throwable $e) {
+            // a refused file leaves no spill behind
+            $entries->close();
+
+            throw $e;
         }
-
-        if (!is_array($document)) {
-            throw new InvalidArgumentException('The configuration file does not carry an artifact.');
-        }
-
-        $store = $this->readStoreEntry($document);
-        $sections = [];
-
-        foreach (ArtifactSection::cases() as $section) {
-            if ($section === ArtifactSection::STORE) {
-                continue;
-            }
-
-            $sections[$section->value] = $this->readSection($document, $section);
-        }
-
-        return new ArtifactDocument(
-            $this->requireString($store, ArtifactField::IDENTIFIER->value, ArtifactSection::STORE->value),
-            $this->requireString($store, ArtifactField::NAME->value, ArtifactSection::STORE->value),
-            $this->readNullableString($store, ArtifactField::DESCRIPTION->value),
-            $sections
-        );
     }
 
     /**
@@ -234,18 +223,171 @@ final readonly class ArtifactParser implements ArtifactParserInterface
     }
 
     /**
-     * @param array<string, mixed> $document
+     * Reads the file once, in the order it is written: the store entry is shape-checked as it
+     * arrives and every entry of every section is shape-checked, keyed and spilled as it arrives, so
+     * that a wrongly shaped entry anywhere in the file refuses it before anything is applied.
      *
+     * @throws InvalidArgumentException
+     */
+    private function readDocument(string $path, ArtifactEntryStoreInterface $entries): ArtifactDocument
+    {
+        $store = null;
+        $seen = [];
+        $current = null;
+
+        try {
+            foreach ((new ArtifactFileReader())->read($path) as [$member, $event, $value]) {
+                if ($event === ArtifactFileReaderEventInterface::DOCUMENT) {
+                    throw $this->notAnArtifact($value);
+                }
+
+                $section = ArtifactSection::tryFrom($member);
+
+                if ($section === null) {
+                    continue;
+                }
+
+                if ($section === ArtifactSection::STORE) {
+                    $store = $this->readStoreEntry($event, $value);
+
+                    continue;
+                }
+
+                $current = $this->readSectionEvent($entries, $current, $section, $event, $value, $seen);
+            }
+
+            $this->closeSection($entries, $current);
+        } catch (JsonException $e) {
+            throw new InvalidArgumentException('Failed to parse the configuration file: ' . $e->getMessage(), $e);
+        }
+
+        if ($store === null) {
+            throw new InvalidArgumentException(self::NO_STORE_ENTRY);
+        }
+
+        $this->assertEverySectionSeen($seen);
+
+        return new ArtifactDocument(
+            $this->requireString($store, ArtifactField::IDENTIFIER->value, ArtifactSection::STORE->value),
+            $this->requireString($store, ArtifactField::NAME->value, ArtifactSection::STORE->value),
+            $this->readNullableString($store, ArtifactField::DESCRIPTION->value),
+            $entries
+        );
+    }
+
+    /**
+     * One event of an entry section, and the section left open after it.
+     *
+     * @param array<string, true> $seen
+     *
+     * @throws InvalidArgumentException
+     */
+    private function readSectionEvent(
+        ArtifactEntryStoreInterface $entries,
+        ?ArtifactSection $current,
+        ArtifactSection $section,
+        string $event,
+        mixed $value,
+        array &$seen,
+    ): ?ArtifactSection {
+        $member = $section->value;
+
+        if ($event === ArtifactFileReaderEventInterface::BEGIN) {
+            $this->beginSection($entries, $current, $section, isset($seen[$member]));
+            $seen[$member] = true;
+
+            return $section;
+        }
+
+        if ($event === ArtifactFileReaderEventInterface::ELEMENT) {
+            $this->spillEntry($entries, $section, $value);
+
+            return $current;
+        }
+
+        // the reader ends every list section; the section stays open until the next one begins
+        if ($event === ArtifactFileReaderEventInterface::END) {
+            return $current;
+        }
+
+        // the section carried a plain value, not entries: as the last member it is what the
+        // file says, so what an earlier copy spilled is dropped and the section is unseen
+        $this->closeSection($entries, $current);
+
+        if (isset($seen[$member])) {
+            $entries->clearSection($section);
+            unset($seen[$member]);
+        }
+
+        return null;
+    }
+
+    private function notAnArtifact(mixed $value): InvalidArgumentException
+    {
+        return new InvalidArgumentException(
+            is_array($value) ? self::NO_STORE_ENTRY : 'The configuration file does not carry an artifact.'
+        );
+    }
+
+    /**
+     * A section carried twice is read as json_decode reads it: the later copy replaces the earlier.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function beginSection(
+        ArtifactEntryStoreInterface $entries,
+        ?ArtifactSection $current,
+        ArtifactSection $section,
+        bool $carriedBefore,
+    ): void {
+        $this->closeSection($entries, $current);
+
+        if ($carriedBefore) {
+            $entries->clearSection($section);
+        }
+    }
+
+    /**
+     * @param array<string, true> $seen
+     *
+     * @throws InvalidArgumentException
+     */
+    private function assertEverySectionSeen(array $seen): void
+    {
+        foreach (ArtifactSection::cases() as $section) {
+            if ($section !== ArtifactSection::STORE && !isset($seen[$section->value])) {
+                throw new InvalidArgumentException(
+                    sprintf('The configuration file carries no "%s" section.', $section->value)
+                );
+            }
+        }
+    }
+
+    /**
+     * The entries of the section just read are written out, so that a repeat the spill only finds when
+     * it writes is refused naming the section it is in.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function closeSection(ArtifactEntryStoreInterface $entries, ?ArtifactSection $section): void
+    {
+        if ($section !== null && !$entries->flush()) {
+            throw new InvalidArgumentException(
+                sprintf('The "%s" section names the same entry twice.', $section->value)
+            );
+        }
+    }
+
+    /**
      * @return array<string, mixed>
      *
      * @throws InvalidArgumentException
      */
-    private function readStoreEntry(array $document): array
+    private function readStoreEntry(string $event, mixed $store): array
     {
-        $store = $document[ArtifactSection::STORE->value] ?? null;
-
-        if (!is_array($store)) {
-            throw new InvalidArgumentException('The configuration file carries no store entry.');
+        // a store member that is an array arrives as its begin and elements, never as a value
+        if ($event !== ArtifactFileReaderEventInterface::VALUE || !is_array($store)) {
+            throw new InvalidArgumentException(self::NO_STORE_ENTRY);
         }
 
         $this->assertEntryShape($store, ArtifactSection::STORE);
@@ -257,43 +399,29 @@ final readonly class ArtifactParser implements ArtifactParserInterface
      * Every section is keyed by what matches an entry to a row, so that apply can look an entry up
      * instead of scanning. A key used twice is refused rather than letting one entry drop out.
      *
-     * @param array<string, mixed> $document
-     *
-     * @return array<string, array<string, mixed>>
-     *
      * @throws InvalidArgumentException
      */
-    private function readSection(array $document, ArtifactSection $section): array
+    private function spillEntry(ArtifactEntryStoreInterface $entries, ArtifactSection $section, mixed $entry): void
     {
-        $entries = $document[$section->value] ?? null;
-
-        if (!is_array($entries)) {
+        if (!is_array($entry)) {
             throw new InvalidArgumentException(
-                sprintf('The configuration file carries no "%s" section.', $section->value)
+                sprintf('The "%s" section carries an entry that is not an object.', $section->value)
             );
         }
 
-        $keyed = [];
-        foreach ($entries as $entry) {
-            if (!is_array($entry)) {
-                throw new InvalidArgumentException(
-                    sprintf('The "%s" section carries an entry that is not an object.', $section->value)
-                );
-            }
+        $this->assertEntryShape($entry, $section);
+        $name = $entry[ArtifactField::NAME->value] ?? null;
 
-            $this->assertEntryShape($entry, $section);
-            $key = $this->buildEntryKey($entry, $section);
-
-            if (array_key_exists($key, $keyed)) {
-                throw new InvalidArgumentException(
-                    sprintf('The "%s" section names the same entry twice.', $section->value)
-                );
-            }
-
-            $keyed[$key] = $entry;
+        if (!$entries->add(
+            $section,
+            $this->buildEntryKey($entry, $section),
+            is_string($name) ? $name : null,
+            $entry
+        )) {
+            throw new InvalidArgumentException(
+                sprintf('The "%s" section names the same entry twice.', $section->value)
+            );
         }
-
-        return $keyed;
     }
 
     /**

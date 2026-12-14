@@ -20,7 +20,6 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Appl
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactEntryMapper;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelText;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactLabelWriter;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\LabelPersisterInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\OptionLabelPersisterInterface;
@@ -143,7 +142,7 @@ final class LabelTransportRoundTripTest extends Unit
 
         $this->assertSame(
             [self::FREE_METADATA_KEY => self::FREE_METADATA_VALUE],
-            (new ArtifactParser())->readCustomMetadata($entry, ArtifactSection::KEYS)
+            (ArtifactFile::parser())->readCustomMetadata($entry, ArtifactSection::KEYS)
         );
     }
 
@@ -208,7 +207,7 @@ final class LabelTransportRoundTripTest extends Unit
         $this->optionWrites = [];
 
         $writer = new ArtifactLabelWriter(
-            new ArtifactParser(),
+            ArtifactFile::parser(),
             $this->makeEmpty(LabelPersisterInterface::class, [
                 'persist' => function (
                     LabelEntityType $entityType,

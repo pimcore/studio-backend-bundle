@@ -14,9 +14,6 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
 use Closure;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyRepositoryInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchIndexRemapTriggerInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
@@ -24,27 +21,32 @@ use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
-use function array_key_exists;
+use function array_map;
+use function count;
+use function is_string;
 
 /**
- * Writes the entity sections itself - sub groups, collections, groups and keys - and composes the
- * relation writer ({@see ArtifactRelationWriterInterface}) for the two join sections, which are
- * written from a resolved pair of endpoint identifiers rather than from a walked row of one level
- * and are the only writes that read a key.
+ * Takes the rows of a level against the entries of its section, and hands each pair to the writer
+ * of its kind: {@see ArtifactNamedEntityWriterInterface} for sub groups, collections and groups,
+ * {@see ArtifactKeyWriterInterface} for keys, and the relation writer
+ * ({@see ArtifactRelationWriterInterface}) for the two join sections, which are written from a
+ * resolved pair of endpoint identifiers rather than from a walked row of one level.
  *
  * @internal
  */
 final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
 {
+    /**
+     * How many of the entries no row matched are written between two reads of the ledger.
+     */
+    private const int REMAINDER_CHUNK = 200;
+
     public function __construct(
-        private ArtifactParserInterface $artifactParser,
         private ArtifactTargetMatcherInterface $matcher,
         private ApplyDiagnosticsInterface $diagnostics,
-        private ApplyRefusalsInterface $refusals,
         private ArtifactRelationWriterInterface $relationWriter,
-        private ArtifactLabelWriterInterface $labelWriter,
-        private KeyRepositoryInterface $keyRepository,
-        private SearchIndexRemapTriggerInterface $searchIndexRemapTrigger,
+        private ArtifactNamedEntityWriterInterface $namedEntityWriter,
+        private ArtifactKeyWriterInterface $keyWriter,
     ) {
     }
 
@@ -69,30 +71,32 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         $this->reconcileWalkedTargets(
             $context,
             $section,
-            $document->getEntries($section),
+            $document->getEntryStore(),
             $walks,
             function (
                 SubGroupConfig|CollectionConfig|GroupConfig|null $target,
                 array $entry,
             ) use ($context, $section, $save): void {
-                $this->writeNamedEntity($context, $section, $target, $entry, $save);
+                $this->namedEntityWriter->write($context, $section, $target, $entry, $save);
             }
         );
     }
 
     /**
      * {@inheritdoc}
+     *
+     * A chunk of rows is matched against the spill with one lookup, so the claims the chunk's own
+     * rows make are kept in `$claims` and read over what the lookup found: a claim made by one row
+     * has to be seen by the next row of the same chunk, and it is only written to the spill - and so
+     * only seen by the lookups that follow - when the chunk is done.
      */
     public function reconcileWalkedTargets(
         ApplyContext $context,
         ArtifactSection $section,
-        array $entries,
+        ArtifactEntryStoreInterface $entries,
         array $walks,
         Closure $write,
     ): void {
-        $entriesByName = $this->matcher->indexByName($entries, ArtifactField::NAME->value);
-        $matched = [];
-
         $reportUnmatched = function (
             SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig $target,
         ) use ($context, $section): void {
@@ -100,20 +104,78 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         };
 
         foreach ($walks as $walk) {
-            foreach ($this->matcher->walkTargetByIdCursor($context, $walk) as $target) {
-                $entryKey = $this->claimEntryKey($entries, $entriesByName, $target, $matched, $reportUnmatched);
+            foreach ($this->matcher->walkTargetChunksByIdCursor($context, $walk) as $targets) {
+                $claims = [];
+                $found = $this->matcher->matchEntries($entries, $section, $targets);
+                $foundEntries = array_map(
+                    static fn (?ArtifactStoredEntry $stored): ?array => $stored?->getEntry(),
+                    $found
+                );
+                $this->startChunk($context, $section, $foundEntries);
 
-                if ($entryKey !== null) {
-                    $write($target, $entries[$entryKey]);
+                foreach ($targets as $position => $target) {
+                    $entry = $this->claimEntry($found[$position], $target, $claims, $reportUnmatched);
+
+                    if ($entry !== null) {
+                        $write($target, $entry);
+                    }
                 }
+
+                $entries->claim($section, $claims);
             }
         }
 
-        foreach ($entries as $entryKey => $entry) {
-            if (!isset($matched[$entryKey])) {
-                $write(null, $entry);
+        $remainder = [];
+        foreach ($entries->unclaimed($section) as $entry) {
+            $remainder[] = $entry;
+
+            if (count($remainder) === self::REMAINDER_CHUNK) {
+                $this->writeRemainder($context, $section, $remainder, $write);
+                $remainder = [];
             }
         }
+
+        $this->writeRemainder($context, $section, $remainder, $write);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $remainder
+     */
+    private function writeRemainder(
+        ApplyContext $context,
+        ArtifactSection $section,
+        array $remainder,
+        Closure $write,
+    ): void {
+        $this->startChunk($context, $section, $remainder);
+
+        foreach ($remainder as $entry) {
+            $write(null, $entry);
+        }
+    }
+
+    /**
+     * Opens a chunk of the ledger and reads ahead the names the chunk's entries are about to claim. The
+     * keys have no name to claim.
+     *
+     * @param array<array<string, mixed>|null> $entries
+     */
+    private function startChunk(ApplyContext $context, ArtifactSection $section, array $entries): void
+    {
+        $context->startChunk();
+
+        if ($section === ArtifactSection::KEYS) {
+            return;
+        }
+
+        $names = [];
+        foreach ($entries as $entry) {
+            if (is_string($entry[ArtifactField::NAME->value] ?? null)) {
+                $names[] = $entry[ArtifactField::NAME->value];
+            }
+        }
+
+        $context->preload($section, names: $names);
     }
 
     /**
@@ -126,111 +188,46 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
      * onto an adopted row moves it into the walk that follows, where the entry it has already
      * answered for would otherwise read as claimed by somebody else.
      *
-     * `$matched` is the claim ledger of the level, and the claim is recorded in it. A row that
+     * `$claims` is the claim ledger of the chunk, and the claim is recorded in it. A row that
      * claims nothing and is not the same row twice is handed to `$reportUnmatched`, which decides
      * whether the level can answer for it yet.
      *
-     * @param array<string, array<string, mixed>> $entries
-     * @param array<string, string> $entriesByName
-     * @param array<string, int> $matched
+     * @param array<string, int> $claims
      * @param Closure(SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig): void $reportUnmatched
+     *
+     * @return array<string, mixed>|null
      */
-    private function claimEntryKey(
-        array $entries,
-        array $entriesByName,
+    private function claimEntry(
+        ?ArtifactStoredEntry $found,
         SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig $target,
-        array &$matched,
+        array &$claims,
         Closure $reportUnmatched,
-    ): ?string {
-        $entryKey = $this->matcher->matchEntryKey(
-            $entries,
-            $entriesByName,
-            $target->getIdentifier(),
-            $target->getName()
-        );
-        $claimedBy = $entryKey === null ? null : ($matched[$entryKey] ?? null);
+    ): ?array {
+        $claimedBy = $found === null ? null : ($claims[$found->getEntryKey()] ?? $found->getClaimedBy());
 
         if ($claimedBy !== null && $claimedBy === (int) $target->getId()) {
             // the same row reached twice, in a walk its own write moved it into
             return null;
         }
 
-        if ($entryKey === null || $claimedBy !== null) {
+        if ($found === null || $claimedBy !== null) {
             $reportUnmatched($target);
 
             return null;
         }
 
-        $matched[$entryKey] = (int) $target->getId();
+        $claims[$found->getEntryKey()] = (int) $target->getId();
 
-        return $entryKey;
+        return $found->getEntry();
     }
+
 
     /**
      * {@inheritdoc}
      */
     public function writeKey(ApplyContext $context, ?KeyConfig $target, array $entry): void
     {
-        $keyEntry = $this->artifactParser->readKeyEntry($entry);
-        $label = $this->diagnostics->label(ArtifactSection::KEYS, $keyEntry->getName());
-
-        // the file declares it, which is what a reference to it from a later section asks about
-        $context->plan(ArtifactSection::KEYS, $keyEntry->getIdentifier());
-
-        if (!$keyEntry->isEnabled()) {
-            $context->markKeyDisabled($keyEntry->getIdentifier());
-        }
-
-        $outcome = match (true) {
-            $target === null => ApplyOutcome::CREATED,
-            $target->getIdentifier() === null => ApplyOutcome::ADOPTED,
-            $this->matcher->describesSameKey($target, $keyEntry) => ApplyOutcome::MATCHED_UNCHANGED,
-            default => ApplyOutcome::UPDATED,
-        };
-
-        if ($outcome !== ApplyOutcome::MATCHED_UNCHANGED
-            && $target !== null
-            && !$keyEntry->isEnabled()
-            && $this->refusals->refuseDisablingAnAssignedKey($context, $target, $keyEntry->getName())) {
-            return;
-        }
-
-        // core's order: withdrawn, then the delegate, then what the engine holds, then what it addresses
-        if ($outcome !== ApplyOutcome::MATCHED_UNCHANGED
-            && ($this->refusals->refuseWithdrawnKeyType($context, $target, $keyEntry, $label)
-                || $this->refusals->refuseDelegateThatIsNotAKeyType($context, $keyEntry, $label)
-                || $this->refusals->refuseKeyTypeTheEngineCannotHold($context, $keyEntry, $label)
-                || $this->refusals->refuseDeclarationTheEngineCannotAddress($context, $target, $keyEntry, $label))) {
-            return;
-        }
-
-        $context->record($outcome, $label);
-
-        $id = $target?->getId();
-
-        if ($outcome !== ApplyOutcome::MATCHED_UNCHANGED && !$context->isDryRun()) {
-            $write = $this->keyRepository->saveFromArtifact($target, (int) $context->getStoreId(), $keyEntry);
-            $saved = $write->getConfig();
-            $id = $saved->getId();
-
-            // a key the file creates is in no mapping yet and holds no value, so it changes no index
-            if ($outcome !== ApplyOutcome::CREATED) {
-                // the definition the row carried when the write took its lock, never the one this
-                // instance held before the apply read the rest of its sections: an apply runs long
-                // enough for a key endpoint to have committed over it in between, and comparing
-                // against the stale blob would drop that writer's flag change
-                $this->searchIndexRemapTrigger->noteFlagChange(
-                    $saved->getStoreId(),
-                    $write->getDefinitionBefore(),
-                    $saved->getDefinition()
-                );
-            }
-        }
-
-        if ($id !== null) {
-            $context->register(ArtifactSection::KEYS, $keyEntry->getIdentifier(), $id);
-            $this->labelWriter->writeLabels($context, ArtifactSection::KEYS, $id, $entry);
-        }
+        $this->keyWriter->write($context, $target, $entry);
     }
 
     /**
@@ -267,77 +264,5 @@ final readonly class ArtifactEntryWriter implements ArtifactEntryWriterInterface
         string $entryKey,
     ): void {
         $this->relationWriter->writeKeyAssignment($context, $target, $entry, $entryKey);
-    }
-
-    /**
-     * @param array<string, mixed> $entry
-     */
-    private function writeNamedEntity(
-        ApplyContext $context,
-        ArtifactSection $section,
-        SubGroupConfig|CollectionConfig|GroupConfig|null $target,
-        array $entry,
-        Closure $save,
-    ): void {
-        $identifier = (string) $entry[ArtifactField::IDENTIFIER->value];
-        $name = (string) $entry[ArtifactField::NAME->value];
-        $description = $this->matcher->readNullableString($entry, ArtifactField::DESCRIPTION->value);
-        $customMetadataSupplied = array_key_exists(ArtifactField::CUSTOM_METADATA->value, $entry);
-        // the reserved label pairs are routed out here: the column is written wholesale, so leaving
-        // them in would make a one language file replace the map and drop the other languages
-        $customMetadata = $this->artifactParser->readCustomMetadata($entry, $section);
-        $label = $this->diagnostics->label($section, $name);
-
-        // the file declares it, which is what a reference to it from a later section asks about
-        $context->plan($section, $identifier);
-
-        $unchanged = $target !== null && $this->matcher->describesSameEntity(
-            $target->getName(),
-            $target->getDescription(),
-            $name,
-            $description,
-            $target->getCustomMetadata(),
-            $customMetadataSupplied,
-            $customMetadata
-        );
-
-        $outcome = match (true) {
-            $target === null => ApplyOutcome::CREATED,
-            $target->getIdentifier() === null => ApplyOutcome::ADOPTED,
-            $unchanged => ApplyOutcome::MATCHED_UNCHANGED,
-            default => ApplyOutcome::UPDATED,
-        };
-
-        if ($this->refusals->refuseTakenName(
-            $context,
-            $section,
-            $outcome,
-            $name,
-            $target === null ? null : new MatchedRow((int) $target->getId(), $target->getName()),
-            $label,
-            $identifier
-        )) {
-            return;
-        }
-
-        $context->record($outcome, $label);
-
-        $id = $target?->getId();
-
-        if ($outcome !== ApplyOutcome::MATCHED_UNCHANGED && !$context->isDryRun()) {
-            $id = $save(
-                $target,
-                $identifier,
-                $name,
-                $description,
-                $customMetadataSupplied,
-                $customMetadata
-            );
-        }
-
-        if ($id !== null) {
-            $context->register($section, $identifier, $id);
-            $this->labelWriter->writeLabels($context, $section, $id, $entry);
-        }
     }
 }

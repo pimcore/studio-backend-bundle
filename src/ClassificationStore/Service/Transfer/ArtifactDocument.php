@@ -13,24 +13,20 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
-
 /**
- * A parsed store configuration artifact: the store's own three columns, and every section keyed by
- * what matches an entry to a row - the identifier for an entity, the identifier pair for a relation.
+ * A parsed store configuration artifact: the store's own three columns, and the entries of every
+ * other section behind the spill they were read into, each held by what matches an entry to a row -
+ * the identifier for an entity, the identifier pair for a relation.
  *
  * @internal
  */
 final readonly class ArtifactDocument
 {
-    /**
-     * @param array<string, array<string, array<string, mixed>>> $sections
-     */
     public function __construct(
         private string $storeIdentifier,
         private string $storeName,
         private ?string $storeDescription,
-        private array $sections,
+        private ArtifactEntryStoreInterface $entries,
     ) {
     }
 
@@ -49,11 +45,16 @@ final readonly class ArtifactDocument
         return $this->storeDescription;
     }
 
-    /**
-     * @return array<string, array<string, mixed>>
-     */
-    public function getEntries(ArtifactSection $section): array
+    public function getEntryStore(): ArtifactEntryStoreInterface
     {
-        return $this->sections[$section->value] ?? [];
+        return $this->entries;
+    }
+
+    /**
+     * Gives the spill the entries live in back. A document is not read after this.
+     */
+    public function close(): void
+    {
+        $this->entries->close();
     }
 }

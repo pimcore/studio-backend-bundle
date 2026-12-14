@@ -3,6 +3,11 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2027.1.0
+- [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
+  of holding it in memory, so peak memory no longer scales with the size of the file; it needs the
+  `CREATE TEMPORARY TABLES` privilege on the application's database connection, and under the `dev` environment
+  `doctrine.dbal.profiling: false` must be set, because the profiler holds every query and so peak memory grows with
+  the file again (`--no-debug` does not switch profiling off, as it is bound to `kernel.debug`).
 - [Export] Changed: the CSV and XLSX export header of a Classification Store column now carries the title of its group,
   as `Group - Key`, so an importer configuration that matches on header text needs remapping. The group part is
   resolved in the export's locale while the key part is the title saved when the column was configured, so the two
