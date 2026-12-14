@@ -54,6 +54,24 @@ final class DocumentVersionPublisherTest extends Unit
         $this->createPublisher($currentDocument)->publish($versionDocument, $this->createUser(), $version);
     }
 
+    public function testPublishKeepsTheCurrentLocation(): void
+    {
+        $currentDocument = $this->createMock(Page::class);
+        $currentDocument->method('getParentId')->willReturn(2);
+        $currentDocument->method('getKey')->willReturn('current-key');
+        $currentDocument->method('getRealPath')->willReturn('/current/');
+        $currentDocument->method('getPath')->willReturn('/stale/');
+
+        $versionDocument = $this->createMock(Page::class);
+        $versionDocument->method('getId')->willReturn(self::DOCUMENT_ID);
+        $versionDocument->expects($this->once())->method('setParentId')->with(2);
+        $versionDocument->expects($this->once())->method('setKey')->with('current-key');
+        $versionDocument->expects($this->once())->method('setPath')->with('/current/');
+        $versionDocument->expects($this->once())->method('save');
+
+        $this->createPublisher($currentDocument)->publish($versionDocument, $this->createUser());
+    }
+
     /**
      * Without an existing version (e.g. an older or an auto-save version, see VersionService) the published state
      * is saved as a new version

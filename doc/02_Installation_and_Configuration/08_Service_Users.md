@@ -17,7 +17,8 @@ workspaces, class and document type restrictions and MCP server Access apply to 
 ## Managing service users
 
 The endpoints require the `users` permission and are documented in the OpenAPI specification under
-"Service User Management".
+"Service User Management". These three require an administrator instead: creating a service user from a user,
+rotating the client secret and issuing an MCP access token.
 
 | Method and path | Purpose |
 |---|---|
@@ -39,8 +40,7 @@ secret to get a new one; the previous secret stops working at once. Access token
 stay valid until they expire, at most `client_credentials.access_token_ttl` seconds.
 
 Creating a service user from a user copies the user's permissions, roles, class and document type restrictions,
-translation language restrictions and workspaces. The user is not changed and admin rights are never copied. Only
-an administrator may create a service user from an administrator.
+translation language restrictions and workspaces. The user is not changed and admin rights are never copied.
 
 The update endpoint accepts only `email`, `permissions`, `roles`, `classes`, `docTypes`, `responsibleUsers`,
 `responsibleRoles` and the three workspace lists. Any other key, such as `name`, `password`, `admin`, `active` or a misspelled field, is refused with `422`,
@@ -61,8 +61,8 @@ Until OAuth Client Credentials is enabled (`pimcore_studio_backend.oauth.client_
 user authenticates at the MCP endpoints with an MCP access token. Static personal access tokens
 (`pimcore_studio_backend.mcp.authentication.tokens`) are deprecated and are not used for service users.
 
-A token lives 1 to 90 days (default 30). It is shown once; only its hash is stored. Issue one through the API or on
-the command line:
+A token lives 1 to 90 days (default 30). It is shown once; only its hash is stored. An administrator issues one
+through the API, or it is issued on the command line:
 
 ```bash
 # issue a token valid for 30 days for service user 42
