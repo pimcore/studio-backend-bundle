@@ -39,7 +39,10 @@ final readonly class SliderAdapter implements SetterDataInterface
         ?FieldContextData $contextData = null,
         bool $isPatch = false
     ): ?float {
+        $value = $this->getDefaultDataForSetter($fieldDefinition, $key, $data);
 
-        return $this->getDefaultDataForSetter($fieldDefinition, $key, $data);
+        // a stored classification store value comes back from the frontend as a numeric string,
+        // since the slider definition normalizes values as they are (see SimpleNormalizerTrait)
+        return is_numeric($value) ? (float) $value : null;
     }
 }
