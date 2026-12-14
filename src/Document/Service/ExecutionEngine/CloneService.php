@@ -34,6 +34,8 @@ use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\Folder;
+use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Document\Service as DocumentService;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\User;
@@ -116,7 +118,7 @@ final readonly class CloneService implements CloneServiceInterface
             $coreDocumentService = new DocumentService($user);
             $document = $coreDocumentService->copyAsChild(
                 $parent,
-                $source,
+                $this->getCopySource($source, $parent, $user),
                 $cloneData->isEnableInheritance(),
                 $cloneData->isUpdateReferences(),
                 $cloneData->getLanguage(),
@@ -148,6 +150,31 @@ final readonly class CloneService implements CloneServiceInterface
             $user,
             rtrim($parent->getRealFullPath(), '/') . rtrim($relativePath, '/')
         );
+    }
+
+    /**
+     * Without publish permission on the target the copy must not go live. The passed-in source may be the
+     * cached runtime instance, so it is never changed; an unpublished copy of it is handed to the core instead.
+     */
+    private function getCopySource(Document $source, Document $parent, UserInterface $user): Document
+    {
+        /** @var User $user because of the core method */
+        if ($source instanceof Folder || $parent->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)) {
+            return $source;
+        }
+
+        $copySource = null;
+        if ($source instanceof PageSnippet) {
+            $copySource = $source->getLatestVersion()?->loadData();
+        }
+
+        if (!$copySource instanceof Document) {
+            $copySource = clone $source;
+        }
+
+        $copySource->setPublished(false);
+
+        return $copySource;
     }
 
     private function cloneChildrenWithExecutionEngine(
