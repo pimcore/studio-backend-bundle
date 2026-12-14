@@ -439,9 +439,10 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" https://pimcore.example.com/pimcore-oauth/to
 - Only a client bound to a service user has the grant. A bound client is one to one with its service user, and a
   human user never gets a bound client. The grant is refused for every other client.
 - The client authenticates with `client_secret_basic`. The secret is shown once when the client is created, and
-  only its hash is stored. Rotate it through the Studio API (`POST /pimcore-studio/api/service-user/{id}/rotate-secret`);
-  rotating invalidates the previous secret at once. Tokens issued before the rotation stay valid until they expire,
-  at most `client_credentials.access_token_ttl` seconds. See [Service Users](./08_Service_Users.md).
+  only its hash is stored. An administrator rotates it through the Studio API
+  (`POST /pimcore-studio/api/service-user/{id}/rotate-secret`); rotating invalidates the previous secret at once.
+  Tokens issued before the rotation stay valid until they expire, at most `client_credentials.access_token_ttl`
+  seconds. See [Service Users](./08_Service_Users.md).
 - The secret appears only in the response that creates or rotates the client. The responses that follow carry no
   secret, and no pre-response event receives it.
 - While `client_credentials.enabled` is `false` (or `enabled` is `false`), the grant does not exist: the token

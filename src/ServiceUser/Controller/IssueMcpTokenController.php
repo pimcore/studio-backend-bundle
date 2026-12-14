@@ -55,7 +55,7 @@ final class IssueMcpTokenController extends AbstractApiController
         requirements: ['id' => '\d+'],
         methods: ['POST']
     )]
-    #[IsGranted(UserPermissions::USER_MANAGEMENT->value)]
+    #[IsGranted(UserPermissions::PIMCORE_ADMIN->value)]
     #[Post(
         path: self::PREFIX . '/service-user/{id}/mcp-token',
         operationId: 'service_user_mcp_token_issue',
