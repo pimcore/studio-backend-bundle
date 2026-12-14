@@ -96,6 +96,52 @@ final class CloneServiceTest extends Unit
     }
 
     /**
+     * @throws Exception
+     */
+    public function testCloneDocumentUnpublishesCopyWithoutPublishPermission(): void
+    {
+        $this->assertSame([false], $this->runClone(false));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDocumentKeepsPublishedStateWithPublishPermission(): void
+    {
+        $this->assertSame([], $this->runClone(true));
+    }
+
+    /**
+     * @return list<bool> the values passed to setPublished() on the element handed to the core copy
+     *
+     * @throws Exception
+     */
+    private function runClone(bool $canPublish): array
+    {
+        $calls = [];
+        $source = $this->makeEmpty(Document\Page::class, [
+            'getLatestVersion' => static fn () => null,
+            'isPublished' => true,
+            'setPublished' => static function (bool $published) use (&$calls): void {
+                $calls[] = $published;
+            },
+        ]);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $type !== 'publish' || $canPublish,
+        ]);
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDocument($source, $parent, new User(), new CloneData());
+        } catch (Throwable) {
+            // the core copy needs a database; only the prepared element is of interest
+        }
+
+        return $calls;
+    }
+
+    /**
      * @return array<string, array{string, string, string, string}>
      */
     public function clonePathProvider(): array

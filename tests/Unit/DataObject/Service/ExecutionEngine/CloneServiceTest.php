@@ -23,9 +23,11 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\ExecutionEngine\CloneS
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
+use Throwable;
 
 /**
  * @internal
@@ -87,6 +89,52 @@ final class CloneServiceTest extends Unit
         } catch (ForbiddenException) {
             $this->assertSame($user, $passedUser);
         }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectUnpublishesCopyWithoutPublishPermission(): void
+    {
+        $this->assertSame([false], $this->runClone(false));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectKeepsPublishedStateWithPublishPermission(): void
+    {
+        $this->assertSame([], $this->runClone(true));
+    }
+
+    /**
+     * @return list<bool> the values passed to setPublished() on the element handed to the core copy
+     *
+     * @throws Exception
+     */
+    private function runClone(bool $canPublish): array
+    {
+        $calls = [];
+        $source = $this->makeEmpty(Concrete::class, [
+            'getLatestVersion' => static fn () => null,
+            'isPublished' => true,
+            'setPublished' => static function (bool $published) use (&$calls): void {
+                $calls[] = $published;
+            },
+        ]);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $type !== 'publish' || $canPublish,
+        ]);
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDataObject($source, $parent, new User());
+        } catch (Throwable) {
+            // the core copy needs a database; only the prepared element is of interest
+        }
+
+        return $calls;
     }
 
     /**
