@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterLoaderInter
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\DefaultSetterValueTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 
@@ -41,8 +42,17 @@ final readonly class SliderAdapter implements SetterDataInterface
     ): ?float {
         $value = $this->getDefaultDataForSetter($fieldDefinition, $key, $data);
 
+        if ($value === null || $value === '') {
+            return null;
+        }
+
         // a stored classification store value comes back from the frontend as a numeric string,
         // since the slider definition normalizes values as they are (see SimpleNormalizerTrait)
-        return is_numeric($value) ? (float) $value : null;
+        if (!is_numeric($value)) {
+            // same contract as Slider::checkValidity() — a non-empty value has to be numeric
+            throw new ValidationException('invalid slider data');
+        }
+
+        return (float) $value;
     }
 }

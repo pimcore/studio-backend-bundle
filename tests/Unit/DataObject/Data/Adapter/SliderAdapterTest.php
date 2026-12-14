@@ -18,6 +18,7 @@ use Exception;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\SliderAdapter;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Slider;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -65,9 +66,22 @@ final class SliderAdapterTest extends Unit
     /**
      * @throws Exception
      */
-    public function testGetDataForSetterWithNonNumericString(): void
+    public function testGetDataForSetterWithEmptyString(): void
     {
-        $this->assertNull($this->callAdapter(['slider' => 'not-a-number']));
+        $this->assertNull($this->callAdapter(['slider' => '']));
+    }
+
+    /**
+     * A non-empty, non-numeric value keeps failing the validation — the same contract
+     * as Slider::checkValidity() — instead of being silently cleared.
+     *
+     * @throws Exception
+     */
+    public function testGetDataForSetterRejectsNonNumericString(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        $this->callAdapter(['slider' => 'not-a-number']);
     }
 
     /**
