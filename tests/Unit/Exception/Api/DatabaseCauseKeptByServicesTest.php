@@ -54,7 +54,6 @@ use Pimcore\Bundle\StudioBackendBundle\Email\Service\MailService;
 use Pimcore\Bundle\StudioBackendBundle\Email\Service\MailServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\AbstractApiException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Service\ExecutionEngineService;
-use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContextInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RecycleBinService;
 use Pimcore\Bundle\StudioBackendBundle\Role\Repository\FolderRepositoryInterface as RoleFolderRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Role\Repository\RoleRepository;
@@ -145,9 +144,7 @@ final class DatabaseCauseKeptByServicesTest extends Unit
         ]);
         $this->assertCauseKept(static fn () => $tags->deleteTag(1));
 
-        $versions = $this->service(VersionRepository::class, [
-            'mcpCallContext' => $this->makeEmpty(McpCallContextInterface::class),
-        ]);
+        $versions = $this->service(VersionRepository::class);
         $this->assertCauseKept(fn () => $this->call(
             $versions,
             'updateVersion',

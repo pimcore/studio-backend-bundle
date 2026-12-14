@@ -47,9 +47,6 @@ services:
   Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionService
 
-  Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface:
-    class: Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorService
-
   Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementContextServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementContextService
 

@@ -19,7 +19,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface a
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ViewableLanguagesTrait;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface as DocumentDataService;
-use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
@@ -72,7 +71,6 @@ final readonly class UpdateService implements UpdateServiceInterface
         private ServiceResolverInterface $serviceResolver,
         private ElementIndexServiceInterface $indexService,
         private ElementSaveServiceInterface $elementSaveService,
-        private CoauthorServiceInterface $coauthorService,
         private LanguageServiceInterface $languageService,
         private ElementPlacementPermissionServiceInterface $placementPermissionService,
     ) {
@@ -115,8 +113,6 @@ final readonly class UpdateService implements UpdateServiceInterface
             $adapter->update($element, $data);
         }
 
-        $coauthor = $this->coauthorService->extractFromPayload($data);
-
         try {
             $save = function () use ($element, $user, $task, $data): void {
                 $this->elementSaveService->save($element, $user, $task);
@@ -126,7 +122,7 @@ final readonly class UpdateService implements UpdateServiceInterface
                 }
             };
 
-            $this->coauthorService->runWithCoauthor($coauthor, $save);
+            $save();
         } catch (DuplicateFullPathException) {
             throw new ElementExistsException(
                 message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())

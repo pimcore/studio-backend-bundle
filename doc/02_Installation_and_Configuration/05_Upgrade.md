@@ -2,6 +2,21 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2027.1.0
+- [Elements] **Removed:** `coauthorType` and `coauthor` in the request bodies of the element patch and update
+  endpoints (`PATCH /assets`, `PUT /assets/{id}`, `PATCH /data-objects`, `PUT /data-objects/{id}`,
+  `PUT /documents/{id}`, also when a folder patch carries them) and of `PUT /pimcore-studio/api/versions/{id}`. They were
+  deprecated in 2026.4. The version coauthor is set by the server only: an MCP server stamps the type `mcp-server` and its
+  slug, the Pimcore Agent stamps its own.
+  - A body that still contains the keys is not refused: they are ignored like any other unknown key and no coauthor is
+    applied. Clients and scripts should stop sending them.
+  - The OpenAPI schema of these requests no longer lists the two properties; regenerate API clients built from it.
+  - A patch that contains only `published` or `task` and one of the two keys now needs the `save` permission, as a
+    patch with any other unknown key does.
+  - Version reads are unchanged: `coauthorType` and `coauthor` are still part of the version responses.
+  - Removed the constants `ElementSaveServiceInterface::INDEX_COAUTHOR_TYPE` and `INDEX_COAUTHOR`. Code that used them,
+    for example to leave the keys out of a patch payload, has to drop them.
+
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
