@@ -2,6 +2,12 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2027.1.0
+- [Versions] Added: the versions of an element (`GET /pimcore-studio/api/versions/{elementType}/{id}`) carry `draft`.
+  It is `true` for a version that is newer than the saved state of the element and is not an auto-save version, the
+  version `POST /pimcore-studio/api/versions/{id}` publishes in place. `Version` (schema) has the optional constructor
+  argument `draft` and `isDraft()`.
+
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so

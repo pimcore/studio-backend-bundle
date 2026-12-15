@@ -20,7 +20,9 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Trait\AdditionalAttributesTrait;
 
 #[Schema(
     title: 'Version',
-    required: ['id', 'cid', 'ctype', 'note', 'date', 'public', 'published', 'versionCount', 'autosave', 'user'],
+    required: [
+        'id', 'cid', 'ctype', 'note', 'date', 'public', 'published', 'versionCount', 'autosave', 'user', 'draft',
+    ],
     type: 'object'
 )]
 final class Version implements AdditionalAttributesInterface
@@ -53,7 +55,13 @@ final class Version implements AdditionalAttributesInterface
         #[Property(description: 'coauthor type', type: 'string', example: 'agent', nullable: true)]
         private readonly ?string $coauthorType = null,
         #[Property(description: 'coauthor', type: 'string', example: 'product-data-agent', nullable: true)]
-        private readonly ?string $coauthor = null
+        private readonly ?string $coauthor = null,
+        #[Property(
+            description: 'draft: newer than the saved state of the element and not an auto-save version',
+            type: 'bool',
+            example: false
+        )]
+        private readonly bool $draft = false
     ) {
 
     }
@@ -121,5 +129,10 @@ final class Version implements AdditionalAttributesInterface
     public function getCoauthor(): ?string
     {
         return $this->coauthor;
+    }
+
+    public function isDraft(): bool
+    {
+        return $this->draft;
     }
 }
