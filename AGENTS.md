@@ -27,6 +27,13 @@ tests, and documentation across file boundaries.
   responses, and errors. Check status codes, required fields, nullability,
   DTO shapes, and events. Name the affected Studio client or integration
   when reporting a compatibility break.
+- When changing the implementation behind a public service, interface or
+  extension point, check whether existing consumers outside the repository
+  retain the behavioural and security guarantees of the previous
+  implementation, such as validation, sanitization or read-only restrictions
+  it enforced. Migrating all in-repository callers does not establish
+  compatibility for external consumers. Distinguish demonstrated regressions
+  from risks that depend on external usage.
 - For persisted or cached data, follow write, rename, and delete paths through
   cleanup and invalidation. Verify what later requests and workers see.
   Check that PHP validation matches persisted constraints, including character
@@ -47,6 +54,13 @@ tests, and documentation across file boundaries.
   API, including caching, transaction isolation and retry semantics. A
   documented recovery path must obtain the fresh state it depends on and
   allow the caller to complete the operation successfully.
+- When a change introduces or modifies user-facing translations, check
+  each affected locale against its own linguistic conventions and existing
+  terminology, including capitalization, grammar, pluralization and
+  interpolation. Do not assume that conventions from the source language
+  apply to every locale. Treat demonstrable language errors as user-facing
+  defects. Group equivalent findings across locales into a single comment
+  where practical.
 
 ### Regression tests
 
