@@ -81,7 +81,7 @@ final readonly class UrlService implements UrlServiceInterface, AudienceServiceI
 
     private function getDefaultClientUrl(): string
     {
-        return $this->getHostUrl() . Mercure::DEFAULT_CLIENT_PATH->value;
+        return $this->getHostUrl() . Mercure::HUB_PATH->value;
     }
 
     /**

@@ -19,12 +19,6 @@ services:
             $jwtKey: '%pimcore_studio_backend.mercure_settings.jwt_key%'
             $issuer: '%pimcore_studio_backend.mercure_settings.issuer%'
 
-    Pimcore\Bundle\StudioBackendBundle\Mercure\Service\ProtocolResolverInterface:
-        class: Pimcore\Bundle\StudioBackendBundle\Mercure\Service\ProtocolResolver
-        arguments:
-            $cache: '@cache.app'
-            $protocolVersion: '%pimcore_studio_backend.mercure_settings.protocol_version%'
-
     Pimcore\Bundle\StudioBackendBundle\Mercure\Service\ClientTokenService:
         arguments:
             $cookieLifetime: '%pimcore_studio_backend.mercure_settings.cookie_lifetime%'
@@ -54,11 +48,6 @@ services:
 
     Pimcore\Bundle\StudioBackendBundle\Mercure\Service\UserTopicServiceInterface:
         class: Pimcore\Bundle\StudioBackendBundle\Mercure\Service\UserTopicService
-
-    Symfony\Component\Mercure\Jwt\TokenFactoryInterface:
-        class: Symfony\Component\Mercure\Jwt\LcobucciFactory
-        arguments:
-            - '%pimcore_studio_backend.mercure_settings.jwt_key%'
 
 
       #

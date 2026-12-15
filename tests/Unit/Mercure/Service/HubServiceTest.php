@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Mercure\Service;
 
 use Codeception\Test\Unit;
-use DateTimeImmutable;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Model\TopicCollection;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\AccessTokenFactory;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\AudienceServiceInterface;
@@ -105,7 +104,7 @@ final class HubServiceTest extends Unit
 
     public function testCookieNameIsSecurePrefixedOverHttps(): void
     {
-        $cookie = $this->createHubService(self::CUSTOM_LIFETIME)->createCookies()[1];
+        $cookie = $this->createHubService(self::CUSTOM_LIFETIME)->createCookie();
 
         $this->assertSame('__Secure-mercure_access_token', $cookie->getName());
         $this->assertTrue($cookie->isSecure());
@@ -121,39 +120,33 @@ final class HubServiceTest extends Unit
             $this->makeEmpty(UrlServiceInterface::class, ['getClientSideUrl' => 'http://localhost/hub']),
         );
 
-        $cookie = $service->createCookies()[1];
+        $cookie = $service->createCookie();
 
         $this->assertSame('mercure_access_token', $cookie->getName());
         $this->assertFalse($cookie->isSecure());
     }
 
-    /**
-     * Each hub reads the cookie of its own protocol; both carry the same token and scope.
-     */
-    public function testCookiesServeBothProtocols(): void
+    public function testCookieCarriesTheTokenWithTheScopeOfTheClientUrl(): void
     {
         $service = new HubService(
             $this->makeEmpty(TokenProviderInterface::class, ['getJwt' => 'jwt']),
-            $this->makeEmpty(UrlServiceInterface::class, ['getClientSideUrl' => 'https://example.com/hub']),
+            $this->makeEmpty(UrlServiceInterface::class, [
+                'getClientSideUrl' => 'https://example.com/.well-known/mercure',
+            ]),
             jwtCookieHost: '.example.com'
         );
 
-        $cookies = $service->createCookies();
+        $cookie = $service->createCookie();
 
-        $this->assertSame(
-            ['mercureAuthorization', '__Secure-mercure_access_token'],
-            array_map(static fn (Cookie $cookie): string => $cookie->getName(), $cookies)
-        );
-        foreach ($cookies as $cookie) {
-            $this->assertSame('jwt', $cookie->getValue());
-            $this->assertSame('/hub', $cookie->getPath());
-            $this->assertSame('.example.com', $cookie->getDomain());
-            $this->assertTrue($cookie->isSecure());
-            $this->assertTrue($cookie->isHttpOnly());
-        }
+        $this->assertSame('jwt', $cookie->getValue());
+        $this->assertSame('/.well-known/mercure', $cookie->getPath());
+        $this->assertSame('.example.com', $cookie->getDomain());
+        $this->assertTrue($cookie->isSecure());
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame(Cookie::SAMESITE_STRICT, $cookie->getSameSite());
     }
 
-    public function testCookiesShareOneToken(): void
+    public function testCookieIsMintedFromOneToken(): void
     {
         $tokenProvider = $this->createMock(TokenProviderInterface::class);
         $tokenProvider->expects($this->once())->method('getJwt')->willReturn('jwt');
@@ -162,80 +155,40 @@ final class HubServiceTest extends Unit
             $this->makeEmpty(UrlServiceInterface::class, ['getClientSideUrl' => 'http://localhost/hub']),
         );
 
-        $this->assertSame(
-            ['mercureAuthorization', 'mercure_access_token'],
-            array_map(static fn (Cookie $cookie): string => $cookie->getName(), $service->createCookies())
-        );
+        $this->assertSame('jwt', $service->createCookie()->getValue());
     }
 
     /**
-     * Callers outside this bundle (e.g. pimcore/portal-engine) set createCookie() with a token that
-     * only 0.x hubs and 1.x hubs in compatibility mode accept, so it must stay the 0.x cookie.
+     * 1.x hubs accept exactly one kind of token: an RFC 9068 access token. The 0.x "mercure" claim is gone.
      */
-    public function testCreateCookieKeepsTheLegacyCookie(): void
+    public function testCookieCarriesAnAccessTokenWithoutTheLegacyClaim(): void
     {
-        foreach (['https://example.com/hub' => true, 'http://localhost/hub' => false] as $url => $secure) {
-            $service = new HubService(
-                $this->makeEmpty(TokenProviderInterface::class, ['getJwt' => 'jwt']),
-                $this->makeEmpty(UrlServiceInterface::class, ['getClientSideUrl' => $url]),
-                cookieName: 'custom_mercure_cookie'
-            );
-
-            $cookie = $service->createCookie();
-
-            $this->assertSame('mercureAuthorization', $cookie->getName());
-            $this->assertSame('jwt', $cookie->getValue());
-            $this->assertSame('/hub', $cookie->getPath());
-            $this->assertSame($secure, $cookie->isSecure());
-        }
-    }
-
-    /**
-     * 1.x hubs in compatibility mode fall back to the legacy cookie when theirs is missing,
-     * e.g. over plain HTTP without cookie_name, and accept only a 0.x token there.
-     */
-    public function testLegacyCookieCarriesA0xToken(): void
-    {
-        $tokenFactory = new AccessTokenFactory(self::JWT_KEY, 'https://example.com');
         $service = new HubService(
             new ClientTokenService(
                 $this->makeEmpty(TopicLoaderInterface::class, [
                     'loadTopics' => new TopicCollection([], [], [], ['studio-backend-default/user/2']),
                 ]),
-                $tokenFactory,
+                new AccessTokenFactory(self::JWT_KEY, 'https://example.com'),
                 $this->makeEmpty(AudienceServiceInterface::class, [
                     'getSubscriberAudience' => ['http://localhost/.well-known/mercure'],
                 ]),
                 $this->makeEmpty(SecurityServiceInterface::class, ['isLoggedIn' => false])
             ),
             $this->makeEmpty(UrlServiceInterface::class, ['getClientSideUrl' => 'http://localhost/hub']),
-            tokenFactory: $tokenFactory
         );
 
-        [$legacyCookie, $cookie] = $service->createCookies();
-        [$legacyHeader, $legacyClaims] = $this->decode((string) $legacyCookie->getValue());
-        [$header, $claims] = $this->decode((string) $cookie->getValue());
+        [$header, $claims] = $this->decode((string) $service->createCookie()->getValue());
 
-        $this->assertSame('JWT', $legacyHeader['typ']);
-        $this->assertSame([
-            'mercure' => ['subscribe' => ['studio-backend-default/user/2']],
-            'iss' => 'https://example.com',
-            'exp' => $claims['exp'],
-        ], $legacyClaims);
         $this->assertSame('at+jwt', $header['typ']);
-        $this->assertArrayHasKey('authorization_details', $claims);
-        $this->assertSame($legacyClaims['mercure'], $claims['mercure']);
-        $this->assertSame('JWT', $this->decode((string) $service->createCookie()->getValue())[0]['typ']);
-    }
-
-    public function testLegacyTokenIsOnlyMintedFromOwnTokens(): void
-    {
-        $tokenFactory = new AccessTokenFactory(self::JWT_KEY, 'https://example.com');
-        $foreign = (new AccessTokenFactory(self::JWT_KEY . '-other', 'https://example.com'))
-            ->create(['topic'], [], 'sub', ['aud'], new DateTimeImmutable('+1 hour'));
-
-        $this->assertSame('jwt', $tokenFactory->toLegacy('jwt'));
-        $this->assertSame($foreign, $tokenFactory->toLegacy($foreign));
+        $this->assertArrayNotHasKey('mercure', $claims);
+        $this->assertSame('https://example.com', $claims['iss']);
+        $this->assertSame('http://localhost/.well-known/mercure', $claims['aud']);
+        $this->assertSame(
+            [['type' => 'https://mercure.rocks/authorization-detail', 'actions' => ['subscribe'], 'topics' => [
+                ['match' => 'studio-backend-default/user/2'],
+            ]]],
+            $claims['authorization_details']
+        );
     }
 
     public function testConfiguredCookieNameIsUsed(): void
@@ -246,8 +199,7 @@ final class HubServiceTest extends Unit
             cookieName: 'custom_mercure_cookie'
         );
 
-        $this->assertSame('custom_mercure_cookie', $service->createCookies()[1]->getName());
-        $this->assertSame('mercureAuthorization', $service->createCookie()->getName());
+        $this->assertSame('custom_mercure_cookie', $service->createCookie()->getName());
     }
 
     /**

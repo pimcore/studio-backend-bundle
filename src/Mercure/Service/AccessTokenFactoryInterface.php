@@ -21,8 +21,8 @@ use DateTimeImmutable;
 interface AccessTokenFactoryInterface
 {
     /**
-     * Creates a token accepted by hubs of both protocols: Mercure 1.0 access token claims
-     * plus the 0.x "mercure" claim. Each hub ignores the claims of the other protocol.
+     * Creates a Mercure 1.0 access token (RFC 9068, "typ: at+jwt") with the permissions
+     * in the "authorization_details" claim.
      *
      * @param string[] $subscribe
      * @param string[] $publish
@@ -35,10 +35,4 @@ interface AccessTokenFactoryInterface
         array $audience,
         DateTimeImmutable $expiresAt
     ): string;
-
-    /**
-     * Re-mints a token of this factory as a 0.x token: only the "mercure" claim, issuer and expiry.
-     * 1.x hubs accept nothing else in the legacy cookie. Any other token is returned unchanged.
-     */
-    public function toLegacy(string $accessToken): string;
 }
