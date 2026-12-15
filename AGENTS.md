@@ -27,6 +27,13 @@ tests, and documentation across file boundaries.
   responses, and errors. Check status codes, required fields, nullability,
   DTO shapes, and events. Name the affected Studio client or integration
   when reporting a compatibility break.
+- When changing the implementation behind a public service, interface or
+  extension point, check whether existing consumers outside the repository
+  retain the behavioural and security guarantees of the previous
+  implementation, such as validation, sanitization or read-only restrictions
+  it enforced. Migrating all in-repository callers does not establish
+  compatibility for external consumers. Distinguish demonstrated regressions
+  from risks that depend on external usage.
 - For persisted or cached data, follow write, rename, and delete paths through
   cleanup and invalidation. Verify what later requests and workers see.
   Check that PHP validation matches persisted constraints, including character
