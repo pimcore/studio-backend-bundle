@@ -22,18 +22,15 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\PatchFolderParameter;
-use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContext;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\AdapterLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -42,7 +39,6 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\VersionCoauthor;
 use Pimcore\Model\Asset;
 use Pimcore\Model\Asset\Image;
 use Pimcore\Model\DataObject\ClassDefinition;
@@ -54,8 +50,8 @@ use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version\CoauthorContext;
-use RuntimeException;
 use function array_column;
+use function array_keys;
 use function array_map;
 use function in_array;
 use function str_repeat;
@@ -71,14 +67,11 @@ final class PatchServiceTest extends Unit
 
     private CoauthorContext $coauthorContext;
 
-    private McpCallContext $mcpCallContext;
-
     protected function _before(): void
     {
         $this->element = $this->makeEmpty(Asset::class);
         $this->user = $this->makeEmpty(UserInterface::class);
         $this->coauthorContext = new CoauthorContext();
-        $this->mcpCallContext = new McpCallContext();
     }
 
     public function testPatchRejectsAnEmptyList(): void
@@ -114,81 +107,7 @@ final class PatchServiceTest extends Unit
         );
     }
 
-    public function testPatchInsideMcpCallIgnoresPayloadCoauthorAndKeepsTheMcpCoauthor(): void
-    {
-        $captured = [];
-        $service = $this->createService(function () use (&$captured): void {
-            $captured[] = [$this->coauthorContext->getType(), $this->coauthorContext->getCoauthor()];
-        });
-
-        $this->coauthorContext->withCoauthor('mcp-server', 'pme-test', function () use ($service): void {
-            $this->mcpCallContext->run(fn () => $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-                'coauthorType' => 'agent',
-                'coauthor' => 'claimed-by-the-payload',
-            ], $this->user));
-        });
-
-        $this->assertSame([['mcp-server', 'pme-test']], $captured);
-    }
-
-    public function testAsyncBatchPatchInsideMcpCallDropsThePayloadCoauthorBeforeTheWorkerSeesIt(): void
-    {
-        $job = null;
-        $service = $this->createService(static fn () => null, jobCapture: $job);
-
-        $this->mcpCallContext->run(fn () => $service->patch(ElementTypes::TYPE_ASSET, [
-            ['id' => 1, 'coauthorType' => 'agent', 'coauthor' => 'claimed', 'key' => 'a'],
-            ['id' => 2, 'key' => 'b'],
-        ], $this->user));
-
-        $this->assertInstanceOf(Job::class, $job);
-        $this->assertSame([1 => ['id' => 1, 'key' => 'a'], 2 => ['id' => 2, 'key' => 'b']], $job->getEnvironmentData());
-    }
-
-    public function testAsyncBatchPatchOutsideMcpKeepsThePayloadCoauthor(): void
-    {
-        $job = null;
-        $service = $this->createService(static fn () => null, jobCapture: $job);
-
-        $service->patch(ElementTypes::TYPE_ASSET, [
-            ['id' => 1, 'coauthorType' => 'agent', 'coauthor' => 'claimed'],
-            ['id' => 2],
-        ], $this->user);
-
-        $this->assertSame('claimed', $job->getEnvironmentData()[1]['coauthor']);
-    }
-
-    public function testFolderPatchInsideMcpCallDropsThePayloadCoauthorBeforeTheWorkerSeesIt(): void
-    {
-        $job = null;
-        $service = $this->createService(static fn () => null, jobCapture: $job);
-
-        $this->mcpCallContext->run(fn () => $service->patchFolder(
-            5,
-            ElementTypes::TYPE_ASSET,
-            new PatchFolderParameter(['coauthorType' => 'agent', 'coauthor' => 'claimed', 'key' => 'a'], null),
-            $this->user
-        ));
-
-        $this->assertSame([5 => ['key' => 'a']], $job->getEnvironmentData());
-    }
-
-    public function testPatchInsideMcpCallWithoutStampSavesWithoutCoauthor(): void
-    {
-        $captured = [];
-        $service = $this->createService(function () use (&$captured): void {
-            $captured[] = $this->coauthorContext->isActive();
-        });
-
-        $this->mcpCallContext->run(fn () => $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-            'coauthorType' => 'agent',
-            'coauthor' => 'claimed-by-the-payload',
-        ], $this->user));
-
-        $this->assertSame([false], $captured);
-    }
-
-    public function testPatchActivatesCoauthorContextDuringSaveAndRestoresAfter(): void
+    public function testPatchIgnoresCoauthorKeysOfThePayload(): void
     {
         $captured = [];
         $service = $this->createService(function () use (&$captured): void {
@@ -204,13 +123,87 @@ final class PatchServiceTest extends Unit
             'coauthor' => 'product-data-agent',
         ], $this->user);
 
-        $this->assertSame(
-            ['active' => true, 'type' => 'agent', 'coauthor' => 'product-data-agent'],
-            $captured[0]
-        );
+        $this->assertSame([['active' => false, 'type' => null, 'coauthor' => null]], $captured);
+    }
+
+    public function testPatchKeepsTheCoauthorOfTheSurroundingContextWhenThePayloadClaimsAnother(): void
+    {
+        $captured = [];
+        $service = $this->createService(function () use (&$captured): void {
+            $captured[] = [$this->coauthorContext->getType(), $this->coauthorContext->getCoauthor()];
+        });
+
+        $this->coauthorContext->withCoauthor('mcp-server', 'pme-test', function () use ($service): void {
+            $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
+                'coauthorType' => 'agent',
+                'coauthor' => 'claimed-by-the-payload',
+            ], $this->user);
+        });
+
+        $this->assertSame([['mcp-server', 'pme-test']], $captured);
         $this->assertFalse($this->coauthorContext->isActive());
-        $this->assertNull($this->coauthorContext->getType());
-        $this->assertNull($this->coauthorContext->getCoauthor());
+    }
+
+    public function testQueuedBatchPatchCarriesNoCoauthorToTheWorkerSave(): void
+    {
+        $job = null;
+        $captured = [];
+        $service = $this->createService(function () use (&$captured): void {
+            $captured[] = $this->coauthorContext->isActive();
+        }, jobCapture: $job);
+
+        $service->patch(ElementTypes::TYPE_ASSET, [
+            ['id' => 1, 'coauthorType' => 'agent', 'coauthor' => 'claimed', 'key' => 'a'],
+            ['id' => 2, 'key' => 'b'],
+        ], $this->user);
+
+        $this->assertInstanceOf(Job::class, $job);
+        $queued = $job->getEnvironmentData();
+        $this->assertSame([1, 2], array_keys($queued));
+
+        // what the worker does with the queued payload
+        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, $queued[1], $this->user);
+
+        $this->assertSame([false], $captured);
+    }
+
+    public function testQueuedFolderPatchCarriesNoCoauthorToTheWorkerSave(): void
+    {
+        $job = null;
+        $captured = [];
+        $service = $this->createService(function () use (&$captured): void {
+            $captured[] = $this->coauthorContext->isActive();
+        }, jobCapture: $job);
+
+        $service->patchFolder(
+            5,
+            ElementTypes::TYPE_ASSET,
+            new PatchFolderParameter(['coauthorType' => 'agent', 'coauthor' => 'claimed', 'key' => 'a'], null),
+            $this->user
+        );
+
+        $this->assertInstanceOf(Job::class, $job);
+        $queued = $job->getEnvironmentData();
+        $this->assertSame([5], array_keys($queued));
+
+        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, $queued[5], $this->user);
+
+        $this->assertSame([false], $captured);
+    }
+
+    public function testPatchOfAnOverlongPayloadCoauthorIsNotRejected(): void
+    {
+        $saved = false;
+        $service = $this->createService(static function () use (&$saved): void {
+            $saved = true;
+        });
+
+        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
+            'coauthorType' => str_repeat('a', 500),
+            'coauthor' => str_repeat('b', 500),
+        ], $this->user);
+
+        $this->assertTrue($saved);
     }
 
     /**
@@ -267,62 +260,6 @@ final class PatchServiceTest extends Unit
             'unpublish' => [ElementSaveTasks::UNPUBLISH->value, true],
             'no task' => [null, true],
         ];
-    }
-
-    public function testPatchWithoutCoauthorKeysNeverActivatesContext(): void
-    {
-        $captured = [];
-        $service = $this->createService(function () use (&$captured): void {
-            $captured[] = $this->coauthorContext->isActive();
-        });
-
-        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [], $this->user);
-
-        $this->assertSame([false], $captured);
-        $this->assertFalse($this->coauthorContext->isActive());
-    }
-
-    public function testPatchWithPayloadCoauthorOverridesOuterContextAndRestoresItAfter(): void
-    {
-        $this->coauthorContext->set('agent', 'data-management');
-
-        $captured = [];
-        $service = $this->createService(function () use (&$captured): void {
-            $captured[] = [
-                'type' => $this->coauthorContext->getType(),
-                'coauthor' => $this->coauthorContext->getCoauthor(),
-            ];
-        });
-
-        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-            'coauthorType' => 'automation',
-            'coauthor' => 'import-job',
-        ], $this->user);
-
-        $this->assertSame(['type' => 'automation', 'coauthor' => 'import-job'], $captured[0]);
-        $this->assertSame('agent', $this->coauthorContext->getType());
-        $this->assertSame('data-management', $this->coauthorContext->getCoauthor());
-    }
-
-    public function testPatchRestoresContextWhenSaveThrows(): void
-    {
-        $service = $this->createService(static function (): void {
-            throw new RuntimeException('boom');
-        });
-
-        try {
-            $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-                'coauthorType' => 'agent',
-                'coauthor' => 'product-data-agent',
-            ], $this->user);
-            $this->fail('Expected ElementSavingFailedException was not thrown');
-        } catch (ElementSavingFailedException $e) {
-            $this->assertStringContainsString('boom', $e->getMessage());
-        }
-
-        $this->assertFalse($this->coauthorContext->isActive());
-        $this->assertNull($this->coauthorContext->getType());
-        $this->assertNull($this->coauthorContext->getCoauthor());
     }
 
     /**
@@ -737,105 +674,6 @@ final class PatchServiceTest extends Unit
         }
     }
 
-    public function testPatchRestoresOuterContextWhenSaveThrows(): void
-    {
-        $this->coauthorContext->set('agent', 'data-management');
-
-        $service = $this->createService(static function (): void {
-            throw new RuntimeException('boom');
-        });
-
-        try {
-            $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-                'coauthorType' => 'automation',
-                'coauthor' => 'import-job',
-            ], $this->user);
-            $this->fail('Expected ElementSavingFailedException was not thrown');
-        } catch (ElementSavingFailedException) {
-            // expected - assertions happen after the try/catch
-        }
-
-        $this->assertSame('agent', $this->coauthorContext->getType());
-        $this->assertSame('data-management', $this->coauthorContext->getCoauthor());
-    }
-
-    public function testPatchWithEmptyStringCoauthorKeysNeverActivatesContext(): void
-    {
-        $captured = [];
-        $service = $this->createService(function () use (&$captured): void {
-            $captured[] = $this->coauthorContext->isActive();
-        });
-
-        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-            'coauthorType' => '',
-            'coauthor' => '',
-        ], $this->user);
-
-        $this->assertSame([false], $captured);
-        $this->assertFalse($this->coauthorContext->isActive());
-    }
-
-    public function testPatchRejectsOverlongCoauthorTypeBeforeSaving(): void
-    {
-        $saved = false;
-        $service = $this->createService(static function () use (&$saved): void {
-            $saved = true;
-        });
-
-        $this->expectException(InvalidArgumentException::class);
-
-        try {
-            $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-                'coauthorType' => str_repeat('a', VersionCoauthor::MAX_TYPE_LENGTH + 1),
-                'coauthor' => 'product-data-agent',
-            ], $this->user);
-        } finally {
-            $this->assertFalse($saved);
-            $this->assertFalse($this->coauthorContext->isActive());
-        }
-    }
-
-    public function testPatchRejectsOverlongCoauthorBeforeSaving(): void
-    {
-        $saved = false;
-        $service = $this->createService(static function () use (&$saved): void {
-            $saved = true;
-        });
-
-        $this->expectException(InvalidArgumentException::class);
-
-        try {
-            $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-                'coauthorType' => 'agent',
-                'coauthor' => str_repeat('a', VersionCoauthor::MAX_COAUTHOR_LENGTH + 1),
-            ], $this->user);
-        } finally {
-            $this->assertFalse($saved);
-            $this->assertFalse($this->coauthorContext->isActive());
-        }
-    }
-
-    public function testPatchAcceptsCoauthorValuesAtTheLengthLimit(): void
-    {
-        $coauthorType = str_repeat('a', VersionCoauthor::MAX_TYPE_LENGTH);
-        $coauthor = str_repeat('b', VersionCoauthor::MAX_COAUTHOR_LENGTH);
-
-        $captured = [];
-        $service = $this->createService(function () use (&$captured): void {
-            $captured[] = [
-                'type' => $this->coauthorContext->getType(),
-                'coauthor' => $this->coauthorContext->getCoauthor(),
-            ];
-        });
-
-        $service->patchElement($this->element, ElementTypes::TYPE_ASSET, [
-            'coauthorType' => $coauthorType,
-            'coauthor' => $coauthor,
-        ], $this->user);
-
-        $this->assertSame(['type' => $coauthorType, 'coauthor' => $coauthor], $captured[0]);
-    }
-
     public function testGalleryAddKeepsCropHotspotsAndMarkerOfExistingImage(): void
     {
         $existing = $this->galleryItem(1, 10);
@@ -1081,7 +919,6 @@ final class PatchServiceTest extends Unit
                 'save' => $onSave,
             ]),
             securityService: $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
-            coauthorService: new CoauthorService($this->coauthorContext, $this->mcpCallContext),
             placementPermissionService: $placementPermissionService
                 ?? $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
         );

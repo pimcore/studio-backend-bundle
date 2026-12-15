@@ -24,7 +24,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\Data\RelationDataServi
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Repository\RelatedElementRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
-use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
@@ -860,7 +859,6 @@ final class RelationDataServiceTest extends Unit
             indexService: $this->makeEmpty(ElementIndexServiceInterface::class),
             elementSaveService: $this->makeEmpty(ElementSaveServiceInterface::class),
             securityService: $this->makeEmpty(SecurityServiceInterface::class),
-            coauthorService: $this->makeEmpty(CoauthorServiceInterface::class),
             placementPermissionService: $this->makeEmpty(ElementPlacementPermissionServiceInterface::class),
         );
 

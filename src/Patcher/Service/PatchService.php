@@ -24,7 +24,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataT
 use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\AutomationAction\Messenger\Messages\PatchFolderMessage;
 use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\AutomationAction\Messenger\Messages\PatchMessage;
 use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\Util\JobSteps;
-use Pimcore\Bundle\StudioBackendBundle\Element\Service\CoauthorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementIndexServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementPlacementPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
@@ -82,8 +81,6 @@ final readonly class PatchService implements PatchServiceInterface
         'id',
         'published',
         ElementSaveServiceInterface::INDEX_TASK,
-        ElementSaveServiceInterface::INDEX_COAUTHOR_TYPE,
-        ElementSaveServiceInterface::INDEX_COAUTHOR,
     ];
 
     public function __construct(
@@ -94,7 +91,6 @@ final readonly class PatchService implements PatchServiceInterface
         private ElementIndexServiceInterface $indexService,
         private ElementSaveServiceInterface $elementSaveService,
         private SecurityServiceInterface $securityService,
-        private CoauthorServiceInterface $coauthorService,
         private ElementPlacementPermissionServiceInterface $placementPermissionService,
     ) {
     }
@@ -156,7 +152,7 @@ final readonly class PatchService implements PatchServiceInterface
                 ),
             ],
             [new ElementDescriptor($elementType, $folderId)],
-            [$folderId => $this->coauthorService->withoutPayloadCoauthorInMcpCall($patchFolderParameter->getData())],
+            [$folderId => $patchFolderParameter->getData()],
         );
 
         $jobRun = $this->jobExecutionAgent->startJobExecution(
@@ -184,8 +180,6 @@ final readonly class PatchService implements PatchServiceInterface
         $this->checkPatchPermissions($element, $elementPatchData, $user);
 
         $this->placementPermissionService->checkPlacementPermissions($element, $elementPatchData, $user);
-
-        $coauthor = $this->coauthorService->extractFromPayload($elementPatchData);
 
         try {
             if (isset($elementPatchData[UpdateServiceInterface::EDITABLE_DATA_KEY]) && $element instanceof Concrete) {
@@ -218,7 +212,7 @@ final readonly class PatchService implements PatchServiceInterface
                 }
             };
 
-            $this->coauthorService->runWithCoauthor($coauthor, $save);
+            $save();
         } catch (DuplicateFullPathException) {
             throw new ElementExistsException(
                 message: sprintf('Element with full path [%s] already exists', $element->getRealFullPath())
@@ -538,12 +532,7 @@ final readonly class PatchService implements PatchServiceInterface
                 ),
                 $patchData
             ),
-            // The worker runs outside the MCP call: a coauthor claimed in the payload must not reach it.
-            environmentData: array_column(
-                array_map($this->coauthorService->withoutPayloadCoauthorInMcpCall(...), $patchData),
-                null,
-                'id'
-            ),
+            environmentData: array_column($patchData, null, 'id'),
         );
 
         $jobRun = $this->jobExecutionAgent->startJobExecution(

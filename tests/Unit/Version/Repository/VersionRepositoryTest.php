@@ -18,8 +18,6 @@ use Codeception\Test\Unit;
 use Error;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
-use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContext;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Version\MappedParameter\UpdateVersionParameter;
@@ -34,94 +32,30 @@ use function set_error_handler;
 
 final class VersionRepositoryTest extends Unit
 {
-    private McpCallContext $mcpCallContext;
-
     private VersionRepository $repository;
 
     protected function _before(): void
     {
-        $this->mcpCallContext = new McpCallContext();
         $this->repository = new VersionRepository(
             $this->makeEmpty(SecurityServiceInterface::class),
             $this->makeEmpty(VersionResolverInterface::class),
-            $this->mcpCallContext,
         );
     }
 
-    public function testOutsideMcpTheCoauthorFieldsAreStillAppliedWithADeprecation(): void
+    public function testUpdatingAVersionNeverChangesItsCoauthor(): void
     {
-        $version = $this->version('old-type', 'old');
+        $version = $this->version('agent', 'someone');
         $deprecations = [];
 
         $this->withDeprecations($deprecations, function () use ($version): void {
-            $this->update($version, new UpdateVersionParameter(coauthorType: 'agent', coauthor: 'someone'));
+            $this->update($version, new UpdateVersionParameter(public: true, note: 'a note'));
         });
 
+        $this->assertSame('a note', $version->getNote());
+        $this->assertTrue($version->getPublic());
         $this->assertSame('agent', $version->getCoauthorType());
         $this->assertSame('someone', $version->getCoauthor());
-        $this->assertCount(1, $deprecations);
-        $this->assertStringContainsString('2027.1', $deprecations[0]);
-        $this->assertStringContainsString('platform-version/issues/814', $deprecations[0]);
-    }
-
-    public function testOutsideMcpTheReservedMcpServerTypeIsRejected(): void
-    {
-        $version = $this->version('agent', 'someone');
-        $deprecations = [];
-
-        try {
-            $this->withDeprecations($deprecations, function () use ($version): void {
-                $this->update($version, new UpdateVersionParameter(coauthorType: 'mcp-server', coauthor: 'x'));
-            });
-            $this->fail('The reserved type must be rejected');
-        } catch (InvalidArgumentException) {
-            $this->assertSame('agent', $version->getCoauthorType());
-            $this->assertSame('someone', $version->getCoauthor());
-        }
-    }
-
-    public function testOutsideMcpAnEmptyStringStillClearsTheCoauthor(): void
-    {
-        $version = $this->version('agent', 'someone');
-        $deprecations = [];
-
-        $this->withDeprecations($deprecations, function () use ($version): void {
-            $this->update($version, new UpdateVersionParameter(coauthorType: '', coauthor: ''));
-        });
-
-        $this->assertNull($version->getCoauthorType());
-        $this->assertNull($version->getCoauthor());
-    }
-
-    public function testInsideMcpTheCoauthorFieldsAreIgnored(): void
-    {
-        $version = $this->version('mcp-server', 'pme-test');
-        $deprecations = [];
-
-        $this->withDeprecations($deprecations, function () use ($version): void {
-            $this->mcpCallContext->run(fn () => $this->update(
-                $version,
-                new UpdateVersionParameter(note: 'a note', coauthorType: '', coauthor: 'forged')
-            ));
-        });
-
-        $this->assertSame('mcp-server', $version->getCoauthorType());
-        $this->assertSame('pme-test', $version->getCoauthor());
-        $this->assertSame('a note', $version->getNote());
         $this->assertSame([], $deprecations);
-    }
-
-    public function testWithoutCoauthorFieldsThereIsNoDeprecation(): void
-    {
-        $version = $this->version('agent', 'someone');
-        $deprecations = [];
-
-        $this->withDeprecations($deprecations, function () use ($version): void {
-            $this->update($version, new UpdateVersionParameter(note: 'n'));
-        });
-
-        $this->assertSame([], $deprecations);
-        $this->assertSame('agent', $version->getCoauthorType());
     }
 
     /**
@@ -142,7 +76,7 @@ final class VersionRepositoryTest extends Unit
         try {
             $this->repository->updateVersion($version, $parameter);
         } catch (Error) {
-            // save() needs the kernel container; the coauthor fields are already applied by then
+            // save() needs the kernel container; the fields are already applied by then
         }
     }
 
@@ -161,7 +95,6 @@ final class VersionRepositoryTest extends Unit
         $repository = new VersionRepository(
             $securityService,
             $this->createMock(VersionResolverInterface::class),
-            $this->mcpCallContext,
         );
 
         $this->assertSame($element, $repository->getElementFromVersion($version, $user));
@@ -180,7 +113,6 @@ final class VersionRepositoryTest extends Unit
         $repository = new VersionRepository(
             $securityService,
             $this->createMock(VersionResolverInterface::class),
-            $this->mcpCallContext,
         );
 
         $this->expectException(ForbiddenException::class);

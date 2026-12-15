@@ -20,16 +20,12 @@ use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 
 /**
- * Saves an element on behalf of a user (draft or publish, versions, coauthors).
+ * Saves an element on behalf of a user (draft or publish, versions).
  * Supported for other bundles, see doc/03_Extending/06_Data_Objects/03_Using_Data_Services_in_Bundles.md.
  */
 interface ElementSaveServiceInterface
 {
     public const string INDEX_TASK = 'task';
-
-    public const string INDEX_COAUTHOR_TYPE = 'coauthorType';
-
-    public const string INDEX_COAUTHOR = 'coauthor';
 
     /**
      * @throws Exception|DuplicateFullPathException|ValidationException
