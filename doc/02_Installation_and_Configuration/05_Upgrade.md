@@ -2,6 +2,11 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2027.1.0
+- [OpenAPI] **Changed, swagger-php 7.2 or later is required:** the bundle requires `zircote/swagger-php` `^7.2` (before:
+  `^5.0.2 || ^6.0 || ^7.2`). A project that still runs swagger-php 5.x or 6.x has to update it, for example with
+  `composer update zircote/swagger-php -W`. The generated Studio OpenAPI document is unchanged.
+
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so
