@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataInheritanceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DetailDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
@@ -30,6 +31,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Callers without a Studio session (e.g. the portal) pass the user explicitly; the services hand it to the adapters.
@@ -178,6 +180,8 @@ final class DataServiceExplicitUserTest extends Unit
             $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $adapter]),
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
+            $this->makeEmpty(LabelLanguageResolverInterface::class),
+            $this->makeEmpty(TranslatorInterface::class),
         );
     }
 
