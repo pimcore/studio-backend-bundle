@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 use Closure;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\LocalizedFieldsAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataExportInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\LightweightDetailDataInterface;
@@ -35,6 +36,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Collection\ColumnCollection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Translation\Service\TranslatorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Version\Schema\DataObjectVersion;
@@ -65,6 +67,7 @@ use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version as DataObjectVersionModel;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use function array_filter;
 use function array_key_exists;
 use function array_map;
@@ -87,6 +90,8 @@ final readonly class DataService implements DataServiceInterface
         private InheritanceServiceInterface $inheritanceService,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
         private SecurityServiceInterface $securityService,
+        private LabelLanguageResolverInterface $labelLanguageResolver,
+        private TranslatorInterface $translator,
     ) {
     }
 
@@ -194,7 +199,17 @@ final readonly class DataService implements DataServiceInterface
 
     public function getPreviewFieldName(Data $fieldDefinition): string
     {
-        return !empty($fieldDefinition->getTitle()) ? $fieldDefinition->getTitle() : $fieldDefinition->getName();
+        $title = $fieldDefinition->getTitle();
+        if (empty($title)) {
+            return $fieldDefinition->getName();
+        }
+
+        return $this->translator->trans(
+            $title,
+            [],
+            TranslatorServiceInterface::DOMAIN,
+            $this->labelLanguageResolver->getLabelLanguage() ?: null
+        );
     }
 
     /**

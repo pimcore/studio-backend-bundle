@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DetailDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
@@ -44,6 +45,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use RuntimeException;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * @internal
@@ -76,6 +78,26 @@ final class DataServiceTest extends Unit
         $this->assertInstanceOf(FieldContextData::class, $adapter->contexts[0]);
         $this->assertTrue($adapter->contexts[0]->isHistoricalVersion());
         $this->assertNull($adapter->contexts[0]->getContextObject());
+    }
+
+    public function testThePreviewFieldNameIsTheTitleTranslatedInTheLabelLanguage(): void
+    {
+        $field = new Input();
+        $field->setName('code');
+        $field->setTitle('fieldTitle.Product.code');
+
+        $this->assertSame(
+            'studio|de|fieldTitle.Product.code',
+            $this->createPreviewService()->getPreviewFieldName($field)
+        );
+    }
+
+    public function testThePreviewFieldNameIsTheFieldNameWithoutTitle(): void
+    {
+        $field = new Input();
+        $field->setName('code');
+
+        $this->assertSame('code', $this->createPreviewService()->getPreviewFieldName($field));
     }
 
     /**
@@ -125,6 +147,23 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class, ['hasElementWorkflows' => false]),
             $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(LabelLanguageResolverInterface::class),
+            $this->makeEmpty(TranslatorInterface::class),
+        );
+    }
+
+    private function createPreviewService(): DataService
+    {
+        return new DataService(
+            $this->makeEmpty(ClassDefinitionResolverInterface::class),
+            $this->makeEmpty(DataAdapterServiceInterface::class),
+            $this->makeEmpty(InheritanceServiceInterface::class),
+            $this->makeEmpty(WorkflowDetailsServiceInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(LabelLanguageResolverInterface::class, ['getLabelLanguage' => 'de']),
+            $this->makeEmpty(TranslatorInterface::class, [
+                'trans' => static fn (string $id, array $parameters, ?string $domain, ?string $locale): string => $domain . '|' . $locale . '|' . $id,
+            ]),
         );
     }
 
@@ -380,6 +419,8 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(LabelLanguageResolverInterface::class),
+            $this->makeEmpty(TranslatorInterface::class),
         );
     }
 
