@@ -90,7 +90,7 @@ final readonly class LocalizedFieldsAdapter implements
         foreach ($languageData as $name => $localizedData) {
             foreach ($localizedData as $language => $fieldData) {
                 $childFieldDefinition = $fieldDefinition->getFieldDefinition($name);
-                if ($childFieldDefinition === null) {
+                if ($childFieldDefinition === null || $childFieldDefinition->getNoteditable()) {
                     continue;
                 }
 

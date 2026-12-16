@@ -22,12 +22,25 @@ use Pimcore\Bundle\StudioBackendBundle\Workflow\Event\PreResponse\WorkflowDetail
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Hydrator\WorkflowDetailsHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\MappedParameter\WorkflowDetailsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Schema\WorkflowDetails;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\Manager;
+use Pimcore\Workflow\MarkingStore\DataObjectMultipleStateMarkingStore;
+use Pimcore\Workflow\MarkingStore\DataObjectSplittedStateMarkingStore;
+use Pimcore\Workflow\MarkingStore\StateTableMarkingStore;
+use ReflectionException;
+use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\ExpressionLanguage\SyntaxError;
+use Symfony\Component\Workflow\MarkingStore\MarkingStoreInterface;
+use Symfony\Component\Workflow\MarkingStore\MethodMarkingStore;
+use function array_unique;
+use function array_values;
 use function count;
+use function in_array;
+use function is_array;
+use function is_string;
 
 /**
  * @internal
@@ -36,12 +49,26 @@ final readonly class WorkflowDetailsService implements WorkflowDetailsServiceInt
 {
     use ElementProviderTrait;
 
+    private const string DEFAULT_MARKING_PROPERTY = 'marking';
+
+    /**
+     * Marking store types that keep the marking in one object property, passed as first argument.
+     */
+    private const array SINGLE_PROPERTY_MARKING_STORES = [
+        'single_state',
+        'multiple_state',
+        'data_object_multiple_state',
+    ];
+
+    private const string SPLITTED_STATE_MARKING_STORE = 'data_object_splitted_state';
+
     public function __construct(
         private EventDispatcherInterface $eventDispatcher,
         private Manager $workflowManager,
         private SecurityServiceInterface $securityService,
         private ServiceResolverInterface $serviceResolver,
         private WorkflowDetailsHydratorInterface $hydrator,
+        private array $workflowsConfig = [],
     ) {
     }
 
@@ -98,6 +125,130 @@ final readonly class WorkflowDetailsService implements WorkflowDetailsServiceInt
         } catch (SyntaxError) {
             return false;
         }
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function getMarkingFieldNames(Concrete $element): array
+    {
+        try {
+            $workflows = $this->workflowManager->getAllWorkflowsForSubject($element);
+        } catch (SyntaxError) {
+            return [];
+        }
+
+        $fieldNames = [];
+        foreach ($workflows as $workflow) {
+            $instanceFieldNames = $this->getMarkingStoreInstanceFieldNames($workflow->getMarkingStore());
+            if ($instanceFieldNames !== null) {
+                foreach ($instanceFieldNames as $fieldName) {
+                    $fieldNames[] = $fieldName;
+                }
+
+                continue;
+            }
+
+            // The manager's config does not carry the marking store, so use the configured workflows first.
+            $markingStore = $this->workflowsConfig[$workflow->getName()]['marking_store'] ?? null;
+            if ($markingStore === null) {
+                $config = $this->workflowManager->getWorkflowConfig($workflow->getName())->getWorkflowConfigArray();
+                $markingStore = $config['marking_store'] ?? [];
+            }
+
+            if (!is_array($markingStore)) {
+                continue;
+            }
+
+            foreach ($this->getMarkingStoreFieldNames($markingStore) as $fieldName) {
+                $fieldNames[] = $fieldName;
+            }
+        }
+
+        return array_values(array_unique($fieldNames));
+    }
+
+    /**
+     * Resolves the marking fields from the known marking store implementations of the workflow.
+     * Returns null when the marking store is not one of them, so the configuration is used instead.
+     *
+     * @return string[]|null
+     */
+    private function getMarkingStoreInstanceFieldNames(MarkingStoreInterface $markingStore): ?array
+    {
+        if ($markingStore instanceof StateTableMarkingStore) {
+            return [];
+        }
+
+        if ($markingStore instanceof MethodMarkingStore
+            || $markingStore instanceof DataObjectMultipleStateMarkingStore
+        ) {
+            $property = $this->readPrivateProperty($markingStore, 'property');
+
+            return is_string($property) && $property !== '' ? [$property] : null;
+        }
+
+        if ($markingStore instanceof DataObjectSplittedStateMarkingStore) {
+            $stateMapping = $this->readPrivateProperty($markingStore, 'stateMapping');
+            if (!is_array($stateMapping)) {
+                return null;
+            }
+
+            $fieldNames = [];
+            foreach ($stateMapping as $property) {
+                if (is_string($property) && $property !== '') {
+                    $fieldNames[] = $property;
+                }
+            }
+
+            return $fieldNames;
+        }
+
+        return null;
+    }
+
+    private function readPrivateProperty(object $object, string $name): mixed
+    {
+        try {
+            $property = new ReflectionProperty($object, $name);
+        } catch (ReflectionException) {
+            return null;
+        }
+
+        return $property->isInitialized($object) ? $property->getValue($object) : null;
+    }
+
+    /**
+     * State table and custom marking store services do not keep the marking in a resolvable object field.
+     *
+     * @return string[]
+     */
+    private function getMarkingStoreFieldNames(array $markingStore): array
+    {
+        $type = $markingStore['type'] ?? null;
+        $arguments = $markingStore['arguments'] ?? [];
+        if (!is_array($arguments)) {
+            $arguments = [$arguments];
+        }
+
+        if (in_array($type, self::SINGLE_PROPERTY_MARKING_STORES, true)) {
+            $property = $arguments[0] ?? self::DEFAULT_MARKING_PROPERTY;
+
+            return is_string($property) && $property !== '' ? [$property] : [];
+        }
+
+        if ($type !== self::SPLITTED_STATE_MARKING_STORE || !is_array($arguments[0] ?? null)) {
+            return [];
+        }
+
+        $fieldNames = [];
+        foreach ($arguments[0] as $property) {
+            if (is_string($property) && $property !== '') {
+                $fieldNames[] = $property;
+            }
+        }
+
+        return $fieldNames;
     }
 
     /**

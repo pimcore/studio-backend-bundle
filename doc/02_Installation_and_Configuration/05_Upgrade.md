@@ -8,6 +8,10 @@ The following steps are necessary during updating to newer versions.
   `type`. Non-admin users can no longer find or export administrators through this provider (export returns `403`).
   Administrators should rotate the two-factor secrets of users that were exported through the GDPR data extractor
   before this update.
+- [Data Objects] Read-only fields are now ignored on write: updating (`PUT /data-objects/{id}`) or patching a data
+  object no longer changes fields marked as `noteditable` (including `noteditable` fields inside localized fields) or
+  the fields that store the marking of a workflow supporting the class. Change a workflow marking through a workflow
+  transition and other read-only fields through the Pimcore PHP API.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,

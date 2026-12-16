@@ -175,9 +175,14 @@ final readonly class DataService implements DataServiceInterface
     {
         try {
             $class = $element->getClass();
+            $markingFieldNames = $this->workflowDetailsService->getMarkingFieldNames($element);
             foreach ($editableData as $key => $value) {
                 $fieldDefinition = $class->getFieldDefinition($key);
                 if ($fieldDefinition === null || !array_key_exists($key, $editableData)) {
+                    continue;
+                }
+
+                if ($this->isReadOnlyField($fieldDefinition, (string)$key, $markingFieldNames)) {
                     continue;
                 }
 
