@@ -20,9 +20,14 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Hydrator\WorkflowDetailsHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\MappedParameter\WorkflowDetailsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsService;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\Manager;
+use Pimcore\Workflow\WorkflowConfig;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Workflow\Definition;
+use Symfony\Component\Workflow\MarkingStore\MethodMarkingStore;
+use Symfony\Component\Workflow\Workflow;
 
 /**
  * @internal
@@ -44,11 +49,31 @@ final class WorkflowDetailsServiceTest extends Unit
         );
     }
 
-    private function getWorkflowDetailsService(): WorkflowDetailsService
+    public function testMarkingFieldNamesAreResolvedFromRegisteredWorkflow(): void
+    {
+        // The workflow config registered in the manager only carries label, priority and type.
+        $manager = $this->makeEmpty(Manager::class, [
+            'getAllWorkflowsForSubject' => fn () => [
+                new Workflow(new Definition(['a', 'b'], []), new MethodMarkingStore(true, 'status'), null, 'wf'),
+            ],
+            'getWorkflowConfig' => fn () => new WorkflowConfig('wf', [
+                'label' => 'Workflow',
+                'priority' => 0,
+                'type' => 'workflow',
+            ]),
+        ]);
+
+        $this->assertSame(
+            ['status'],
+            $this->getWorkflowDetailsService($manager)->getMarkingFieldNames($this->makeEmpty(Concrete::class))
+        );
+    }
+
+    private function getWorkflowDetailsService(?Manager $manager = null): WorkflowDetailsService
     {
         return new WorkflowDetailsService(
             $this->makeEmpty(EventDispatcher::class),
-            $this->makeEmpty(Manager::class),
+            $manager ?? $this->makeEmpty(Manager::class),
             $this->makeEmpty(SecurityServiceInterface::class),
             $this->makeEmpty(ServiceResolverInterface::class),
             $this->makeEmpty(WorkflowDetailsHydratorInterface::class)
