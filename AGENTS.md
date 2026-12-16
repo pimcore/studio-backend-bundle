@@ -18,6 +18,20 @@ tests, and documentation across file boundaries.
   by CI. Report correctness, security, and compatibility defects even when
   static analysis passes.
 
+### Review summary
+
+- Include a concise "What changed in this PR" section in the review
+  summary, even when no actionable findings are identified.
+- Derive the summary from the actual diff rather than repeating the
+  PR description. Explain the purpose, the main behavioural changes
+  and the affected components.
+- Highlight changes to public APIs, compatibility, security guarantees,
+  persisted data and external dependencies where relevant.
+- Include a compact table of changed files and their purpose. Group
+  related files, generated files and translations where appropriate.
+- Keep the change summary separate from review findings and
+  verification gaps. Use a collapsible Markdown section where supported.
+
 ### Behaviour and API compatibility
 
 - Check the original failure across affected routes, callers, and execution
@@ -27,6 +41,13 @@ tests, and documentation across file boundaries.
   responses, and errors. Check status codes, required fields, nullability,
   DTO shapes, and events. Name the affected Studio client or integration
   when reporting a compatibility break.
+- When changing the implementation behind a public service, interface or
+  extension point, check whether existing consumers outside the repository
+  retain the behavioural and security guarantees of the previous
+  implementation, such as validation, sanitization or read-only restrictions
+  it enforced. Migrating all in-repository callers does not establish
+  compatibility for external consumers. Distinguish demonstrated regressions
+  from risks that depend on external usage.
 - For persisted or cached data, follow write, rename, and delete paths through
   cleanup and invalidation. Verify what later requests and workers see.
   Check that PHP validation matches persisted constraints, including character
@@ -34,6 +55,39 @@ tests, and documentation across file boundaries.
 - For observable changes, check the relevant API documentation or the
   [upgrade notes](doc/02_Installation_and_Configuration/05_Upgrade.md) on the
   target branch. For schema changes, check fresh installation and upgrade paths.
+- Where a change introduces or modifies locking, transactions or concurrency
+  control, compare the order in which every affected read and write path
+  acquires locks. Trace at least two concurrent operations against the same
+  resource. Check for deadlocks, lost updates, stale reads and assumptions
+  about transaction isolation.
+- Where an operation modifies shared state, a runtime cache or a registry
+  before it completes, trace what remains observable if it fails partway
+  through. Check that exceptions, timeouts, cancellation and retries restore
+  the previous valid state or remove incomplete entries.
+- Verify recovery instructions against the actual behaviour of the public
+  API, including caching, transaction isolation and retry semantics. A
+  documented recovery path must obtain the fresh state it depends on and
+  allow the caller to complete the operation successfully.
+- When a change introduces or modifies user-facing translations, check
+  each affected locale against its own linguistic conventions and existing
+  terminology, including capitalization, grammar, pluralization and
+  interpolation. Do not assume that conventions from the source language
+  apply to every locale. Treat demonstrable language errors as user-facing
+  defects. Group equivalent findings across locales into a single comment
+  where practical.
+- Where a count, quota or item limit gates an action, check behaviour
+  below, at and above the limit, including existing data after a limit
+  reduction. A strict equality guard (`=== max`) can re-enable additions
+  once the count exceeds the maximum. Expect `>=` or equivalent logic
+  for active limits. Preserve unlimited settings and the ability to
+  reduce excess values. Compare with previous behaviour before calling
+  it a regression.
+- When a PR updates a documented value repeated across the repository,
+  such as a maintenance branch or supported-version list, check all
+  active references, including `CONTRIBUTING.md` and the PR template.
+  Flag each stale reference by file and line when it gives contradictory
+  instructions for the same action. Exclude historical examples and
+  rules specific to other branches or versions.
 
 ### Regression tests
 
@@ -45,6 +99,15 @@ tests, and documentation across file boundaries.
 - Check assertions for the observable result and resulting state. For
   permission changes, look for allowed and denied cases with appropriately
   scoped users. Distinguish tests inspected from tests actually executed.
+- Where correctness depends on concurrency, cache state or failure recovery,
+  expect regression coverage that exercises the relevant sequence of
+  operations. Include warm and cold caches, partial failures, retries and
+  competing transactions where applicable. Verify the resulting state and
+  what subsequent callers observe.
+- When an existing regression test is modified or removed, establish which
+  previously supported behaviour it protected. Flag changes that make the
+  test pass by avoiding the original scenario unless the underlying
+  behaviour is deliberately changed and documented.
 
 ### PHP and Symfony
 
