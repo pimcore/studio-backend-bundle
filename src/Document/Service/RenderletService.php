@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Document\Editable\EditableHandler;
 use Pimcore\Event\DocumentEvents;
 use Pimcore\Localization\LocaleServiceInterface;
+use Pimcore\Model\Document\Editable\Renderlet;
 use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
@@ -32,6 +33,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use Symfony\Component\HttpFoundation\Response;
 use function array_key_exists;
+use function array_keys;
 use function sprintf;
 use function str_starts_with;
 
@@ -45,8 +47,7 @@ final readonly class RenderletService implements RenderletServiceInterface
     /**
      * Request parameters which are not passed to the renderlet controller as attributes.
      * The attributes are also used as fragment rendering options, so the options of the inline renderer are excluded.
-     * "pimcore_request_source" is not set in edit mode: core would then mark every query parameter as deprecated
-     * when it is read from the attributes, also the "template" which core reads itself.
+     * "pimcore_request_source" is set by the service, a request must not be able to choose it.
      */
     private const array IGNORED_ATTRIBUTE_KEYS = [
         'controller' => true,
@@ -94,7 +95,7 @@ final readonly class RenderletService implements RenderletServiceInterface
             $result = $this->editableHandler->renderAction(
                 $parameter->getController(),
                 $attributes,
-                $this->cleanupRequestParameters($requestParameters)
+                $this->getQuery($parameter, $requestParameters)
             );
         } catch (Exception $e) {
             throw new EnvironmentException(
@@ -124,7 +125,12 @@ final readonly class RenderletService implements RenderletServiceInterface
     }
 
     /**
-     * Passes the renderlet parameters as attributes, the same way as the renderlet editable does on the frontend
+     * Passes the renderlet parameters the same way as the renderlet editable does on the frontend:
+     * everything Pimcore provides (the element, the document, the editable config) is passed as attributes,
+     * everything that is configured on the renderlet itself (custom keys) is passed as query parameters.
+     *
+     * The custom keys are still passed as attributes as well, reading them from there is deprecated
+     * and removed in Pimcore 2027.1.
      */
     private function getAttributes(
         RenderletParameter $parameter,
@@ -145,6 +151,8 @@ final readonly class RenderletService implements RenderletServiceInterface
         $attributes['id'] = $parameter->getElementId();
         $attributes['type'] = $parameter->getElementType();
         $attributes['subtype'] = $requestParameters['subtype'] ?? null;
+        // makes core warn about custom keys which are read from the attributes, see DeprecatedRenderletAttributesListener
+        $attributes['pimcore_request_source'] = 'renderlet';
 
         foreach ($requestParameters as $key => $value) {
             if (
@@ -178,14 +186,26 @@ final readonly class RenderletService implements RenderletServiceInterface
         return $attributes;
     }
 
-    private function cleanupRequestParameters(array $requestParameters): array
+    /**
+     * The query contains the custom keys. "id", "type" and "subtype" are only kept in it for backward compatibility
+     * (deprecated, removed in Pimcore 2027.1), the other parameters Pimcore provides are attributes only.
+     */
+    private function getQuery(RenderletParameter $parameter, array $requestParameters): array
     {
-        foreach (['controller', 'action', 'module', 'bundle'] as $key) {
-            if (isset($requestParameters[$key])) {
-                unset($requestParameters[$key]);
-            }
+        foreach (['controller', 'action', 'module', 'bundle', 'pimcore_request_source'] as $key) {
+            unset($requestParameters[$key]);
         }
 
-        return $requestParameters;
+        // the editable config, "type" is the one of the element and "template" is passed by the parameter
+        foreach (array_keys(Renderlet::CONFIG_KEYS) as $key) {
+            unset($requestParameters[$key]);
+        }
+
+        $query = [
+            'id' => (string)$parameter->getElementId(),
+            'type' => $parameter->getElementType(),
+        ];
+
+        return $query + $requestParameters;
     }
 }

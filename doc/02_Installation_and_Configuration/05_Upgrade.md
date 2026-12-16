@@ -3,6 +3,15 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2027.1.0
+- [Documents] Changed: the renderlet render endpoint (`/documents/renderlet/render`) passes the parameters to the
+  controller like the renderlet editable does on the frontend: everything Pimcore provides is a request attribute,
+  everything that is configured on the renderlet is a query parameter. The editable config keys `template`, `width`,
+  `height`, `title`, `reload`, `className` and `class` are request attributes only and are no longer part of the
+  query. `pimcore_request_source` is set to `renderlet`, so reading a custom key from the attributes triggers the core
+  deprecation in the editmode as well. `id`, `type`, `subtype` and the custom keys stay in the query. During this
+  release the custom keys are still passed as attributes too (deprecated), and `id`, `type` and `subtype` are still
+  passed as query parameters (deprecated); both are removed in 2027.1. Requires a `pimcore/pimcore` version with the
+  public `Pimcore\Model\Document\Editable\Renderlet::CONFIG_KEYS`.
 - [Custom Reports] Changed: a report is no longer assumed to use the `sql` adapter while it has no data source yet.
   With the `sql` adapter disabled (`pimcore_custom_reports.enabled_adapters.sql: false`), `POST
   /bundle/custom-reports/config/add` answers success for the new, empty report, and `PUT

@@ -36,8 +36,9 @@ final class RenderletServiceTest extends Unit
     private array $renderedQuery = [];
 
     /**
-     * Regression test: the renderlet controller must receive its parameters as request attributes in edit mode,
-     * the same way as on the frontend (pimcore/studio-ui-bundle#3460).
+     * The renderlet controller must receive its parameters like on the frontend, see Renderlet::frontend():
+     * everything Pimcore provides is passed as request attribute, everything that is configured
+     * on the renderlet itself is passed as query parameter (pimcore/studio-ui-bundle#3460, pimcore/pimcore#19213).
      *
      * @throws Exception
      */
@@ -50,9 +51,14 @@ final class RenderletServiceTest extends Unit
             'controller' => 'App\Controller\NewsController::newsTeaserAction',
             'template' => 'news/teaser.html.twig',
             'height' => '200',
+            'width' => '300',
+            'title' => 'Teaser',
+            'reload' => 'true',
+            'className' => 'News',
+            'class' => 'my-css-class',
             'teaserType' => 'small',
             '_controller' => 'App\Controller\OtherController::otherAction',
-            'pimcore_request_source' => 'renderlet',
+            'pimcore_request_source' => 'something-else',
         ];
 
         $this->getRenderletService()->render(
@@ -66,21 +72,50 @@ final class RenderletServiceTest extends Unit
             $requestParameters
         );
 
+        // what Pimcore provides
         $this->assertSame(42, $this->renderedAttributes['id']);
         $this->assertSame('object', $this->renderedAttributes['type']);
         $this->assertSame('News', $this->renderedAttributes['subtype']);
         $this->assertSame('news/teaser.html.twig', $this->renderedAttributes['template']);
-        $this->assertSame('200', $this->renderedAttributes['height']);
-        $this->assertSame('small', $this->renderedAttributes['teaserType']);
+        $this->assertSame('renderlet', $this->renderedAttributes['pimcore_request_source']);
         $this->assertArrayNotHasKey('controller', $this->renderedAttributes);
         $this->assertArrayNotHasKey('_controller', $this->renderedAttributes);
-        // core would mark the query parameters as deprecated attributes, also the template which core reads itself
-        $this->assertArrayNotHasKey('pimcore_request_source', $this->renderedAttributes);
 
-        $this->assertSame('42', $this->renderedQuery['id']);
+        // the editable config, in the same attributes as on the frontend
+        $this->assertSame('200', $this->renderedAttributes['height']);
+        $this->assertSame('300', $this->renderedAttributes['width']);
+        $this->assertSame('Teaser', $this->renderedAttributes['title']);
+        $this->assertSame('true', $this->renderedAttributes['reload']);
+        $this->assertSame('News', $this->renderedAttributes['className']);
+        $this->assertSame('my-css-class', $this->renderedAttributes['class']);
+
+        // custom keys: attributes only for backward compatibility
+        $this->assertSame('small', $this->renderedAttributes['teaserType']);
+
+        // the query: custom keys, "id", "type" and "subtype" for backward compatibility
         $this->assertSame('small', $this->renderedQuery['teaserType']);
-        $this->assertSame('news/teaser.html.twig', $this->renderedQuery['template']);
-        $this->assertArrayNotHasKey('controller', $this->renderedQuery);
+        $this->assertSame('42', $this->renderedQuery['id']);
+        $this->assertSame('object', $this->renderedQuery['type']);
+        $this->assertSame('News', $this->renderedQuery['subtype']);
+        foreach (['controller', 'template', 'height', 'width', 'title', 'reload', 'className', 'class', 'pimcore_request_source'] as $key) {
+            $this->assertArrayNotHasKey($key, $this->renderedQuery, $key . ' must not be passed as query');
+        }
+    }
+
+    /**
+     * Same as on the frontend: the "type" in the request is the type of the element, whatever the config says.
+     *
+     * @throws Exception
+     */
+    public function testRenderUsesTheTypeOfTheElement(): void
+    {
+        $this->getRenderletService()->render(
+            new RenderletParameter(42, 'asset', 'App\Controller\NewsController::newsTeaserAction'),
+            ['id' => '42', 'type' => 'object']
+        );
+
+        $this->assertSame('asset', $this->renderedAttributes['type']);
+        $this->assertSame('asset', $this->renderedQuery['type']);
     }
 
     /**
