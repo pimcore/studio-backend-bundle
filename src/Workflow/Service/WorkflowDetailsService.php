@@ -26,8 +26,15 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\Manager;
+use Pimcore\Workflow\MarkingStore\DataObjectMultipleStateMarkingStore;
+use Pimcore\Workflow\MarkingStore\DataObjectSplittedStateMarkingStore;
+use Pimcore\Workflow\MarkingStore\StateTableMarkingStore;
+use ReflectionException;
+use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\ExpressionLanguage\SyntaxError;
+use Symfony\Component\Workflow\MarkingStore\MarkingStoreInterface;
+use Symfony\Component\Workflow\MarkingStore\MethodMarkingStore;
 use function array_unique;
 use function array_values;
 use function count;
@@ -133,6 +140,15 @@ final readonly class WorkflowDetailsService implements WorkflowDetailsServiceInt
 
         $fieldNames = [];
         foreach ($workflows as $workflow) {
+            $instanceFieldNames = $this->getMarkingStoreInstanceFieldNames($workflow->getMarkingStore());
+            if ($instanceFieldNames !== null) {
+                foreach ($instanceFieldNames as $fieldName) {
+                    $fieldNames[] = $fieldName;
+                }
+
+                continue;
+            }
+
             // The manager's config does not carry the marking store, so use the configured workflows first.
             $markingStore = $this->workflowsConfig[$workflow->getName()]['marking_store'] ?? null;
             if ($markingStore === null) {
@@ -150,6 +166,56 @@ final readonly class WorkflowDetailsService implements WorkflowDetailsServiceInt
         }
 
         return array_values(array_unique($fieldNames));
+    }
+
+    /**
+     * Resolves the marking fields from the known marking store implementations of the workflow.
+     * Returns null when the marking store is not one of them, so the configuration is used instead.
+     *
+     * @return string[]|null
+     */
+    private function getMarkingStoreInstanceFieldNames(MarkingStoreInterface $markingStore): ?array
+    {
+        if ($markingStore instanceof StateTableMarkingStore) {
+            return [];
+        }
+
+        if ($markingStore instanceof MethodMarkingStore
+            || $markingStore instanceof DataObjectMultipleStateMarkingStore
+        ) {
+            $property = $this->readPrivateProperty($markingStore, 'property');
+
+            return is_string($property) && $property !== '' ? [$property] : null;
+        }
+
+        if ($markingStore instanceof DataObjectSplittedStateMarkingStore) {
+            $stateMapping = $this->readPrivateProperty($markingStore, 'stateMapping');
+            if (!is_array($stateMapping)) {
+                return null;
+            }
+
+            $fieldNames = [];
+            foreach ($stateMapping as $property) {
+                if (is_string($property) && $property !== '') {
+                    $fieldNames[] = $property;
+                }
+            }
+
+            return $fieldNames;
+        }
+
+        return null;
+    }
+
+    private function readPrivateProperty(object $object, string $name): mixed
+    {
+        try {
+            $property = new ReflectionProperty($object, $name);
+        } catch (ReflectionException) {
+            return null;
+        }
+
+        return $property->isInitialized($object) ? $property->getValue($object) : null;
     }
 
     /**
