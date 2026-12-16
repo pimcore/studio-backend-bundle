@@ -118,10 +118,7 @@ final readonly class CustomReportHydrator implements CustomReportHydratorInterfa
         Config $config,
         CustomReportUpdate $customReportUpdate
     ): Config {
-        // the adapter has to be the one of the data source that is saved, not the one of the stored report
-        // (a report that was just created has no data source yet)
         $config->setDataSourceConfig($customReportUpdate->getDataSourceConfig());
-        $adapter = $this->adapterService->getAdapter($config);
 
         $config->setSql($customReportUpdate->getSql());
         $config->setColumnConfiguration(
@@ -143,7 +140,12 @@ final readonly class CustomReportHydrator implements CustomReportHydratorInterfa
         $config->setShareGlobally($customReportUpdate->getSharedGlobally());
         $config->setSharedUserNames($customReportUpdate->getSharedUserNames());
         $config->setSharedRoleNames($customReportUpdate->getSharedRoleNames());
-        $config->setPagination($adapter->getPagination());
+
+        // the adapter has to be the one of the data source that is saved, not the one of the stored report, and a
+        // report without a data source yet (e.g. only its name was changed) has no adapter to ask
+        if ($config->getDataSourceConfig() !== null) {
+            $config->setPagination($this->adapterService->getAdapter($config)->getPagination());
+        }
 
         return $config;
     }

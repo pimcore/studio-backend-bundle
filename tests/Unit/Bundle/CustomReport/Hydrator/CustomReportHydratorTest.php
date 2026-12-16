@@ -79,6 +79,23 @@ final class CustomReportHydratorTest extends Unit
         $this->assertSame('otherAdapter', $config->getDataSourceConfig()?->type);
     }
 
+    public function testAnUpdateWithoutDataSourceDoesNotResolveAnAdapter(): void
+    {
+        // saving a report before a data source was chosen (e.g. only the name was changed) must not assume an adapter
+        $adapterService = $this->createMock(AdapterServiceInterface::class);
+        $adapterService->expects($this->never())->method('getAdapter');
+
+        $config = $this->createConfig(true);
+        $config->setDataSourceConfig([['type' => 'otherAdapter']]);
+        $config->setPagination(false);
+
+        $this->createHydrator($adapterService)->dehydrateReportDetails($config, $this->createUpdate([]));
+
+        $this->assertNull($config->getDataSourceConfig());
+        $this->assertSame('Report', $config->getNiceName());
+        $this->assertFalse($config->getPagination());
+    }
+
     public function testAnUpdateForAnUnavailableAdapterIsRejected(): void
     {
         $adapterService = $this->createMock(AdapterServiceInterface::class);

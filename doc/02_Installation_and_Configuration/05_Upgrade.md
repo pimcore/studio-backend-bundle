@@ -7,8 +7,8 @@ The following steps are necessary during updating to newer versions.
   With the `sql` adapter disabled (`pimcore_custom_reports.enabled_adapters.sql: false`), `POST
   /bundle/custom-reports/config/add` answers success for the new, empty report, and `PUT
   /bundle/custom-reports/config/{name}` looks up the adapter of the data source that is sent instead of the one of the
-  stored report, so a report of another adapter type can be created and saved. Before, both calls answered `404`
-  `Adapter with type: sql not found`.
+  stored report, so a report of another adapter type can be created and saved. A report without any data source can be
+  saved without an adapter. Before, these calls answered `404` `Adapter with type: sql not found`.
 - [Custom Reports] Changed: opening or listing a stored report whose adapter is not available (e.g. a `sql` report
   while the `sql` adapter is disabled) answers success; the columns are returned without the adapter's metadata (order,
   filter and label restrictions). Before, the call answered `404`. Running such a report (data, chart, export) still
