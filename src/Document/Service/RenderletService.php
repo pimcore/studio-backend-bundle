@@ -34,6 +34,9 @@ use Symfony\Component\EventDispatcher\GenericEvent;
 use Symfony\Component\HttpFoundation\Response;
 use function array_key_exists;
 use function array_keys;
+use function constant;
+use function defined;
+use function is_array;
 use function sprintf;
 use function str_starts_with;
 
@@ -59,6 +62,14 @@ final readonly class RenderletService implements RenderletServiceInterface
         'alt' => true,
         'ignore_errors' => true,
         'pimcore_request_source' => true,
+    ];
+
+    /**
+     * The config keys of the renderlet editable, as in the public Renderlet::CONFIG_KEYS of core. Used for the
+     * versions of core where the constant is not public yet.
+     */
+    private const array FALLBACK_EDITABLE_CONFIG_KEYS = [
+        'controller', 'template', 'className', 'height', 'width', 'reload', 'title', 'type', 'class',
     ];
 
     public function __construct(
@@ -151,7 +162,7 @@ final readonly class RenderletService implements RenderletServiceInterface
         $attributes['id'] = $parameter->getElementId();
         $attributes['type'] = $parameter->getElementType();
         $attributes['subtype'] = $requestParameters['subtype'] ?? null;
-        // makes core warn about custom keys which are read from the attributes, see DeprecatedRenderletAttributesListener
+        // makes core warn about custom keys which are read from the attributes
         $attributes['pimcore_request_source'] = 'renderlet';
 
         foreach ($requestParameters as $key => $value) {
@@ -187,6 +198,17 @@ final readonly class RenderletService implements RenderletServiceInterface
     }
 
     /**
+     * @return string[]
+     */
+    private function getEditableConfigKeys(): array
+    {
+        $constant = Renderlet::class . '::CONFIG_KEYS';
+        $configKeys = defined($constant) ? constant($constant) : null;
+
+        return is_array($configKeys) ? array_keys($configKeys) : self::FALLBACK_EDITABLE_CONFIG_KEYS;
+    }
+
+    /**
      * The query contains the custom keys. "id", "type" and "subtype" are only kept in it for backward compatibility
      * (deprecated, removed in Pimcore 2027.1), the other parameters Pimcore provides are attributes only.
      */
@@ -197,7 +219,7 @@ final readonly class RenderletService implements RenderletServiceInterface
         }
 
         // the editable config, "type" is the one of the element and "template" is passed by the parameter
-        foreach (array_keys(Renderlet::CONFIG_KEYS) as $key) {
+        foreach ($this->getEditableConfigKeys() as $key) {
             unset($requestParameters[$key]);
         }
 

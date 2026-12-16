@@ -10,8 +10,7 @@ The following steps are necessary during updating to newer versions.
   query. `pimcore_request_source` is set to `renderlet`, so reading a custom key from the attributes triggers the core
   deprecation in the editmode as well. `id`, `type`, `subtype` and the custom keys stay in the query. During this
   release the custom keys are still passed as attributes too (deprecated), and `id`, `type` and `subtype` are still
-  passed as query parameters (deprecated); both are removed in 2027.1. Requires a `pimcore/pimcore` version with the
-  public `Pimcore\Model\Document\Editable\Renderlet::CONFIG_KEYS`.
+  passed as query parameters (deprecated); both are removed in 2027.1.
 - [Custom Reports] Changed: a report is no longer assumed to use the `sql` adapter while it has no data source yet.
   With the `sql` adapter disabled (`pimcore_custom_reports.enabled_adapters.sql: false`), `POST
   /bundle/custom-reports/config/add` answers success for the new, empty report, and `PUT
