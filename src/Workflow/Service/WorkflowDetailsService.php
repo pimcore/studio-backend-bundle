@@ -61,6 +61,7 @@ final readonly class WorkflowDetailsService implements WorkflowDetailsServiceInt
         private SecurityServiceInterface $securityService,
         private ServiceResolverInterface $serviceResolver,
         private WorkflowDetailsHydratorInterface $hydrator,
+        private array $workflowsConfig = [],
     ) {
     }
 
@@ -132,8 +133,13 @@ final readonly class WorkflowDetailsService implements WorkflowDetailsServiceInt
 
         $fieldNames = [];
         foreach ($workflows as $workflow) {
-            $config = $this->workflowManager->getWorkflowConfig($workflow->getName())->getWorkflowConfigArray();
-            $markingStore = $config['marking_store'] ?? [];
+            // The manager's config does not carry the marking store, so use the configured workflows first.
+            $markingStore = $this->workflowsConfig[$workflow->getName()]['marking_store'] ?? null;
+            if ($markingStore === null) {
+                $config = $this->workflowManager->getWorkflowConfig($workflow->getName())->getWorkflowConfigArray();
+                $markingStore = $config['marking_store'] ?? [];
+            }
+
             if (!is_array($markingStore)) {
                 continue;
             }

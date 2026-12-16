@@ -172,6 +172,11 @@ final readonly class FieldCollectionsAdapter implements
             if (!$adapter || !is_array($blockElement) || !array_key_exists($elementName, $blockElement)) {
                 continue;
             }
+            if ($fd->getNoteditable()) {
+                $this->keepExistingValue($element, $fieldDefinition, $contextData, $elementName, $collectionData);
+
+                continue;
+            }
 
             $value = $adapter->getDataForSetter(
                 $element,
@@ -190,6 +195,34 @@ final readonly class FieldCollectionsAdapter implements
         }
 
         return $collectionData;
+    }
+
+    /**
+     * Read-only child fields are not written; the stored value of the same collection item is kept.
+     */
+    private function keepExistingValue(
+        Concrete $element,
+        Data $fieldDefinition,
+        ?FieldContextData $contextData,
+        string $childName,
+        array &$collectionData
+    ): void {
+        $newItem = $contextData?->getContextObject();
+        if (!$newItem instanceof AbstractData) {
+            return;
+        }
+
+        $existing = $element->getValueForFieldName($fieldDefinition->getName());
+        if (!$existing instanceof Fieldcollection) {
+            return;
+        }
+
+        $existingItem = $existing->get($newItem->getIndex());
+        if (!$existingItem instanceof AbstractData || $existingItem->getType() !== $newItem->getType()) {
+            return;
+        }
+
+        $collectionData[$childName] = $existingItem->get($childName);
     }
 
     private function createCollection(
