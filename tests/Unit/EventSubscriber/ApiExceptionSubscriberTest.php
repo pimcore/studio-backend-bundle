@@ -362,12 +362,12 @@ final class ApiExceptionSubscriberTest extends Unit
         );
     }
 
-    public function testDevEnvironmentKeepsTheDatabaseErrorTextInTheDetail(): void
+    public function testDebugModeKeepsTheDatabaseErrorTextInTheDetail(): void
     {
         $cause = $this->createDatabaseError();
         $exception = new ElementSavingFailedException(1, $cause->getMessage(), $cause);
 
-        $data = $this->answer($exception, 'dev');
+        $data = $this->answer($exception, debug: true);
 
         $this->assertSame(self::DATABASE_MESSAGE, $data['message']);
         $this->assertStringStartsWith($exception->getMessage() . "\n#0 ", $data['detail']);
@@ -414,7 +414,7 @@ final class ApiExceptionSubscriberTest extends Unit
     {
         $cause = new Exception('SKU must be unique', previous: $this->createDatabaseError());
 
-        $data = $this->answer(new ElementSavingFailedException(1, $cause->getMessage(), $cause), 'dev');
+        $data = $this->answer(new ElementSavingFailedException(1, $cause->getMessage(), $cause), debug: true);
 
         $this->assertSame('Failed to save element with ID 1: SKU must be unique', $data['message']);
         $this->assertStringStartsWith('#0 ', $data['detail']);
@@ -473,11 +473,11 @@ final class ApiExceptionSubscriberTest extends Unit
         return new LockWaitTimeoutException(PdoDriverException::new(new PDOException(self::DRIVER_TEXT)), null);
     }
 
-    private function answer(Throwable $exception, string $environment = 'prod', int $status = 500): array
+    private function answer(Throwable $exception, bool $debug = false, int $status = 500): array
     {
         $event = $this->createEvent(self::OBJECT_PATH, $exception);
 
-        $this->createSubscriber($environment)->onKernelException($event);
+        $this->createSubscriber($debug)->onKernelException($event);
 
         $response = $event->getResponse();
         $this->assertNotNull($response);
@@ -486,9 +486,9 @@ final class ApiExceptionSubscriberTest extends Unit
         return json_decode((string) $response->getContent(), true);
     }
 
-    private function createSubscriber(string $environment = 'prod'): ApiExceptionSubscriber
+    private function createSubscriber(bool $debug = false): ApiExceptionSubscriber
     {
-        return new ApiExceptionSubscriber($environment, self::URL_PREFIX, new ValidationErrorHydrator());
+        return new ApiExceptionSubscriber($debug, self::URL_PREFIX, new ValidationErrorHydrator());
     }
 
     private function createEvent(string $path, Throwable $exception): ExceptionEvent

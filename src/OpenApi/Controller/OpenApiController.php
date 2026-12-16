@@ -30,9 +30,14 @@ final class OpenApiController extends AbstractController
     {
     }
 
-    #[Route('/docs', name: 'pimcore_studio_api_docs', methods: ['GET'], condition: "'dev' === '%kernel.environment%'")]
+    #[Route('/docs', name: 'pimcore_studio_api_docs', methods: ['GET'])]
     public function index(#[MapQueryString] LocaleParameter $localeParameter = new LocaleParameter()): Response
     {
+        // Checked at runtime, not as a route condition: the route cache is shared by both debug modes.
+        if (!$this->getParameter('kernel.debug')) {
+            throw $this->createNotFoundException();
+        }
+
         return $this->render(
             '@PimcoreStudioBackend/swagger-ui/index.html.twig',
             ['locale' => $localeParameter->getLocale()]

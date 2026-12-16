@@ -28,7 +28,7 @@ services:
 
   Pimcore\Bundle\StudioBackendBundle\EventSubscriber\ApiExceptionSubscriber:
     tags: [ 'kernel.event_subscriber' ]
-    arguments: ["%kernel.environment%", '%pimcore_studio_backend.url_prefix%']
+    arguments: ['%kernel.debug%', '%pimcore_studio_backend.url_prefix%']
 
   Pimcore\Bundle\StudioBackendBundle\EventSubscriber\RateLimitSubscriber:
     tags: [ 'kernel.event_subscriber' ]

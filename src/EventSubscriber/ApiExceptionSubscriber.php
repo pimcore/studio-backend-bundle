@@ -51,7 +51,7 @@ final readonly class ApiExceptionSubscriber implements EventSubscriberInterface
     private const DATABASE_ERROR_MESSAGE = 'Database error, see logs for details';
 
     public function __construct(
-        private string $environment,
+        private bool $debug,
         private string $urlPrefix,
         private ValidationErrorHydratorInterface $validationErrorHydrator,
     ) {
@@ -114,7 +114,7 @@ final readonly class ApiExceptionSubscriber implements EventSubscriberInterface
             : $this->getResponseData($exception);
 
         if (
-            $this->environment === 'dev' &&
+            $this->debug &&
             array_key_exists('detail', $responseData) === false
         ) {
             $responseData['detail'] = $showsDatabaseError

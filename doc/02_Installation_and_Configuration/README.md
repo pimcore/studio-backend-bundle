@@ -93,7 +93,7 @@ bin/console pimcore:bundle:install PimcoreStudioBackendBundle
 
 ## OpenApi Documentation
 
-Access the OpenAPI documentation at:
+Access the OpenAPI documentation (Swagger UI, only when the kernel runs in debug mode) at:
 
 ```
 https://<your-pimcore-host>/pimcore-studio/api/docs
