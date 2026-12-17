@@ -80,6 +80,22 @@ final class PimcoreUserProviderTest extends Unit
         $this->assertStringNotContainsString('RECOVERYTOKENVALUE', json_encode($data));
     }
 
+    public function testExportKeepsTheNonSecretTwoFactorSettings(): void
+    {
+        $target = $this->createTarget(false);
+        $data = $this->createProvider($target, true)->getSingleItemForDownload(5);
+
+        $this->assertArrayHasKey('twoFactorAuthentication', $data);
+        $this->assertEqualsCanonicalizing(
+            ['enabled', 'required', 'type'],
+            array_keys($data['twoFactorAuthentication'])
+        );
+        $this->assertEquals(
+            ['enabled' => true, 'required' => true, 'type' => 'google'],
+            $data['twoFactorAuthentication']
+        );
+    }
+
     public function testExportKeepsPersonalData(): void
     {
         $target = $this->createTarget(false);
