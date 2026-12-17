@@ -2,6 +2,13 @@
 
 The following steps are necessary during updating to newer versions.
 
+## Upgrade to 2026.4.1
+- [Data Objects] Security: search requests that address a localized field language the user may not view (language
+  permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
+  and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a
+  language and to column filters with a `locale`. A language is only accepted if the user may view it in every data
+  object workspace they have. Administrators and users without language restrictions are not affected.
+
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
   `+`, `-` or `@` with a leading `'`, as the translation, asset metadata and SEO redirect exports already do, so

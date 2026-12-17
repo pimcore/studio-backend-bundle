@@ -17,18 +17,26 @@ use Exception;
 use Pimcore\Bundle\GenericDataIndexBundle\Enum\Search\SortDirection;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\Objectbrick\DefinitionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\AssetQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DocumentQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\QueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Request\ClassIdParametersInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Request\ClassNameParametersInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\ObjectBrickKey;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilter as SortFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilterParameterInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Objectbricks;
 use Pimcore\Model\DataObject\ClassDefinition\Data\QuantityValue;
+use function array_filter;
+use function array_map;
 use function in_array;
+use function preg_match;
 use function str_contains;
 
 /**
@@ -36,6 +44,7 @@ use function str_contains;
  */
 final class SortFilter implements FilterInterface
 {
+    use LocalizedFieldViewPermissionTrait;
     use MapsSystemColumnFieldTrait;
 
     // The index stores a quantity value as {value, unitId}, it is sorted by the number.
@@ -43,12 +52,15 @@ final class SortFilter implements FilterInterface
 
     public function __construct(
         private readonly ClassDefinitionResolverInterface $classDefinitionResolver,
-        private readonly DefinitionResolverInterface $objectBrickDefinitionResolver
+        private readonly DefinitionResolverInterface $objectBrickDefinitionResolver,
+        private readonly SecurityServiceInterface $securityService,
+        private readonly LocalizedFieldViewPermissionServiceInterface $localizedFieldViewPermissionService,
     ) {
     }
 
     /**
      * @throws Exception
+     * @throws ForbiddenException
      */
     public function apply(mixed $parameters, QueryInterface $query): QueryInterface
     {
@@ -56,9 +68,12 @@ final class SortFilter implements FilterInterface
             return $query;
         }
 
+        $sortFilters = $parameters->getSortFilters();
+        $this->assertSortFiltersViewable($sortFilters, $query);
+
         $classDefinition = $this->getClassDefinition($parameters, $query);
 
-        foreach ($parameters->getSortFilters() as $sortFilter) {
+        foreach ($sortFilters as $sortFilter) {
             $sortDirection = SortDirection::ASC;
 
             if (strtolower($sortFilter->getDirection()) === SortDirection::DESC->value) {
@@ -72,6 +87,39 @@ final class SortFilter implements FilterInterface
         }
 
         return $query;
+    }
+
+    /**
+     * Rejects sort keys that address localized field languages the current user may not view.
+     *
+     * @param SortFilterParameter[] $sortFilters
+     *
+     * @throws ForbiddenException
+     */
+    private function assertSortFiltersViewable(array $sortFilters, QueryInterface $query): void
+    {
+        if ($query instanceof AssetQueryInterface || $query instanceof DocumentQueryInterface) {
+            return;
+        }
+
+        $fieldPaths = array_filter(
+            array_map(static fn (SortFilterParameter $sortFilter): string => $sortFilter->getKey(), $sortFilters),
+            static fn (string $fieldPath): bool => preg_match('/[.:]/', $fieldPath) === 1
+        );
+        if ($fieldPaths === []) {
+            return;
+        }
+
+        $allowedLanguages = $this->localizedFieldViewPermissionService->getAllowedLanguages(
+            $this->securityService->getCurrentUser()
+        );
+        if ($allowedLanguages === null) {
+            return;
+        }
+
+        foreach ($fieldPaths as $fieldPath) {
+            $this->assertFieldPathViewable($fieldPath, $allowedLanguages, $this->localizedFieldViewPermissionService);
+        }
     }
 
     /**
