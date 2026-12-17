@@ -8,6 +8,17 @@ The following steps are necessary during updating to newer versions.
   `type`. Non-admin users can no longer find or export administrators through this provider (export returns `403`).
   Administrators should rotate the two-factor secrets of users that were exported through the GDPR data extractor
   before this update.
+- [Users, Roles] Security: for non-admin users who may manage users (`users` permission), saving and cloning users
+  and roles now also compares workspaces, restrictions and copies with the caller's own rights. Administrators are
+  not affected.
+  - Saving a user or role (`PUT /user/{id}`, `PUT /role/{id}`) returns `403` and changes nothing if a submitted asset,
+    document or data object workspace carries a right the caller does not hold on that element (for data objects
+    including the localized view and edit languages and the custom layouts), or if the class, document type or
+    website translation language restrictions would allow more than the caller is allowed (an empty list means
+    "unrestricted"). The whole submitted set is checked, so a user or role whose workspaces exceed the
+    caller's rights has to be reduced first.
+  - Cloning a user or role (`POST /user/clone/{id}`, `POST /role/clone/{id}`) returns `403` and creates nothing if the
+    source holds a permission, role, restriction or workspace right the caller does not hold.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
