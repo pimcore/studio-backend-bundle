@@ -96,13 +96,30 @@ final class SortFilterLanguagePermissionTest extends Unit
         $this->assertSame(['id', 'id.en', 'notes.en', 'className'], $sorted);
     }
 
-    public function testTheUserOfTheQueryIsUsedWhenThereIsNoRequestUser(): void
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function requestUserProvider(): array
+    {
+        return [
+            'without a request user' => [false],
+            'with another request user' => [true],
+        ];
+    }
+
+    /**
+     * @dataProvider requestUserProvider
+     */
+    #[DataProvider('requestUserProvider')]
+    public function testTheUserOfTheQueryIsUsedNotTheRequestUser(bool $hasOtherRequestUser): void
     {
         $owner = new User();
         $security = $this->makeEmpty(SecurityServiceInterface::class, [
-            'getCurrentUser' => static function (): never {
-                throw new UserNotFoundException();
-            },
+            'getCurrentUser' => $hasOtherRequestUser
+                ? new User()
+                : static function (): never {
+                    throw new UserNotFoundException();
+                },
         ]);
         $permissions = $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
             'getAllowedLanguages' => Expected::once(function (UserInterface $user) use ($owner): array {
