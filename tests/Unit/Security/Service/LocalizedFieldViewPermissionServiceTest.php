@@ -57,6 +57,9 @@ final class LocalizedFieldViewPermissionServiceTest extends Unit
         ];
     }
 
+    /**
+     * @dataProvider unrestrictedPermissionProvider
+     */
     #[DataProvider('unrestrictedPermissionProvider')]
     public function testWorkspaceWithoutLanguageRestrictionDoesNotRestrict(?string $permission): void
     {

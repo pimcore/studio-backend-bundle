@@ -53,6 +53,8 @@ final class SortFilterLanguagePermissionTest extends Unit
 
     /**
      * @param SortFilterParameter[] $sortFilters
+     *
+     * @dataProvider forbiddenSortProvider
      */
     #[DataProvider('forbiddenSortProvider')]
     public function testForbiddenLanguageIsRejected(array $sortFilters): void
