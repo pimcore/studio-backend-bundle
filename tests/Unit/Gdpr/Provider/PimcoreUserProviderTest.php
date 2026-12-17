@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Gdpr\Provider\PimcoreUserProvider;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\User;
+use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpKernel\KernelInterface;
 
@@ -63,9 +64,9 @@ final class PimcoreUserProviderTest extends Unit
 
     protected function _after(): void
     {
-        if ($this->previousKernel !== null) {
-            Pimcore::setKernel($this->previousKernel);
-        }
+        // Pimcore::setKernel() does not take null and the suite is shuffled, so put the previous
+        // kernel back (also when there was none) the only way there is.
+        (new ReflectionProperty(Pimcore::class, 'kernel'))->setValue(null, $this->previousKernel);
     }
 
     public function testExportContainsNoCredentialMaterial(): void
