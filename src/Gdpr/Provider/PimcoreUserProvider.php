@@ -25,6 +25,8 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
 use Pimcore\Db;
 use Pimcore\Model\User;
 use Pimcore\Model\User\Listing;
+use function array_key_exists;
+use function is_array;
 
 /**
  * @internal
