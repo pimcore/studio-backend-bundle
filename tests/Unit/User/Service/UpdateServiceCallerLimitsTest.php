@@ -26,18 +26,25 @@ use Pimcore\Bundle\StudioBackendBundle\Role\Repository\RoleRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Role\Service\RoleCloneService;
 use Pimcore\Bundle\StudioBackendBundle\Role\Service\RoleService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Hydrator\UserTreeNodeHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\PermissionRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserDataObjectWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserDocumentWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateService;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\UserCloneService;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserPerspectiveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\WorkspaceCloneServiceInterface;
+use Pimcore\Cache\RuntimeCache;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\ClassDefinition;
+use Pimcore\Model\DataObject\Folder;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\User\Role;
 use Pimcore\Model\User\Workspace\Asset as AssetWorkspace;
+use Pimcore\Model\User\Workspace\DataObject as DataObjectWorkspace;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function in_array;
@@ -282,6 +289,93 @@ final class UpdateServiceCallerLimitsTest extends Unit
         $this->addToAssertionCount(1);
     }
 
+    // --- effective restrictions of the copy --------------------------------------------------------------------
+
+    public function testCopyOfUserWhoseRestrictionsComeFromASharedRoleIsAllowed(): void
+    {
+        $role = $this->createRole(5);
+        $role->setClasses(['1']);
+        $role->setDocTypes(['page']);
+        $role->setWebsiteTranslationLanguagesEdit(['en']);
+        $role->setWebsiteTranslationLanguagesView(['en']);
+        $source = $this->createUser();
+        $source->setRoles([5]);
+        $service = $this->createService($this->createCaller(['getRoles' => [5]]), roles: [$role]);
+
+        $service->denyCopyBeyondCallersOwnPrivileges($source);
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testCopyOfUnrestrictedUserByCallerWhoseRestrictionComesFromARoleIsRefused(): void
+    {
+        $role = $this->createRole(5);
+        $role->setClasses(['1']);
+        $service = $this->createService($this->createCaller(['getRoles' => [5]]), roles: [$role]);
+
+        $this->expectException(ForbiddenException::class);
+        $service->denyCopyBeyondCallersOwnPrivileges($this->createUser());
+    }
+
+    // --- localized values and layouts of data object workspaces ---------------------------------------------------
+
+    public function testObjectWorkspaceLocalizedValuesAndLayoutsBeyondTheCallersAreRefused(): void
+    {
+        foreach (['lEdit', 'lView', 'layouts'] as $type) {
+            $service = $this->createService(
+                $this->createCaller(),
+                elementRights: [1 => ['list']],
+                specialValues: [1 => [$type => '1']]
+            );
+
+            foreach ([['2'], ['1', '2'], []] as $values) {
+                $user = $this->createUser();
+
+                try {
+                    $service->updateDataObjectWorkspaces(
+                        [$this->createObjectWorkspace(1, $type, $values)],
+                        $user
+                    );
+                    $this->fail('Expected ForbiddenException for ' . $type . ' ' . json_encode($values));
+                } catch (ForbiddenException) {
+                    $this->assertSame([], $user->getWorkspacesObject());
+                }
+            }
+
+            $user = $this->createUser();
+            $service->updateDataObjectWorkspaces([$this->createObjectWorkspace(1, $type, ['1'])], $user);
+            $this->assertCount(1, $user->getWorkspacesObject());
+        }
+    }
+
+    public function testCallerWithoutLocalizedRestrictionCanSetAnyLocalizedValues(): void
+    {
+        $service = $this->createService($this->createCaller(), elementRights: [1 => ['list']], specialValues: [1 => []]);
+        $user = $this->createUser();
+
+        $service->updateDataObjectWorkspaces([$this->createObjectWorkspace(1, 'lEdit', ['de', 'en'])], $user);
+
+        $this->assertCount(1, $user->getWorkspacesObject());
+    }
+
+    public function testCopyOfObjectWorkspaceWithLocalizedValuesBeyondTheCallersIsRefused(): void
+    {
+        $workspace = new DataObjectWorkspace();
+        $workspace->setCid(1);
+        $workspace->setList(true);
+        $workspace->setLEdit('en,de');
+        $source = $this->createUser();
+        $source->setWorkspacesObject([$workspace]);
+        $service = $this->createService(
+            $this->createCaller(),
+            elementRights: [1 => ['list']],
+            specialValues: [1 => ['lEdit' => 'en']]
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $service->denyCopyBeyondCallersOwnPrivileges($source);
+    }
+
     // --- wiring -----------------------------------------------------------------------------------------------
 
     public function testRoleCloneStopsBeforeCreatingAnythingWhenTheCopyIsRefused(): void
@@ -307,6 +401,36 @@ final class UpdateServiceCallerLimitsTest extends Unit
 
         $this->expectException(ForbiddenException::class);
         $service->cloneRole(4, 'copy');
+    }
+
+    public function testUserCloneStopsBeforeCreatingAnythingWhenTheCopyIsRefused(): void
+    {
+        $source = $this->createUser();
+        RuntimeCache::set('user_7', $source);
+        $service = new UserCloneService(
+            $this->makeEmpty(WorkspaceCloneServiceInterface::class, [
+                'cloneAssetWorkspace' => static function (): void {
+                    throw new LogicException('nothing may be cloned');
+                },
+            ]),
+            $this->makeEmpty(UserTreeNodeHydratorInterface::class),
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, ['getCurrentUser' => $this->createCaller()]),
+            $this->makeEmpty(UpdateServiceInterface::class, [
+                'denyCopyBeyondCallersOwnPrivileges' => static function (): void {
+                    throw new ForbiddenException('refused');
+                },
+            ])
+        );
+
+        try {
+            $service->cloneUser(7, 'copy');
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->addToAssertionCount(1);
+        } finally {
+            RuntimeCache::getInstance()->offsetUnset('user_7');
+        }
     }
 
     public function testRoleUpdateStoresNothingWhenARestrictionIsRefused(): void
@@ -356,18 +480,20 @@ final class UpdateServiceCallerLimitsTest extends Unit
     /**
      * @param array<int, string[]> $elementRights rights the caller holds per element id
      * @param Role[] $roles
+     * @param array<int, array<string, string>> $specialValues makes an element a data object and sets the caller's
+     *                                                            lEdit/lView/layouts value (comma separated) on it
      */
     private function createService(
         UserInterface $caller,
         array $elementRights = [],
-        array $roles = []
+        array $roles = [],
+        array $specialValues = []
     ): UpdateService {
         $elements = [];
         foreach ($elementRights as $id => $rights) {
-            $elements[$id] = $this->makeEmpty(Asset::class, [
-                'getId' => $id,
-                'getRealFullPath' => '/element-' . $id,
-            ]);
+            $elements[$id] = isset($specialValues[$id])
+                ? $this->createObjectElement($id, $specialValues[$id])
+                : $this->makeEmpty(Asset::class, ['getId' => $id, 'getRealFullPath' => '/element-' . $id]);
         }
 
         $classDefinitions = array_map(static function (string $id): ClassDefinition {
@@ -388,7 +514,7 @@ final class UpdateServiceCallerLimitsTest extends Unit
             $this->makeEmpty(UserPerspectiveServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $caller,
-                'hasElementPermission' => static function (Asset $element, UserInterface $user, string $right) use ($elementRights): void {
+                'hasElementPermission' => static function (ElementInterface $element, UserInterface $user, string $right) use ($elementRights): void {
                     if (!in_array($right, $elementRights[$element->getId()] ?? [], true)) {
                         throw new ForbiddenException('missing right');
                     }
@@ -430,6 +556,63 @@ final class UpdateServiceCallerLimitsTest extends Unit
             settings: in_array('settings', $rights, true),
             versions: in_array('versions', $rights, true),
             properties: in_array('properties', $rights, true),
+        );
+    }
+
+    /**
+     * Core answers getPermissions() through a magic call to its DAO, which a test double cannot stand in for.
+     *
+     * @param array<string, string> $special the caller's lEdit/lView/layouts values on this element
+     */
+    private function createObjectElement(int $id, array $special): Folder
+    {
+        return new class($id, $special) extends Folder {
+            /**
+             * @param array<string, string> $special
+             */
+            public function __construct(private readonly int $elementId, private readonly array $special)
+            {
+            }
+
+            public function getId(): int
+            {
+                return $this->elementId;
+            }
+
+            public function getRealFullPath(): string
+            {
+                return '/element-' . $this->elementId;
+            }
+
+            public function getPermissions(?string $type = null, mixed $user = null, bool $quote = true): ?array
+            {
+                return isset($this->special[$type]) ? [$type => $this->special[$type]] : null;
+            }
+        };
+    }
+
+    /**
+     * @param string[] $values
+     */
+    private function createObjectWorkspace(int $cid, string $type, array $values): UserDataObjectWorkspace
+    {
+        return new UserDataObjectWorkspace(
+            save: false,
+            unpublish: false,
+            localizedEdit: $type === 'lEdit' ? $values : null,
+            localizedView: $type === 'lView' ? $values : null,
+            layouts: $type === 'layouts' ? $values : null,
+            cid: $cid,
+            cpath: '/' . $cid,
+            list: true,
+            view: false,
+            publish: false,
+            delete: false,
+            rename: false,
+            create: false,
+            settings: false,
+            versions: false,
+            properties: false,
         );
     }
 

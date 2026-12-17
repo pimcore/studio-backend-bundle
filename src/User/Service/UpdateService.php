@@ -26,7 +26,9 @@ use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserDocumentWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\User\Role;
 use Pimcore\Model\User\UserRoleInterface;
 use Pimcore\Model\User\Workspace\AbstractWorkspace;
@@ -40,6 +42,7 @@ use function array_map;
 use function array_merge;
 use function array_unique;
 use function array_values;
+use function explode;
 use function get_debug_type;
 use function in_array;
 use function is_int;
@@ -51,6 +54,15 @@ use function sprintf;
  */
 final readonly class UpdateService implements UpdateServiceInterface
 {
+    /**
+     * Workspace columns of data objects that hold a comma separated list. An empty value means "unrestricted".
+     */
+    private const array SPECIAL_WORKSPACE_VALUES = [
+        'lEdit' => 'localized edit language',
+        'lView' => 'localized view language',
+        'layouts' => 'custom layout',
+    ];
+
     public function __construct(
         private PermissionRepositoryInterface $permissionRepository,
         private RoleRepositoryInterface $roleRepository,
@@ -256,19 +268,21 @@ final readonly class UpdateService implements UpdateServiceInterface
             }
         }
 
+        // the copy keeps the source's roles, so its restrictions are the merged ones, like the caller's
+        $getClasses = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getClasses();
+        $getDocTypes = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getDocTypes();
+        $getLanguagesEdit = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesEdit();
+        $getLanguagesView = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesView();
+
+        $this->denyRestrictionWideningBeyondCaller($this->getMergedValues($source, $getClasses), $getClasses, 'class');
         $this->denyRestrictionWideningBeyondCaller(
-            $source->getClasses(),
-            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getClasses(),
-            'class'
-        );
-        $this->denyRestrictionWideningBeyondCaller(
-            $source->getDocTypes(),
-            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getDocTypes(),
+            $this->getMergedValues($source, $getDocTypes),
+            $getDocTypes,
             'document type'
         );
         $this->denyWebsiteTranslationLanguageWidening(
-            $source->getWebsiteTranslationLanguagesEdit(),
-            $source->getWebsiteTranslationLanguagesView()
+            $this->getMergedValues($source, $getLanguagesEdit),
+            $this->getMergedValues($source, $getLanguagesView)
         );
 
         $this->denyExistingWorkspacesBeyondCaller(ElementTypes::TYPE_ASSET, $source->getWorkspacesAsset());
@@ -445,6 +459,14 @@ final readonly class UpdateService implements UpdateServiceInterface
                 $element,
                 $this->getRequestedWorkspaceRights($workspace)
             );
+
+            if ($workspace instanceof UserDataObjectWorkspace) {
+                $this->denySpecialWorkspaceValuesBeyondCaller($currentUser, $element, [
+                    'lEdit' => $workspace->getLocalizedEdit() ?? [],
+                    'lView' => $workspace->getLocalizedView() ?? [],
+                    'layouts' => $workspace->getLayouts() ?? [],
+                ]);
+            }
         }
 
         return $resolved;
@@ -482,6 +504,14 @@ final readonly class UpdateService implements UpdateServiceInterface
             }
 
             $this->denyWorkspaceRightsBeyondCaller($currentUser, $element, $this->getGrantedRights($rights));
+
+            if ($workspace instanceof DataObjectWorkspace) {
+                $this->denySpecialWorkspaceValuesBeyondCaller($currentUser, $element, [
+                    'lEdit' => $this->splitSpecialValues($workspace->getLEdit()),
+                    'lView' => $this->splitSpecialValues($workspace->getLView()),
+                    'layouts' => $this->splitSpecialValues($workspace->getLayouts()),
+                ]);
+            }
         }
     }
 
@@ -546,6 +576,45 @@ final readonly class UpdateService implements UpdateServiceInterface
     }
 
     /**
+     * Localized view/edit languages and custom layouts of a data object workspace. An empty list means
+     * "unrestricted", so it is only accepted if the caller is unrestricted on that element as well.
+     *
+     * @param array<string, string[]> $valuesByType
+     *
+     * @throws ForbiddenException
+     */
+    private function denySpecialWorkspaceValuesBeyondCaller(
+        UserInterface $currentUser,
+        ElementInterface $element,
+        array $valuesByType
+    ): void {
+        if (!$element instanceof AbstractObject) {
+            return;
+        }
+
+        /** @var User $caller the DAO of the data object expects the model */
+        $caller = $currentUser;
+
+        foreach (self::SPECIAL_WORKSPACE_VALUES as $type => $label) {
+            $permissions = $element->getPermissions($type, $caller);
+
+            $this->denyValuesOutsideOf(
+                $valuesByType[$type] ?? [],
+                $this->splitSpecialValues($permissions[$type] ?? null),
+                $label
+            );
+        }
+    }
+
+    /**
+     * @return string[]
+     */
+    private function splitSpecialValues(mixed $value): array
+    {
+        return is_string($value) && $value !== '' ? explode(',', $value) : [];
+    }
+
+    /**
      * An empty list means "unrestricted". A non-admin caller who is restricted in this dimension themselves
      * (directly or through a role) may only set a non-empty subset of their own allowed values.
      *
@@ -560,7 +629,7 @@ final readonly class UpdateService implements UpdateServiceInterface
             return;
         }
 
-        $this->denyValuesOutsideOf($valuesToSet, $this->getCallersMergedValues($currentUser, $getValues), $label);
+        $this->denyValuesOutsideOf($valuesToSet, $this->getMergedValues($currentUser, $getValues), $label);
     }
 
     /**
@@ -619,11 +688,11 @@ final readonly class UpdateService implements UpdateServiceInterface
             return;
         }
 
-        $callersEdit = $this->getCallersMergedValues(
+        $callersEdit = $this->getMergedValues(
             $currentUser,
             static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesEdit()
         );
-        $callersView = $this->getCallersMergedValues(
+        $callersView = $this->getMergedValues(
             $currentUser,
             static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesView()
         );
@@ -646,20 +715,20 @@ final readonly class UpdateService implements UpdateServiceInterface
     }
 
     /**
-     * Values of the caller merged with those of all their roles, like core does for its restrictions.
+     * Values of a user merged with those of all its roles, like core does for its restrictions.
      *
      * @param callable(UserRoleInterface): array $getValues
      *
      * @return string[]
      */
-    private function getCallersMergedValues(UserInterface $currentUser, callable $getValues): array
+    private function getMergedValues(UserInterface|UserRoleInterface $userOrRole, callable $getValues): array
     {
-        $values = $getValues($currentUser);
+        $values = $getValues($userOrRole);
 
-        $callersRoleIds = array_map('intval', $currentUser->getRoles());
-        if ($callersRoleIds !== []) {
+        $roleIds = $userOrRole instanceof UserInterface ? array_map('intval', $userOrRole->getRoles()) : [];
+        if ($roleIds !== []) {
             foreach ($this->roleRepository->getRoles() as $role) {
-                if (in_array($role->getId(), $callersRoleIds, true)) {
+                if (in_array($role->getId(), $roleIds, true)) {
                     $values = array_merge($values, $getValues($role));
                 }
             }
