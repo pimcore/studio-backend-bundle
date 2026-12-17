@@ -13,10 +13,15 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter;
 
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\QueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Model\UserInterface;
 use function array_map;
 use function array_slice;
+use function count;
 use function explode;
 use function in_array;
 use function strtolower;
@@ -29,10 +34,24 @@ use function strtolower;
 trait LocalizedFieldViewPermissionTrait
 {
     /**
-     * Checks the segments of a field path that can name a language. The first segment of a path is the name of a
-     * field. In a relation path (`<relationField>:<Entity>.<field>`) the entity and the field behind the colon
-     * are names as well. Only the segments after them can be a language (or a part of a field below it), so a
-     * field or entity that is called like a language is not mistaken for one.
+     * The user the query runs for: asynchronous callers (folder export, batch edit) set their executing user on
+     * the query and have no request user, so the query comes first.
+     *
+     * @throws UserNotFoundException
+     */
+    private function resolveQueryUser(QueryInterface $query, SecurityServiceInterface $securityService): UserInterface
+    {
+        return $query->getSearch()->getUser() ?? $securityService->getCurrentUser();
+    }
+
+    /**
+     * Checks the segments of a field path that can name a language.
+     *
+     * The first segment of a path is the name of a field. In a relation path
+     * (`<relationField>:<Entity>.<field>`) the entity behind the colon is a name as well. A language follows its
+     * field directly (`<field>.<language>`). The path of an object brick attribute is
+     * `<field>.<brick>.<attribute>`, so its three segments are names and only a language behind them counts.
+     * A field, brick or attribute that is called like a language is therefore not mistaken for one.
      *
      * @param string[] $allowedLanguages
      *
@@ -44,11 +63,42 @@ trait LocalizedFieldViewPermissionTrait
         LocalizedFieldViewPermissionServiceInterface $permissionService,
     ): void {
         foreach (explode(':', $fieldPath) as $index => $pathPart) {
-            $nameSegments = $index === 0 ? 1 : 2;
-            foreach (array_slice(explode('.', $pathPart), $nameSegments) as $segment) {
+            $segments = explode('.', $pathPart);
+            if ($index > 0) {
+                array_shift($segments);
+            }
+
+            foreach ($this->getLanguagePositionSegments($segments, $permissionService) as $segment) {
                 $this->assertLanguageViewable($segment, $allowedLanguages, $permissionService);
             }
         }
+    }
+
+    /**
+     * @param string[] $segments
+     *
+     * @return string[]
+     */
+    private function getLanguagePositionSegments(
+        array $segments,
+        LocalizedFieldViewPermissionServiceInterface $permissionService
+    ): array {
+        // `<field>.<brick>.<attribute>`: a second segment that is no language makes the path a brick path.
+        // A second segment that is a language keeps every segment behind the field under check.
+        $namePrefix = count($segments) >= 3 && !$this->isConfiguredLanguage($segments[1], $permissionService) ? 3 : 1;
+
+        return array_slice($segments, $namePrefix);
+    }
+
+    private function isConfiguredLanguage(
+        string $segment,
+        LocalizedFieldViewPermissionServiceInterface $permissionService
+    ): bool {
+        return in_array(
+            strtolower($segment),
+            array_map(strtolower(...), $permissionService->getValidLanguages()),
+            true
+        );
     }
 
     /**
@@ -65,11 +115,11 @@ trait LocalizedFieldViewPermissionTrait
             return;
         }
 
-        $language = strtolower($language);
-        $validLanguages = array_map(strtolower(...), $permissionService->getValidLanguages());
-        if (!in_array($language, $validLanguages, true)) {
+        if (!$this->isConfiguredLanguage($language, $permissionService)) {
             return;
         }
+
+        $language = strtolower($language);
 
         if (!in_array($language, array_map(strtolower(...), $allowedLanguages), true)) {
             throw $this->createLanguageForbiddenException();

@@ -103,7 +103,7 @@ final readonly class PqlFilter implements FilterInterface
         }
 
         $allowedLanguages = $this->localizedFieldViewPermissionService->getAllowedLanguages(
-            $this->securityService->getCurrentUser()
+            $this->resolveQueryUser($query, $this->securityService)
         );
         if ($allowedLanguages === null) {
             return;

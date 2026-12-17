@@ -16,14 +16,17 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter;
 use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Interfaces\SearchInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter\SortFilter;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\AssetQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilter as SortFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilterParameterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -41,6 +44,8 @@ final class SortFilterLanguagePermissionTest extends Unit
             'locale in the key' => [[new SortFilterParameter('notes.de')]],
             'upper case locale' => [[new SortFilterParameter('notes', 'desc', 'DE')]],
             'relation path' => [[new SortFilterParameter('rel:Product.notes.de')]],
+            'language of a brick attribute' => [[new SortFilterParameter('bricks.Engine.title', 'asc', 'de')]],
+            'brick called like a forbidden language' => [[new SortFilterParameter('bricks.de.power')]],
             'field below a language' => [[new SortFilterParameter('price.de.value')]],
             'one of several keys' => [[
                 new SortFilterParameter('id'),
@@ -59,6 +64,7 @@ final class SortFilterLanguagePermissionTest extends Unit
     public function testForbiddenLanguageIsRejected(array $sortFilters): void
     {
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'orderByField' => Expected::never(),
         ]);
 
@@ -70,6 +76,7 @@ final class SortFilterLanguagePermissionTest extends Unit
     {
         $sorted = [];
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'orderByField' => Expected::exactly(4, function (string $field) use (&$sorted, &$query) {
                 $sorted[] = $field;
 
@@ -87,9 +94,56 @@ final class SortFilterLanguagePermissionTest extends Unit
         $this->assertSame(['id', 'id.en', 'notes.en', 'className'], $sorted);
     }
 
+    public function testTheUserOfTheQueryIsUsedWhenThereIsNoRequestUser(): void
+    {
+        $owner = new User();
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => static function (): never {
+                throw new UserNotFoundException();
+            },
+        ]);
+        $permissions = $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
+            'getAllowedLanguages' => Expected::once(function (UserInterface $user) use ($owner): array {
+                $this->assertSame($owner, $user);
+
+                return ['en'];
+            }),
+            'getValidLanguages' => ['en', 'de', 'fr', 'id'],
+        ]);
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf($owner)]);
+
+        $this->expectException(ForbiddenException::class);
+        $filter = new SortFilter(
+            $security,
+            $permissions,
+        );
+        $filter->apply($this->parameter([new SortFilterParameter('notes', 'asc', 'de')]), $query);
+    }
+
+    public function testBrickAttributesCalledLikeALanguageAreNotMistakenForOne(): void
+    {
+        $sorted = [];
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
+            'orderByField' => Expected::exactly(2, function (string $field) use (&$sorted, &$query) {
+                $sorted[] = $field;
+
+                return $query;
+            }),
+        ]);
+
+        $this->buildFilter(['en'])->apply($this->parameter([
+            new SortFilterParameter('bricks.Engine.id'),
+            new SortFilterParameter('bricks.Engine.title', 'asc', 'en'),
+        ]), $query);
+
+        $this->assertSame(['bricks.Engine.id', 'bricks.Engine.title.en'], $sorted);
+    }
+
     public function testUnrestrictedUserKeepsAllLanguages(): void
     {
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'orderByField' => Expected::once(function () use (&$query) {
                 return $query;
             }),
@@ -112,6 +166,11 @@ final class SortFilterLanguagePermissionTest extends Unit
     /**
      * @param string[]|null $allowedLanguages
      */
+    private function searchOf(?User $owner): SearchInterface
+    {
+        return $this->makeEmpty(SearchInterface::class, ['getUser' => $owner]);
+    }
+
     private function buildFilter(?array $allowedLanguages): SortFilter
     {
         $security = $this->makeEmpty(SecurityServiceInterface::class, [
