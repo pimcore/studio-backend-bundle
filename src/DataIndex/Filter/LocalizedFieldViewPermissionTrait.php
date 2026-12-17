@@ -16,8 +16,9 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
 use function array_map;
+use function array_slice;
+use function explode;
 use function in_array;
-use function preg_split;
 use function strtolower;
 
 /**
@@ -28,6 +29,11 @@ use function strtolower;
 trait LocalizedFieldViewPermissionTrait
 {
     /**
+     * Checks the segments of a field path that can name a language. The first segment of a path is the name of a
+     * field. In a relation path (`<relationField>:<Entity>.<field>`) the entity and the field behind the colon
+     * are names as well. Only the segments after them can be a language (or a part of a field below it), so a
+     * field or entity that is called like a language is not mistaken for one.
+     *
      * @param string[] $allowedLanguages
      *
      * @throws ForbiddenException
@@ -37,13 +43,11 @@ trait LocalizedFieldViewPermissionTrait
         array $allowedLanguages,
         LocalizedFieldViewPermissionServiceInterface $permissionService,
     ): void {
-        $segments = preg_split('/[.:]/', $fieldPath);
-        if ($segments === false) {
-            throw $this->createLanguageForbiddenException();
-        }
-
-        foreach ($segments as $segment) {
-            $this->assertLanguageViewable($segment, $allowedLanguages, $permissionService);
+        foreach (explode(':', $fieldPath) as $index => $pathPart) {
+            $nameSegments = $index === 0 ? 1 : 2;
+            foreach (array_slice(explode('.', $pathPart), $nameSegments) as $segment) {
+                $this->assertLanguageViewable($segment, $allowedLanguages, $permissionService);
+            }
         }
     }
 

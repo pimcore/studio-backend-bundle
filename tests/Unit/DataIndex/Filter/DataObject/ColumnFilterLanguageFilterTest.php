@@ -47,6 +47,8 @@ final class ColumnFilterLanguageFilterTest extends Unit
             'classification store filter' => [[self::column('classification', 'classificationstore.string', 'de')]],
             'empty operator' => [[['key' => 'notes', 'type' => 'system.string', 'operator' => 'empty', 'locale' => 'de']]],
             'not empty operator' => [[['key' => 'notes', 'type' => 'system.string', 'operator' => 'notEmpty', 'locale' => 'de']]],
+            'field below a language' => [[self::column('price.de.value', 'system.quantity_value', null)]],
+            'localized relation field' => [[self::column('rel.de:Product.title', 'dataobject.relation', null)]],
             'language in the key' => [[self::column('notes.de', 'system.string', null)]],
             'relation path' => [[self::column('rel:Product.notes.de', 'dataobject.relation', null)]],
             'one of several filters' => [[
@@ -78,6 +80,8 @@ final class ColumnFilterLanguageFilterTest extends Unit
 
         $result = $this->buildFilter(['en'])->apply($this->parameter([
             self::column('sku', 'system.string', null),
+            self::column('id', 'system.integer', null),
+            self::column('id', 'system.integer', 'en'),
             self::column('name', 'system.string', 'en'),
             self::column('name', 'system.string', 'EN'),
             self::column('brick.field', 'system.string', 'en'),
@@ -147,7 +151,7 @@ final class ColumnFilterLanguageFilterTest extends Unit
     {
         return $this->createFilter($this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
             'getAllowedLanguages' => $allowedLanguages,
-            'getValidLanguages' => ['en', 'de', 'fr'],
+            'getValidLanguages' => ['en', 'de', 'fr', 'id'],
         ]));
     }
 

@@ -43,6 +43,7 @@ final class SortFilterLanguagePermissionTest extends Unit
             'locale in the key' => [[new SortFilterParameter('notes.de')]],
             'upper case locale' => [[new SortFilterParameter('notes', 'desc', 'DE')]],
             'relation path' => [[new SortFilterParameter('rel:Product.notes.de')]],
+            'field below a language' => [[new SortFilterParameter('price.de.value')]],
             'one of several keys' => [[
                 new SortFilterParameter('id'),
                 new SortFilterParameter('name', 'asc', 'en'),
@@ -71,7 +72,7 @@ final class SortFilterLanguagePermissionTest extends Unit
     {
         $sorted = [];
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
-            'orderByField' => Expected::exactly(3, function (string $field) use (&$sorted, &$query) {
+            'orderByField' => Expected::exactly(4, function (string $field) use (&$sorted, &$query) {
                 $sorted[] = $field;
 
                 return $query;
@@ -80,11 +81,12 @@ final class SortFilterLanguagePermissionTest extends Unit
 
         $this->buildFilter(['en'])->apply($this->parameter([
             new SortFilterParameter('id'),
+            new SortFilterParameter('id', 'asc', 'en'),
             new SortFilterParameter('notes', 'asc', 'en'),
             new SortFilterParameter('classname'),
         ]), $query);
 
-        $this->assertSame(['id', 'notes.en', 'className'], $sorted);
+        $this->assertSame(['id', 'id.en', 'notes.en', 'className'], $sorted);
     }
 
     public function testUnrestrictedUserKeepsAllLanguages(): void
@@ -119,7 +121,7 @@ final class SortFilterLanguagePermissionTest extends Unit
         ]);
         $permissions = $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
             'getAllowedLanguages' => $allowedLanguages,
-            'getValidLanguages' => ['en', 'de', 'fr'],
+            'getValidLanguages' => ['en', 'de', 'fr', 'id'],
         ]);
 
         return new SortFilter(
