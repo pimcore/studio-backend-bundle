@@ -47,6 +47,7 @@ use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version as DataObjectVersionModel;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use function array_key_exists;
+use function strlen;
 
 /**
  * @internal
@@ -173,6 +174,11 @@ final readonly class DataService implements DataServiceInterface
         $title = $fieldDefinition->getTitle();
         if (empty($title)) {
             return $fieldDefinition->getName();
+        }
+
+        // Pimcore's translator throws instead of creating a missing key longer than 190 characters
+        if (strlen($title) > 190) {
+            return $title;
         }
 
         return $this->translator->trans(
