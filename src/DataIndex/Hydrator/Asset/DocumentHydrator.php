@@ -23,6 +23,8 @@ use Pimcore\Bundle\StudioBackendBundle\Icon\Service\IconServiceInterface;
  */
 final readonly class DocumentHydrator implements DocumentHydratorInterface
 {
+    use ViewableMetadataTrait;
+
     public function __construct(
         private ElementLockServiceInterface $elementLockService,
         private IconServiceInterface $iconService,
@@ -39,7 +41,7 @@ final readonly class DocumentHydrator implements DocumentHydratorInterface
             $item->getType(),
             $item->getKey(),
             $item->getMimeType(),
-            !empty($item->getMetaData()),
+            $this->getViewableMetaData($item) !== [],
             $item->isHasWorkflowWithPermissions(),
             $item->getFullPath(),
             $this->permissionsHydrator->hydrate($item->getPermissions()),
@@ -57,7 +59,7 @@ final readonly class DocumentHydrator implements DocumentHydratorInterface
             ),
             $item->getCreationDate(),
             $item->getModificationDate(),
-            $item->getMetaData(),
+            $this->getViewableMetaData($item),
             $item->getFileSize(),
         );
     }
