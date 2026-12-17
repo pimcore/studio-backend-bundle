@@ -24,14 +24,22 @@ use Pimcore\Bundle\StudioBackendBundle\User\Repository\PermissionRepositoryInter
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserDataObjectWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserDocumentWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserWorkspace;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User\Role;
 use Pimcore\Model\User\UserRoleInterface;
+use Pimcore\Model\User\Workspace\AbstractWorkspace;
 use Pimcore\Model\User\Workspace\Asset as AssetWorkspace;
 use Pimcore\Model\User\Workspace\DataObject as DataObjectWorkspace;
 use Pimcore\Model\User\Workspace\Document as DocumentWorkspace;
 use Pimcore\Model\UserInterface;
+use function array_filter;
+use function array_keys;
 use function array_map;
+use function array_merge;
+use function array_unique;
+use function array_values;
 use function get_debug_type;
 use function in_array;
 use function is_int;
@@ -168,7 +176,7 @@ final readonly class UpdateService implements UpdateServiceInterface
      *
      * @param T $user
      *
-     * @throws NotFoundException
+     * @throws ForbiddenException|NotFoundException
      *
      * @return T
      */
@@ -186,9 +194,86 @@ final readonly class UpdateService implements UpdateServiceInterface
             }
         }
 
+        $this->denyRestrictionWideningBeyondCaller(
+            $classesToSet,
+            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getClasses(),
+            'class'
+        );
+
         $user->setClasses($classesToSet);
 
         return $user;
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function updateDocTypes(array $docTypesToSet, UserInterface|UserRoleInterface $user): void
+    {
+        $this->denyRestrictionWideningBeyondCaller(
+            $docTypesToSet,
+            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getDocTypes(),
+            'document type'
+        );
+
+        $user->setDocTypes($docTypesToSet);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function updateWebsiteTranslationLanguages(
+        array $languagesEditToSet,
+        array $languagesViewToSet,
+        UserInterface|UserRoleInterface $user
+    ): void {
+        $this->denyWebsiteTranslationLanguageWidening($languagesEditToSet, $languagesViewToSet);
+
+        $user->setWebsiteTranslationLanguagesEdit($languagesEditToSet);
+        $user->setWebsiteTranslationLanguagesView($languagesViewToSet);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function denyCopyBeyondCallersOwnPrivileges(UserInterface|UserRoleInterface $source): void
+    {
+        $currentUser = $this->securityService->getCurrentUser();
+        if ($currentUser->isAdmin()) {
+            return;
+        }
+
+        $this->denyEscalationBeyondCallersOwnPermissions($source->getPermissions());
+
+        if ($source instanceof UserInterface) {
+            $callersRoleIds = array_map('intval', $currentUser->getRoles());
+            foreach ($source->getRoles() as $roleId) {
+                if (!in_array((int)$roleId, $callersRoleIds, true)) {
+                    throw new ForbiddenException(
+                        sprintf('Cannot assign role %d that you do not hold yourself', (int)$roleId)
+                    );
+                }
+            }
+        }
+
+        $this->denyRestrictionWideningBeyondCaller(
+            $source->getClasses(),
+            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getClasses(),
+            'class'
+        );
+        $this->denyRestrictionWideningBeyondCaller(
+            $source->getDocTypes(),
+            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getDocTypes(),
+            'document type'
+        );
+        $this->denyWebsiteTranslationLanguageWidening(
+            $source->getWebsiteTranslationLanguagesEdit(),
+            $source->getWebsiteTranslationLanguagesView()
+        );
+
+        $this->denyExistingWorkspacesBeyondCaller(ElementTypes::TYPE_ASSET, $source->getWorkspacesAsset());
+        $this->denyExistingWorkspacesBeyondCaller(ElementTypes::TYPE_DOCUMENT, $source->getWorkspacesDocument());
+        $this->denyExistingWorkspacesBeyondCaller(ElementTypes::TYPE_OBJECT, $source->getWorkspacesObject());
     }
 
     /**
@@ -197,7 +282,7 @@ final readonly class UpdateService implements UpdateServiceInterface
      * @param UserWorkspace[] $assetWorkspacesToSet
      * @param T $user
      *
-     * @throws ParseException
+     * @throws ForbiddenException|ParseException
      *
      * @return T
      */
@@ -207,12 +292,11 @@ final readonly class UpdateService implements UpdateServiceInterface
     ): UserInterface|UserRoleInterface {
         $this->checkForDuplicateWorkspaces($assetWorkspacesToSet);
 
+        $resolved = $this->resolveWorkspaceElements(ElementTypes::TYPE_ASSET, $assetWorkspacesToSet);
+
         $workspaces = [];
-        foreach ($assetWorkspacesToSet as $workspace) {
-            $element = $this->elementServiceResolver->getElementByPath('asset', $workspace->getCpath());
-            if ($element) {
-                $workspaces[] = $this->setWorkspaceValues($workspace, $element, new AssetWorkspace(), $user->getId());
-            }
+        foreach ($resolved as [$workspace, $element]) {
+            $workspaces[] = $this->setWorkspaceValues($workspace, $element, new AssetWorkspace(), $user->getId());
         }
 
         /** @var AssetWorkspace[] $workspaces */
@@ -227,7 +311,7 @@ final readonly class UpdateService implements UpdateServiceInterface
      * @param UserDataObjectWorkspace[] $objectWorkspacesToSet
      * @param T $user
      *
-     * @throws ParseException
+     * @throws ForbiddenException|ParseException
      *
      * @return T
      */
@@ -237,19 +321,18 @@ final readonly class UpdateService implements UpdateServiceInterface
     ): UserInterface|UserRoleInterface {
         $this->checkForDuplicateWorkspaces($objectWorkspacesToSet);
 
-        $workspaces = [];
-        foreach ($objectWorkspacesToSet as $workspace) {
-            $element = $this->elementServiceResolver->getElementByPath('object', $workspace->getCpath());
-            if ($element) {
-                $hydrated = $this->setWorkspaceValues(
-                    $workspace,
-                    $element,
-                    new DataObjectWorkspace(),
-                    $user->getId()
-                );
+        $resolved = $this->resolveWorkspaceElements(ElementTypes::TYPE_OBJECT, $objectWorkspacesToSet);
 
-                $workspaces[] = $this->setDataObjectWorkspaceValues($workspace, $hydrated);
-            }
+        $workspaces = [];
+        foreach ($resolved as [$workspace, $element]) {
+            $hydrated = $this->setWorkspaceValues(
+                $workspace,
+                $element,
+                new DataObjectWorkspace(),
+                $user->getId()
+            );
+
+            $workspaces[] = $this->setDataObjectWorkspaceValues($workspace, $hydrated);
         }
 
         /** @var DataObjectWorkspace[] $workspaces */
@@ -264,7 +347,7 @@ final readonly class UpdateService implements UpdateServiceInterface
      * @param UserDocumentWorkspace[] $documentWorkspacesToSet
      * @param T $user
      *
-     * @throws ParseException
+     * @throws ForbiddenException|ParseException
      *
      * @return T
      */
@@ -274,19 +357,18 @@ final readonly class UpdateService implements UpdateServiceInterface
     ): UserInterface|UserRoleInterface {
         $this->checkForDuplicateWorkspaces($documentWorkspacesToSet);
 
-        $workspaces = [];
-        foreach ($documentWorkspacesToSet as $workspace) {
-            $element = $this->elementServiceResolver->getElementByPath('document', $workspace->getCpath());
-            if ($element) {
-                $hydrated = $this->setWorkspaceValues(
-                    $workspace,
-                    $element,
-                    new DocumentWorkspace(),
-                    $user->getId()
-                );
+        $resolved = $this->resolveWorkspaceElements(ElementTypes::TYPE_DOCUMENT, $documentWorkspacesToSet);
 
-                $workspaces[] = $this->setDocumentWorkspaceValues($workspace, $hydrated);
-            }
+        $workspaces = [];
+        foreach ($resolved as [$workspace, $element]) {
+            $hydrated = $this->setWorkspaceValues(
+                $workspace,
+                $element,
+                new DocumentWorkspace(),
+                $user->getId()
+            );
+
+            $workspaces[] = $this->setDocumentWorkspaceValues($workspace, $hydrated);
         }
 
         /** @var DocumentWorkspace[] $workspaces */
@@ -327,6 +409,263 @@ final readonly class UpdateService implements UpdateServiceInterface
                 "Duplicate workspaces are not allowed. User can't have the same workspace multiple times."
             );
         }
+    }
+
+    /**
+     * Resolves the element of every submitted workspace. For a non-admin caller, every right a workspace grants
+     * must be held by the caller on that element - checked for the full submitted set and before anything is
+     * set on the target, so an update can never leave a target more privileged than the caller.
+     *
+     * @template W of UserWorkspace
+     *
+     * @param W[] $workspacesToSet
+     *
+     * @throws ForbiddenException
+     *
+     * @return array<int, array{W, ElementInterface}>
+     */
+    private function resolveWorkspaceElements(string $elementType, array $workspacesToSet): array
+    {
+        $resolved = [];
+        foreach ($workspacesToSet as $workspace) {
+            $element = $this->elementServiceResolver->getElementByPath($elementType, $workspace->getCpath());
+            if ($element instanceof ElementInterface) {
+                $resolved[] = [$workspace, $element];
+            }
+        }
+
+        $currentUser = $this->securityService->getCurrentUser();
+        if ($currentUser->isAdmin()) {
+            return $resolved;
+        }
+
+        foreach ($resolved as [$workspace, $element]) {
+            $this->denyWorkspaceRightsBeyondCaller(
+                $currentUser,
+                $element,
+                $this->getRequestedWorkspaceRights($workspace)
+            );
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * @param AbstractWorkspace[] $workspaces
+     *
+     * @throws ForbiddenException
+     */
+    private function denyExistingWorkspacesBeyondCaller(string $elementType, array $workspaces): void
+    {
+        $currentUser = $this->securityService->getCurrentUser();
+
+        foreach ($workspaces as $workspace) {
+            $element = $this->elementServiceResolver->getElementById($elementType, $workspace->getCid());
+            if (!$element instanceof ElementInterface) {
+                continue;
+            }
+
+            $rights = [
+                ElementPermissions::LIST_PERMISSION => $workspace->getList(),
+                ElementPermissions::VIEW_PERMISSION => $workspace->getView(),
+                ElementPermissions::PUBLISH_PERMISSION => $workspace->getPublish(),
+                ElementPermissions::DELETE_PERMISSION => $workspace->getDelete(),
+                ElementPermissions::RENAME_PERMISSION => $workspace->getRename(),
+                ElementPermissions::CREATE_PERMISSION => $workspace->getCreate(),
+                ElementPermissions::SETTINGS_PERMISSION => $workspace->getSettings(),
+                ElementPermissions::VERSIONS_PERMISSION => $workspace->getVersions(),
+                ElementPermissions::PROPERTIES_PERMISSION => $workspace->getProperties(),
+            ];
+            if ($workspace instanceof DocumentWorkspace || $workspace instanceof DataObjectWorkspace) {
+                $rights[ElementPermissions::SAVE_PERMISSION] = $workspace->getSave();
+                $rights[ElementPermissions::UNPUBLISH_PERMISSION] = $workspace->getUnpublish();
+            }
+
+            $this->denyWorkspaceRightsBeyondCaller($currentUser, $element, $this->getGrantedRights($rights));
+        }
+    }
+
+    /**
+     * @return string[]
+     */
+    private function getRequestedWorkspaceRights(UserWorkspace $workspace): array
+    {
+        $rights = [
+            ElementPermissions::LIST_PERMISSION => $workspace->hasList(),
+            ElementPermissions::VIEW_PERMISSION => $workspace->hasView(),
+            ElementPermissions::PUBLISH_PERMISSION => $workspace->hasPublish(),
+            ElementPermissions::DELETE_PERMISSION => $workspace->hasDelete(),
+            ElementPermissions::RENAME_PERMISSION => $workspace->hasRename(),
+            ElementPermissions::CREATE_PERMISSION => $workspace->hasCreate(),
+            ElementPermissions::SETTINGS_PERMISSION => $workspace->hasSettings(),
+            ElementPermissions::VERSIONS_PERMISSION => $workspace->hasVersions(),
+            ElementPermissions::PROPERTIES_PERMISSION => $workspace->hasProperties(),
+        ];
+
+        if ($workspace instanceof UserDocumentWorkspace || $workspace instanceof UserDataObjectWorkspace) {
+            $rights[ElementPermissions::SAVE_PERMISSION] = $workspace->isSave();
+            $rights[ElementPermissions::UNPUBLISH_PERMISSION] = $workspace->isUnpublish();
+        }
+
+        return $this->getGrantedRights($rights);
+    }
+
+    /**
+     * @param array<string, bool> $rights
+     *
+     * @return string[]
+     */
+    private function getGrantedRights(array $rights): array
+    {
+        return array_keys(array_filter($rights, static fn (bool $granted): bool => $granted));
+    }
+
+    /**
+     * @param string[] $rights
+     *
+     * @throws ForbiddenException
+     */
+    private function denyWorkspaceRightsBeyondCaller(
+        UserInterface $currentUser,
+        ElementInterface $element,
+        array $rights
+    ): void {
+        foreach ($rights as $right) {
+            try {
+                $this->securityService->hasElementPermission($element, $currentUser, $right);
+            } catch (ForbiddenException) {
+                throw new ForbiddenException(
+                    sprintf(
+                        'Cannot grant workspace right "%s" on "%s" that you do not hold yourself',
+                        $right,
+                        $element->getRealFullPath()
+                    )
+                );
+            }
+        }
+    }
+
+    /**
+     * An empty list means "unrestricted". A non-admin caller who is restricted in this dimension themselves
+     * (directly or through a role) may only set a non-empty subset of their own allowed values.
+     *
+     * @param callable(UserRoleInterface): array $getValues
+     *
+     * @throws ForbiddenException
+     */
+    private function denyRestrictionWideningBeyondCaller(array $valuesToSet, callable $getValues, string $label): void
+    {
+        $currentUser = $this->securityService->getCurrentUser();
+        if ($currentUser->isAdmin()) {
+            return;
+        }
+
+        $this->denyValuesOutsideOf($valuesToSet, $this->getCallersMergedValues($currentUser, $getValues), $label);
+    }
+
+    /**
+     * @param string[] $callersValues an empty list means the caller is unrestricted
+     *
+     * @throws ForbiddenException
+     */
+    private function denyValuesOutsideOf(array $valuesToSet, array $callersValues, string $label): void
+    {
+        if ($callersValues === []) {
+            return;
+        }
+
+        if ($valuesToSet === []) {
+            throw new ForbiddenException(
+                sprintf('Cannot remove the %s restriction that applies to you yourself', $label)
+            );
+        }
+
+        foreach ($valuesToSet as $value) {
+            $this->denyValueOutsideOf($value, $callersValues, $label);
+        }
+    }
+
+    /**
+     * @param string[] $callersValues
+     *
+     * @throws ForbiddenException
+     */
+    private function denyValueOutsideOf(mixed $value, array $callersValues, string $label): void
+    {
+        if ((is_string($value) || is_int($value)) && in_array((string)$value, $callersValues, true)) {
+            return;
+        }
+
+        throw new ForbiddenException(
+            sprintf(
+                'Cannot grant %s "%s" that you do not hold yourself',
+                $label,
+                is_string($value) || is_int($value) ? $value : get_debug_type($value)
+            )
+        );
+    }
+
+    /**
+     * Mirrors the core semantics (User::getAllowedLanguagesFor*WebsiteTranslations()): viewing is unrestricted
+     * if no view languages are set; editing is unrestricted only if neither edit nor view languages are set and
+     * limited to the edit languages otherwise.
+     *
+     * @throws ForbiddenException
+     */
+    private function denyWebsiteTranslationLanguageWidening(array $languagesEditToSet, array $languagesViewToSet): void
+    {
+        $currentUser = $this->securityService->getCurrentUser();
+        if ($currentUser->isAdmin()) {
+            return;
+        }
+
+        $callersEdit = $this->getCallersMergedValues(
+            $currentUser,
+            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesEdit()
+        );
+        $callersView = $this->getCallersMergedValues(
+            $currentUser,
+            static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesView()
+        );
+
+        $this->denyValuesOutsideOf($languagesViewToSet, $callersView, 'website translation view language');
+
+        if ($callersEdit === [] && $callersView === []) {
+            return;
+        }
+
+        if ($languagesEditToSet === [] && $languagesViewToSet === []) {
+            throw new ForbiddenException(
+                'Cannot remove the website translation edit language restriction that applies to you yourself'
+            );
+        }
+
+        foreach ($languagesEditToSet as $language) {
+            $this->denyValueOutsideOf($language, $callersEdit, 'website translation edit language');
+        }
+    }
+
+    /**
+     * Values of the caller merged with those of all their roles, like core does for its restrictions.
+     *
+     * @param callable(UserRoleInterface): array $getValues
+     *
+     * @return string[]
+     */
+    private function getCallersMergedValues(UserInterface $currentUser, callable $getValues): array
+    {
+        $values = $getValues($currentUser);
+
+        $callersRoleIds = array_map('intval', $currentUser->getRoles());
+        if ($callersRoleIds !== []) {
+            foreach ($this->roleRepository->getRoles() as $role) {
+                if (in_array($role->getId(), $callersRoleIds, true)) {
+                    $values = array_merge($values, $getValues($role));
+                }
+            }
+        }
+
+        return array_values(array_unique(array_map('strval', $values)));
     }
 
     private function setWorkspaceValues(
