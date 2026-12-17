@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Asset\Service;
 
 use Exception;
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Event\PreResponse\AssetEvent;
@@ -48,6 +49,7 @@ use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowStateServiceInte
 use Pimcore\Model\Asset as AssetModel;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use function trim;
 
 /**
  * @internal
@@ -92,7 +94,10 @@ final readonly class AssetService implements AssetServiceInterface
         $assetQuery->orderFoldersFirst();
         $assetQuery->orderByPath('asc');
 
-        $result = $this->assetSearchService->searchAssets($assetQuery);
+        $result = $this->assetSearchService->searchAssets(
+            $assetQuery,
+            $this->getTreePermissionType($parameters)
+        );
 
         $items = $result->getItems();
 
@@ -288,5 +293,18 @@ final readonly class AssetService implements AssetServiceInterface
             new AssetEvent($asset),
             AssetEvent::EVENT_NAME
         );
+    }
+
+    /**
+     * Tree searches with a PQL filter use the view permission, all others the list permission.
+     */
+    private function getTreePermissionType(ElementParameters $parameters): PermissionTypes
+    {
+        $pqlQuery = $parameters->getPqlQuery();
+        if ($pqlQuery !== null && trim($pqlQuery) !== '') {
+            return PermissionTypes::VIEW;
+        }
+
+        return PermissionTypes::LIST;
     }
 }
