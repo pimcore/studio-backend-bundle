@@ -8,6 +8,11 @@ The following steps are necessary during updating to newer versions.
   `type`. Non-admin users can no longer find or export administrators through this provider (export returns `403`).
   Administrators should rotate the two-factor secrets of users that were exported through the GDPR data extractor
   before this update.
+- [Data Objects] Security: search requests that address a localized field language the user may not view (language
+  permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
+  and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a
+  language and to column filters with a `locale`. A language is only accepted if the user may view it in every data
+  object workspace they have. Administrators and users without language restrictions are not affected.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
