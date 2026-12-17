@@ -45,7 +45,8 @@ final class PqlFilterTest extends Unit
             'relation path' => ['rel:Product.notes.de = "b"'],
             'inside a function' => ['lower(notes.de) = "x"'],
             'list operand' => ['notes.de IN ("a", "b")'],
-            'language split from the field name' => ['notes . de = "x"'],
+            'localized relation field' => ['rel.de:Product.title = "x"'],
+            'field below a language' => ['price.de.value > 3'],
             'raw query string' => ['QUERY("standard_fields.notes.de:marker*")'],
         ];
     }
@@ -90,6 +91,38 @@ final class PqlFilterTest extends Unit
 
         $this->expectException(ForbiddenException::class);
         $this->buildFilter([])->apply($this->pqlParameter('name.en = "x"'), $query);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function namesLikeLanguagesProvider(): array
+    {
+        return [
+            'field called like a language' => ['id = 123'],
+            'field called like a forbidden language' => ['de = "x"'],
+            'field called like a language in a condition' => ['sku = "a" and id > 5'],
+            'entity called like a language' => ['rel:de.title = "x"'],
+            'field called like a language behind a relation' => ['rel:Product.id = "x"'],
+            'allowed language of a relation field' => ['rel.en:Product.title = "x"'],
+        ];
+    }
+
+    /**
+     * @dataProvider namesLikeLanguagesProvider
+     */
+    #[DataProvider('namesLikeLanguagesProvider')]
+    public function testNamesThatLookLikeLanguagesAreNotMistakenForOne(string $pql): void
+    {
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'filterByPql' => Expected::once(function (string $value) use ($pql) {
+                $this->assertSame($pql, $value);
+
+                return $this->makeEmpty(DataObjectQueryInterface::class);
+            }),
+        ]);
+
+        $this->buildFilter(['en'])->apply($this->pqlParameter($pql), $query);
     }
 
     public function testAllowedLanguageStillWorks(): void
@@ -160,7 +193,7 @@ final class PqlFilterTest extends Unit
         ]);
         $permissions = $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
             'getAllowedLanguages' => $allowedLanguages,
-            'getValidLanguages' => ['en', 'de', 'fr'],
+            'getValidLanguages' => ['en', 'de', 'fr', 'id'],
         ]);
 
         return new PqlFilter(
