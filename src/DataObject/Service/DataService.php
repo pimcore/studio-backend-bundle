@@ -75,6 +75,7 @@ use function array_values;
 use function count;
 use function implode;
 use function is_iterable;
+use function strlen;
 
 /**
  * @internal
@@ -202,6 +203,11 @@ final readonly class DataService implements DataServiceInterface
         $title = $fieldDefinition->getTitle();
         if (empty($title)) {
             return $fieldDefinition->getName();
+        }
+
+        // Pimcore's translator throws instead of creating a missing key longer than 190 characters
+        if (strlen($title) > 190) {
+            return $title;
         }
 
         return $this->translator->trans(

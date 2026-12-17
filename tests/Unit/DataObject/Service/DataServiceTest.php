@@ -92,6 +92,16 @@ final class DataServiceTest extends Unit
         );
     }
 
+    public function testThePreviewFieldNameIsTheRawTitleWhenItCannotBeATranslationKey(): void
+    {
+        $title = str_repeat('a', 191);
+        $field = new Input();
+        $field->setName('code');
+        $field->setTitle($title);
+
+        $this->assertSame($title, $this->createPreviewService()->getPreviewFieldName($field));
+    }
+
     public function testThePreviewFieldNameIsTheFieldNameWithoutTitle(): void
     {
         $field = new Input();
