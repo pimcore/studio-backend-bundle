@@ -101,6 +101,9 @@ final readonly class ServiceUserService implements ServiceUserServiceInterface
             throw new ForbiddenException('Only admins can create a service user from an admin.');
         }
 
+        // a non-admin may only copy a user that holds nothing beyond their own rights
+        $this->updateService->denyCopyBeyondCallersOwnPrivileges($source);
+
         $serviceUser = $this->newServiceUser($parameter->getName(), $parameter->getEmail());
         $serviceUser->setPermissions($source->getPermissions());
         $serviceUser->setRoles($source->getRoles());
@@ -197,7 +200,7 @@ final readonly class ServiceUserService implements ServiceUserServiceInterface
         $this->updateService->updatePermissions($permissions, $serviceUser);
         $this->updateService->updateRoles($roles, $serviceUser);
         $this->updateService->updateClasses($classes, $serviceUser);
-        $serviceUser->setDocTypes($docTypes);
+        $this->updateService->updateDocTypes($docTypes, $serviceUser);
         $this->applyResponsibles($serviceUser, $responsibleUsers, $responsibleRoles);
     }
 

@@ -13,6 +13,9 @@ The following steps are necessary during updating to newer versions.
     caller's rights has to be reduced first.
   - Cloning a user or role (`POST /user/clone/{id}`, `POST /role/clone/{id}`) returns `403` and creates nothing if the
     source holds a permission, role, restriction or workspace right the caller does not hold.
+  - Creating a service user from a user (`POST /service-user/from-user/{id}`) follows the same rule as cloning. Creating
+    and updating a service user (`POST /service-user`, `PUT /service-user/{id}`) applies the workspace and restriction
+    rules above, including the document types.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
