@@ -57,6 +57,8 @@ final class ColumnFilterLanguageFilterTest extends Unit
 
     /**
      * @param array<int, mixed> $columnFilters
+     *
+     * @dataProvider forbiddenColumnFiltersProvider
      */
     #[DataProvider('forbiddenColumnFiltersProvider')]
     public function testForbiddenLanguageIsRejected(array $columnFilters): void

@@ -50,6 +50,9 @@ final class PqlFilterTest extends Unit
         ];
     }
 
+    /**
+     * @dataProvider forbiddenQueryProvider
+     */
     #[DataProvider('forbiddenQueryProvider')]
     public function testForbiddenLanguageIsRejected(string $pql): void
     {
@@ -128,6 +131,9 @@ final class PqlFilterTest extends Unit
         ];
     }
 
+    /**
+     * @dataProvider nonDataObjectQueryProvider
+     */
     #[DataProvider('nonDataObjectQueryProvider')]
     public function testLanguageViewPermissionsOnlyApplyToDataObjects(string $queryClass): void
     {
