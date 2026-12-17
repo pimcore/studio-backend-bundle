@@ -16,16 +16,19 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter;
 use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Interfaces\SearchInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter\PqlFilter;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\AssetQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DocumentQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\Filter\TreePqlServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ParentIdParameterInterface;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\PqlParameterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -47,6 +50,8 @@ final class PqlFilterTest extends Unit
             'list operand' => ['notes.de IN ("a", "b")'],
             'localized relation field' => ['rel.de:Product.title = "x"'],
             'field below a language' => ['price.de.value > 3'],
+            'language of a brick attribute' => ['bricks.Engine.title.de = "x"'],
+            'brick called like a forbidden language' => ['bricks.de.power > 3'],
             'raw query string' => ['QUERY("standard_fields.notes.de:marker*")'],
         ];
     }
@@ -58,6 +63,7 @@ final class PqlFilterTest extends Unit
     public function testForbiddenLanguageIsRejected(string $pql): void
     {
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'filterByPql' => Expected::never(),
         ]);
 
@@ -71,6 +77,7 @@ final class PqlFilterTest extends Unit
             'getRelevantChildFolderKeys' => Expected::never(),
         ]);
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'filterByPql' => Expected::never(),
             'filterByTreePql' => Expected::never(),
         ]);
@@ -86,6 +93,7 @@ final class PqlFilterTest extends Unit
     public function testRestrictedToNoLanguageRejectsEveryLanguage(): void
     {
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'filterByPql' => Expected::never(),
         ]);
 
@@ -104,6 +112,8 @@ final class PqlFilterTest extends Unit
             'field called like a language in a condition' => ['sku = "a" and id > 5'],
             'entity called like a language' => ['rel:de.title = "x"'],
             'field called like a language behind a relation' => ['rel:Product.id = "x"'],
+            'brick attribute called like a language' => ['bricks.Engine.id = 1'],
+            'brick attribute behind a relation' => ['rel:Product.bricks.Engine.id = 1'],
             'allowed language of a relation field' => ['rel.en:Product.title = "x"'],
         ];
     }
@@ -115,24 +125,48 @@ final class PqlFilterTest extends Unit
     public function testNamesThatLookLikeLanguagesAreNotMistakenForOne(string $pql): void
     {
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'filterByPql' => Expected::once(function (string $value) use ($pql) {
                 $this->assertSame($pql, $value);
 
-                return $this->makeEmpty(DataObjectQueryInterface::class);
+                return $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)]);
             }),
         ]);
 
         $this->buildFilter(['en'])->apply($this->pqlParameter($pql), $query);
     }
 
+    public function testTheUserOfTheQueryIsUsedWhenThereIsNoRequestUser(): void
+    {
+        $owner = new User();
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => static function (): never {
+                throw new UserNotFoundException();
+            },
+        ]);
+        $permissions = $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
+            'getAllowedLanguages' => Expected::once(function (UserInterface $user) use ($owner): array {
+                $this->assertSame($owner, $user);
+
+                return ['en'];
+            }),
+            'getValidLanguages' => ['en', 'de', 'fr', 'id'],
+        ]);
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf($owner)]);
+
+        $this->expectException(ForbiddenException::class);
+        $this->buildFilterWith($security, $permissions)->apply($this->pqlParameter('notes.de = "x"'), $query);
+    }
+
     public function testAllowedLanguageStillWorks(): void
     {
         $pql = 'sku = "a" and notes.en like "b*" and notes.EN = "c" and path = "/de/en"';
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'filterByPql' => Expected::once(function (string $value) use ($pql) {
                 $this->assertSame($pql, $value);
 
-                return $this->makeEmpty(DataObjectQueryInterface::class);
+                return $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)]);
             }),
         ]);
 
@@ -143,10 +177,11 @@ final class PqlFilterTest extends Unit
     {
         $pql = 'notes.de like "b*" and QUERY("x")';
         $query = $this->makeEmpty(DataObjectQueryInterface::class, [
+            'getSearch' => $this->searchOf(null),
             'filterByPql' => Expected::once(function (string $value) use ($pql) {
                 $this->assertSame($pql, $value);
 
-                return $this->makeEmpty(DataObjectQueryInterface::class);
+                return $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)]);
             }),
         ]);
 
@@ -185,6 +220,18 @@ final class PqlFilterTest extends Unit
     /**
      * @param string[]|null $allowedLanguages
      */
+    private function searchOf(?User $owner): SearchInterface
+    {
+        return $this->makeEmpty(SearchInterface::class, ['getUser' => $owner]);
+    }
+
+    private function buildFilterWith(
+        SecurityServiceInterface $security,
+        LocalizedFieldViewPermissionServiceInterface $permissions,
+    ): PqlFilter {
+        return new PqlFilter($this->makeEmpty(TreePqlServiceInterface::class), $security, $permissions);
+    }
+
     private function buildFilter(?array $allowedLanguages, ?TreePqlServiceInterface $treeService = null): PqlFilter
     {
         $user = $this->makeEmpty(UserInterface::class);

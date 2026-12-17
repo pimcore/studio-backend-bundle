@@ -111,7 +111,7 @@ final class SortFilter implements FilterInterface
         }
 
         $allowedLanguages = $this->localizedFieldViewPermissionService->getAllowedLanguages(
-            $this->securityService->getCurrentUser()
+            $this->resolveQueryUser($query, $this->securityService)
         );
         if ($allowedLanguages === null) {
             return;

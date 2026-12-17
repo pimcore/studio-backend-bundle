@@ -16,13 +16,16 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter\DataObj
 use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Interfaces\SearchInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter\DataObject\ColumnFilterLanguageFilter;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\AssetQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ColumnFiltersParameterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -47,6 +50,8 @@ final class ColumnFilterLanguageFilterTest extends Unit
             'classification store filter' => [[self::column('classification', 'classificationstore.string', 'de')]],
             'empty operator' => [[['key' => 'notes', 'type' => 'system.string', 'operator' => 'empty', 'locale' => 'de']]],
             'not empty operator' => [[['key' => 'notes', 'type' => 'system.string', 'operator' => 'notEmpty', 'locale' => 'de']]],
+            'language of a brick attribute' => [[self::column('bricks.Engine.title.de', 'system.string', null)]],
+            'brick called like a forbidden language' => [[self::column('bricks.de.power', 'system.number', null)]],
             'field below a language' => [[self::column('price.de.value', 'system.quantity_value', null)]],
             'localized relation field' => [[self::column('rel.de:Product.title', 'dataobject.relation', null)]],
             'language in the key' => [[self::column('notes.de', 'system.string', null)]],
@@ -70,13 +75,13 @@ final class ColumnFilterLanguageFilterTest extends Unit
         $this->expectException(ForbiddenException::class);
         $this->buildFilter(['en'])->apply(
             $this->parameter($columnFilters),
-            $this->makeEmpty(DataObjectQueryInterface::class)
+            $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)])
         );
     }
 
     public function testAllowedLanguagesAndPlainColumnsStillWork(): void
     {
-        $query = $this->makeEmpty(DataObjectQueryInterface::class);
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)]);
 
         $result = $this->buildFilter(['en'])->apply($this->parameter([
             self::column('sku', 'system.string', null),
@@ -85,6 +90,8 @@ final class ColumnFilterLanguageFilterTest extends Unit
             self::column('name', 'system.string', 'en'),
             self::column('name', 'system.string', 'EN'),
             self::column('brick.field', 'system.string', 'en'),
+            self::column('bricks.Engine.id', 'system.integer', null),
+            self::column('bricks.Engine.title', 'system.string', 'en'),
             self::column('pql', 'system.pql', null),
             'not a column filter',
             ['type' => 'system.string', 'locale' => ['de'], 'key' => 5],
@@ -93,9 +100,34 @@ final class ColumnFilterLanguageFilterTest extends Unit
         $this->assertSame($query, $result);
     }
 
+    public function testTheUserOfTheQueryIsUsedWhenThereIsNoRequestUser(): void
+    {
+        $owner = new User();
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => static function (): never {
+                throw new UserNotFoundException();
+            },
+        ]);
+        $permissions = $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
+            'getAllowedLanguages' => Expected::once(function (UserInterface $user) use ($owner): array {
+                $this->assertSame($owner, $user);
+
+                return ['en'];
+            }),
+            'getValidLanguages' => ['en', 'de', 'fr', 'id'],
+        ]);
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf($owner)]);
+
+        $this->expectException(ForbiddenException::class);
+        (new ColumnFilterLanguageFilter($security, $permissions))->apply(
+            $this->parameter([self::column('notes', 'system.string', 'de')]),
+            $query
+        );
+    }
+
     public function testUnrestrictedUserKeepsAllLanguages(): void
     {
-        $query = $this->makeEmpty(DataObjectQueryInterface::class);
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)]);
 
         $result = $this->buildFilter(null)->apply(
             $this->parameter([self::column('notes', 'system.string', 'de')]),
@@ -119,7 +151,7 @@ final class ColumnFilterLanguageFilterTest extends Unit
 
     public function testOtherParametersAreIgnored(): void
     {
-        $query = $this->makeEmpty(DataObjectQueryInterface::class);
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)]);
 
         $this->assertSame($query, $this->buildFilter(['en'])->apply('not a filter parameter', $query));
     }
@@ -129,7 +161,7 @@ final class ColumnFilterLanguageFilterTest extends Unit
         $permissions = $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
             'getAllowedLanguages' => Expected::never(),
         ]);
-        $query = $this->makeEmpty(DataObjectQueryInterface::class);
+        $query = $this->makeEmpty(DataObjectQueryInterface::class, ['getSearch' => $this->searchOf(null)]);
 
         $result = $this->createFilter($permissions)->apply($this->parameter([]), $query);
 
@@ -147,6 +179,11 @@ final class ColumnFilterLanguageFilterTest extends Unit
     /**
      * @param string[]|null $allowedLanguages
      */
+    private function searchOf(?User $owner): SearchInterface
+    {
+        return $this->makeEmpty(SearchInterface::class, ['getUser' => $owner]);
+    }
+
     private function buildFilter(?array $allowedLanguages): ColumnFilterLanguageFilter
     {
         return $this->createFilter($this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class, [
