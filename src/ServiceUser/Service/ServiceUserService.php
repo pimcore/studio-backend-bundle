@@ -185,6 +185,7 @@ final readonly class ServiceUserService implements ServiceUserServiceInterface
      * @param int[]|null $responsibleUsers null keeps the stored responsible users
      * @param int[]|null $responsibleRoles null keeps the stored responsible roles
      *
+     * @throws ForbiddenException
      * @throws NotFoundException
      * @throws UnprocessableContentException
      */
