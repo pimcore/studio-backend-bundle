@@ -298,8 +298,10 @@ final readonly class UpdateService implements UpdateServiceInterface
         // the copy keeps the source's roles, so its restrictions are the merged ones, like the caller's
         $getClasses = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getClasses();
         $getDocTypes = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getDocTypes();
-        $getLanguagesEdit = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesEdit();
-        $getLanguagesView = static fn (UserRoleInterface $userOrRole): array => $userOrRole->getWebsiteTranslationLanguagesView();
+        $getLanguagesEdit = static fn (UserRoleInterface $userOrRole): array
+            => $userOrRole->getWebsiteTranslationLanguagesEdit();
+        $getLanguagesView = static fn (UserRoleInterface $userOrRole): array
+            => $userOrRole->getWebsiteTranslationLanguagesView();
 
         $this->denyRestrictionWideningBeyondCaller($this->getMergedValues($source, $getClasses), $getClasses, 'class');
         $this->denyRestrictionWideningBeyondCaller(

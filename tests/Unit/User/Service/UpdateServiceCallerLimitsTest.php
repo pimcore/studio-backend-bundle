@@ -350,7 +350,11 @@ final class UpdateServiceCallerLimitsTest extends Unit
 
     public function testCallerWithoutLocalizedRestrictionCanSetAnyLocalizedValues(): void
     {
-        $service = $this->createService($this->createCaller(), elementRights: [1 => ['list']], specialValues: [1 => []]);
+        $service = $this->createService(
+            $this->createCaller(),
+            elementRights: [1 => ['list']],
+            specialValues: [1 => []]
+        );
         $user = $this->createUser();
 
         $service->updateDataObjectWorkspaces([$this->createObjectWorkspace(1, 'lEdit', ['de', 'en'])], $user);
@@ -508,13 +512,18 @@ final class UpdateServiceCallerLimitsTest extends Unit
             $this->makeEmpty(RoleRepositoryInterface::class, ['getRoles' => $roles]),
             $this->makeEmpty(ClassDefinitionRepositoryInterface::class, ['getClassDefinitions' => $classDefinitions]),
             $this->makeEmpty(ServiceResolverInterface::class, [
-                'getElementByPath' => static fn (string $type, string $path) => $elements[(int)substr($path, 1)] ?? null,
+                'getElementByPath' => static fn (string $type, string $path)
+                    => $elements[(int)substr($path, 1)] ?? null,
                 'getElementById' => static fn (string $type, int|string $id) => $elements[(int)$id] ?? null,
             ]),
             $this->makeEmpty(UserPerspectiveServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $caller,
-                'hasElementPermission' => static function (ElementInterface $element, UserInterface $user, string $right) use ($elementRights): void {
+                'hasElementPermission' => static function (
+                    ElementInterface $element,
+                    UserInterface $user,
+                    string $right
+                ) use ($elementRights): void {
                     if (!in_array($right, $elementRights[$element->getId()] ?? [], true)) {
                         throw new ForbiddenException('missing right');
                     }
