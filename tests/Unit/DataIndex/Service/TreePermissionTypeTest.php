@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Service;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Asset\AssetSearchInterface;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\DataObject\DataObjectSearch;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\DataObject\DataObjectSearchInterface;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Document\DocumentSearchInterface;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\Asset\AssetSearchServiceInterface as IndexAssetSearchService;
@@ -23,27 +24,40 @@ use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\DataObjec
 use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\Document\DocumentSearchServiceInterface as IndexDocumentSearchService;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\SearchProviderInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetServiceResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\AssetService;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\AssetSearchResult;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\DataObjectSearchResult;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\DocumentSearchResult;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\AssetQueryProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\DataObjectQueryProviderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\DocumentQueryProviderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\AssetQueryInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQuery;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DocumentQueryInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Request\DataObjectParameters;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Request\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\SearchIndexFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\AssetSearchServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DataObjectSearchServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DocumentSearchServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\Filter\TreePqlService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface as DataObjectDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\CreateServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DocumentService;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMergerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
+use Pimcore\Model\DataObject\Folder;
+use Pimcore\Model\FactoryInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Psr\Log\NullLogger;
@@ -109,6 +123,18 @@ final class TreePermissionTypeTest extends Unit
         );
     }
 
+    public function testDataObjectTreeListsWithoutFilter(): void
+    {
+        $this->assertSame(PermissionTypes::LIST, $this->searchDataObjectsWith(null));
+        $this->assertSame(PermissionTypes::LIST, $this->searchDataObjectsWith(''));
+        $this->assertSame(PermissionTypes::LIST, $this->searchDataObjectsWith('   '));
+    }
+
+    public function testDataObjectTreeRequiresViewPermissionWithFilter(): void
+    {
+        $this->assertSame(PermissionTypes::VIEW, $this->searchDataObjectsWith('key like "a"'));
+    }
+
     private function searchAssetsWith(?string $pqlQuery): PermissionTypes
     {
         $captured = [];
@@ -122,6 +148,27 @@ final class TreePermissionTypeTest extends Unit
         );
 
         $this->createAssetService($searchService)->getAssets(new ElementParameters(pqlQuery: $pqlQuery));
+
+        $this->assertCount(1, $captured);
+
+        return $captured[0];
+    }
+
+    private function searchDataObjectsWith(?string $pqlQuery): PermissionTypes
+    {
+        $captured = [];
+        $searchService = $this->createMock(DataObjectSearchServiceInterface::class);
+        $searchService->method('searchDataObjects')->willReturnCallback(
+            static function ($query, PermissionTypes $type = PermissionTypes::LIST) use (&$captured) {
+                $captured[] = $type;
+
+                return new DataObjectSearchResult([], 1, 10, 0);
+            }
+        );
+
+        $this->createDataObjectService($searchService)->getDataObjects(
+            new DataObjectParameters(pqlQuery: $pqlQuery)
+        );
 
         $this->assertCount(1, $captured);
 
@@ -244,6 +291,37 @@ final class TreePermissionTypeTest extends Unit
             $this->createFilterServiceProvider(FilterServiceProviderInterface::class),
             $this->createSecurityService(),
             $this->createMock(ServiceResolverInterface::class),
+        );
+    }
+
+    private function createDataObjectService(DataObjectSearchServiceInterface $searchService): DataObjectService
+    {
+        $query = new DataObjectQuery(
+            new DataObjectSearch(),
+            $this->createMock(ClassDefinitionResolverInterface::class)
+        );
+        $queryProvider = $this->createMock(DataObjectQueryProviderInterface::class);
+        $queryProvider->method('createDataObjectQuery')->willReturn($query);
+
+        $serviceResolver = $this->createMock(ServiceResolverInterface::class);
+        $serviceResolver->method('getElementById')->willReturn(new Folder());
+
+        $security = $this->createMock(SecurityServiceInterface::class);
+        $security->method('getCurrentUser')->willReturn(new User());
+
+        return new DataObjectService(
+            $this->createMock(ClassDefinitionResolverInterface::class),
+            $this->createMock(DataObjectDataServiceInterface::class),
+            $queryProvider,
+            $searchService,
+            $this->createMock(DataObjectServiceResolverInterface::class),
+            $this->createMock(FactoryInterface::class),
+            $this->createFilterServiceProvider(FilterServiceProviderInterface::class),
+            $this->createMock(EventDispatcherInterface::class),
+            $security,
+            $serviceResolver,
+            $this->createMock(ElementSaveServiceInterface::class),
+            $this->createMock(WorkflowPermissionMergerInterface::class),
         );
     }
 }
