@@ -390,6 +390,69 @@ final class UserUpdateServiceTest extends Unit
         $this->assertSame('new@example.com', $target->getEmail());
     }
 
+    public function testNonAdminCannotClearRequiredTwoFactorOfAnotherUser(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false);
+        $target->setTwoFactorAuthentication('required', true);
+        $service = $this->createService($target, $this->createNonAdmin(id: 7));
+
+        try {
+            $service->updateUserById($this->createUpdateParams(twoFactorRequired: false), 42);
+            $this->fail('Expected a ForbiddenException');
+        } catch (ForbiddenException $exception) {
+            $this->assertSame(
+                'Only admin can change the two-factor authentication requirement',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertTrue((bool)$target->getTwoFactorAuthentication('required'));
+    }
+
+    public function testNonAdminCannotClearRequiredTwoFactorOfOwnAccount(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false);
+        $target->setTwoFactorAuthentication('required', true);
+        $service = $this->createService($target, $this->createNonAdmin(id: 42));
+
+        try {
+            $service->updateUserById($this->createUpdateParams(twoFactorRequired: false), 42);
+            $this->fail('Expected a ForbiddenException');
+        } catch (ForbiddenException $exception) {
+            $this->assertSame(
+                'Only admin can change the two-factor authentication requirement',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertTrue((bool)$target->getTwoFactorAuthentication('required'));
+    }
+
+    public function testNonAdminCanSaveWithUnchangedRequiredTwoFactor(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false);
+        $target->setTwoFactorAuthentication('required', true);
+        $service = $this->createService($target, $this->createNonAdmin(id: 7));
+
+        $service->updateUserById($this->createUpdateParams(twoFactorRequired: true), 42);
+
+        $this->assertTrue((bool)$target->getTwoFactorAuthentication('required'));
+    }
+
+    public function testAdminCanChangeRequiredTwoFactor(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false);
+        $target->setTwoFactorAuthentication('required', true);
+        $admin = $this->makeEmpty(UserInterface::class, ['isAdmin' => true, 'getId' => 1]);
+        $service = $this->createService($target, $admin);
+
+        $service->updateUserById($this->createUpdateParams(twoFactorRequired: false), 42);
+        $this->assertFalse((bool)$target->getTwoFactorAuthentication('required'));
+
+        $service->updateUserById($this->createUpdateParams(twoFactorRequired: true), 42);
+        $this->assertTrue((bool)$target->getTwoFactorAuthentication('required'));
+    }
+
     private function createNonAdmin(int $id): UserInterface
     {
         return $this->makeEmpty(UserInterface::class, [
@@ -449,7 +512,8 @@ final class UserUpdateServiceTest extends Unit
     private function createUpdateParams(
         bool $admin = false,
         string $email = 'test@example.com',
-        ?string $welcomeScreenTarget = null
+        ?string $welcomeScreenTarget = null,
+        bool $twoFactorRequired = false
     ): UpdateUserParameter {
         return new UpdateUserParameter(
             email: $email,
@@ -469,7 +533,7 @@ final class UserUpdateServiceTest extends Unit
             parentId: 0,
             permissions: [],
             roles: [],
-            twoFactorAuthenticationRequired: false,
+            twoFactorAuthenticationRequired: $twoFactorRequired,
             websiteTranslationLanguagesEdit: [],
             websiteTranslationLanguagesView: [],
             welcomeScreen: false,
