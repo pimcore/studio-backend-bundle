@@ -25,6 +25,8 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilter as SortFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilterParameterInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
@@ -273,7 +275,9 @@ final class SortFilterTest extends Unit
     ): SortFilter {
         return new SortFilter(
             $classDefinitionResolver ?? $this->makeEmpty(ClassDefinitionResolverInterface::class),
-            $objectBrickDefinitionResolver ?? $this->makeEmpty(DefinitionResolverInterface::class)
+            $objectBrickDefinitionResolver ?? $this->makeEmpty(DefinitionResolverInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class),
         );
     }
 
