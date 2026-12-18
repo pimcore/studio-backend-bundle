@@ -45,8 +45,7 @@ final readonly class DocumentSearchService implements DocumentSearchServiceInter
     public function searchDocuments(
         DocumentQueryInterface $documentQuery,
         PermissionTypes $permissionType = PermissionTypes::LIST
-    ): DocumentSearchResult
-    {
+    ): DocumentSearchResult {
         return $this->documentSearchAdapter->searchDocuments($documentQuery, $permissionType);
     }
 

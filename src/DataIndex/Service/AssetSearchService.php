@@ -57,8 +57,7 @@ final readonly class AssetSearchService implements AssetSearchServiceInterface
     public function searchAssets(
         AssetQueryInterface $assetQuery,
         PermissionTypes $permissionType = PermissionTypes::LIST
-    ): AssetSearchResult
-    {
+    ): AssetSearchResult {
         return $this->assetSearchAdapter->searchAssets($assetQuery, $permissionType);
     }
 
