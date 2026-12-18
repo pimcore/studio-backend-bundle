@@ -86,9 +86,12 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
         $user->setTwoFactorAuthentication('required', $updateUserParameter->isTwoFactorAuthenticationRequired());
         $user->setWelcomescreen($updateUserParameter->isWelcomescreen());
         $user->setContentLanguages($updateUserParameter->getContentLanguages());
-        $user->setWebsiteTranslationLanguagesEdit($updateUserParameter->getWebsiteTranslationLanguagesEdit());
-        $user->setWebsiteTranslationLanguagesView($updateUserParameter->getWebsiteTranslationLanguagesView());
-        $user->setDocTypes($updateUserParameter->getDocTypes());
+        $this->updateService->updateWebsiteTranslationLanguages(
+            $updateUserParameter->getWebsiteTranslationLanguagesEdit(),
+            $updateUserParameter->getWebsiteTranslationLanguagesView(),
+            $user
+        );
+        $this->updateService->updateDocTypes($updateUserParameter->getDocTypes(), $user);
         $user->setKeyBindings(
             $this->getKeyBindingsString($updateUserParameter->getKeyBindings())
         );
