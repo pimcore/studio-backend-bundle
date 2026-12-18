@@ -111,6 +111,48 @@ final class InheritanceServiceTest extends Unit
         $this->assertSame('grandparent value', $result->getInheritedValue());
     }
 
+    public function testInheritedValueIsNullWhenTheUserMayNotViewTheAncestor(): void
+    {
+        $user = $this->makeEmpty(UserInterface::class);
+        $parent = $this->makeEmpty(Concrete::class, [
+            'getId' => self::PARENT_ID,
+            'get' => 'parent value',
+            'getNextParentForInheritance' => null,
+            'isAllowed' => static fn (string $type, ?UserInterface $user = null): bool => false,
+        ]);
+        $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
+
+        $result = $this->createService()->getFieldInheritanceData(
+            $object,
+            new Input(),
+            self::FIELD_KEY,
+            new FieldContextData(resolveInheritedValue: true, user: $user)
+        );
+
+        $this->assertNull($result->getInheritedValue());
+    }
+
+    public function testInheritedValueIsReturnedWhenTheUserMayViewTheAncestor(): void
+    {
+        $user = $this->makeEmpty(UserInterface::class);
+        $parent = $this->makeEmpty(Concrete::class, [
+            'getId' => self::PARENT_ID,
+            'get' => 'parent value',
+            'getNextParentForInheritance' => null,
+            'isAllowed' => static fn (string $type, ?UserInterface $user = null): bool => $type === 'view',
+        ]);
+        $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
+
+        $result = $this->createService()->getFieldInheritanceData(
+            $object,
+            new Input(),
+            self::FIELD_KEY,
+            new FieldContextData(resolveInheritedValue: true, user: $user)
+        );
+
+        $this->assertSame('parent value', $result->getInheritedValue());
+    }
+
     public function testInheritedValueIsNullWhenNoAncestorHasAValue(): void
     {
         $parent = $this->createObject(self::PARENT_ID, '');

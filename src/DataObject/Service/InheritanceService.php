@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\InheritanceOrigin;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\DetailValueTrait;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Util\Trait\ValidateObjectDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
@@ -166,6 +167,12 @@ final readonly class InheritanceService implements InheritanceServiceInterface
         // findOrigin() may hand back the terminal ancestor with an empty value (see its own docblock);
         // that is not an inherited value, so it must not be resolved/normalized like one
         if ($origin === null || $fieldDefinition->isEmpty($origin->getValue())) {
+            return null;
+        }
+
+        // the value belongs to an ancestor the requesting user may not be allowed to view
+        $user = $contextData?->getUser();
+        if ($user !== null && !$origin->getObject()->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)) {
             return null;
         }
 
