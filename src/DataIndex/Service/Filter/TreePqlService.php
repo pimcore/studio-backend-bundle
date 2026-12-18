@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\Filter;
 
 use Exception;
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Interfaces\SearchInterface;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Aggregation\Tree\ChildFolderAggregation;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\Basic\ExcludeFoldersFilter;
@@ -24,7 +25,9 @@ use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\Asset\Ass
 use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\DataObject\DataObjectSearchServiceInterface;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\Document\DocumentSearchServiceInterface;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\Search\SearchService\SearchProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Model\User;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -38,6 +41,7 @@ final readonly class TreePqlService implements TreePqlServiceInterface
         private DataObjectSearchServiceInterface $dataObjectSearchService,
         private DocumentSearchServiceInterface $documentSearchService,
         private LoggerInterface $logger,
+        private SecurityServiceInterface $securityService,
     ) {
     }
 
@@ -51,7 +55,12 @@ final readonly class TreePqlService implements TreePqlServiceInterface
             return [];
         }
 
-        $aggregation = $this->executeAggregationSearch($parentPath, $pqlQuery, $elementType);
+        $user = $this->securityService->getCurrentUser();
+        if (!$user instanceof User) {
+            return [];
+        }
+
+        $aggregation = $this->executeAggregationSearch($parentPath, $pqlQuery, $elementType, $user);
         if ($aggregation === null) {
             return [];
         }
@@ -80,32 +89,45 @@ final readonly class TreePqlService implements TreePqlServiceInterface
         string $parentPath,
         string $pqlQuery,
         string $elementType,
+        User $user,
     ): ?SearchResultAggregation {
         $aggregationName = ChildFolderAggregation::AGGREGATION_NAME;
 
         try {
             return match ($elementType) {
                 ElementTypes::TYPE_ASSET => $this->assetSearchService
-                    ->search($this->prepareSearch(
-                        $this->searchProvider->createAssetSearch(),
-                        $parentPath,
-                        $pqlQuery,
-                    ))
+                    ->search(
+                        $this->prepareSearch(
+                            $this->searchProvider->createAssetSearch(),
+                            $parentPath,
+                            $pqlQuery,
+                            $user,
+                        ),
+                        PermissionTypes::VIEW
+                    )
                     ->getAggregation($aggregationName),
                 ElementTypes::TYPE_DATA_OBJECT,
                 ElementTypes::TYPE_OBJECT => $this->dataObjectSearchService
-                    ->search($this->prepareSearch(
-                        $this->searchProvider->createDataObjectSearch(),
-                        $parentPath,
-                        $pqlQuery,
-                    ))
+                    ->search(
+                        $this->prepareSearch(
+                            $this->searchProvider->createDataObjectSearch(),
+                            $parentPath,
+                            $pqlQuery,
+                            $user,
+                        ),
+                        PermissionTypes::VIEW
+                    )
                     ->getAggregation($aggregationName),
                 ElementTypes::TYPE_DOCUMENT => $this->documentSearchService
-                    ->search($this->prepareSearch(
-                        $this->searchProvider->createDocumentSearch(),
-                        $parentPath,
-                        $pqlQuery,
-                    ))
+                    ->search(
+                        $this->prepareSearch(
+                            $this->searchProvider->createDocumentSearch(),
+                            $parentPath,
+                            $pqlQuery,
+                            $user,
+                        ),
+                        PermissionTypes::VIEW
+                    )
                     ->getAggregation($aggregationName),
                 default => null,
             };
@@ -135,7 +157,9 @@ final readonly class TreePqlService implements TreePqlServiceInterface
         SearchInterface $search,
         string $parentPath,
         string $pqlQuery,
+        User $user,
     ): SearchInterface {
+        $search->setUser($user);
         $search->addModifier(new PathFilter($parentPath));
         $search->addModifier(new ExcludeFoldersFilter());
         $search->addModifier(new PqlFilter($pqlQuery));
