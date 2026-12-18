@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\LayoutServiceInterface as ClassLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\LayoutEvent;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\ObjectLayoutHydratorInterface;
@@ -37,6 +38,7 @@ use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function in_array;
 use function sprintf;
+use function trigger_deprecation;
 
 /**
  * @internal
@@ -48,6 +50,7 @@ final readonly class LayoutService implements LayoutServiceInterface
 
     public function __construct(
         private ActiveGroupTitleEnricherInterface $activeGroupTitleEnricher,
+        private ClassLayoutServiceInterface $classLayoutService,
         private CustomLayoutRepositoryInterface $customLayoutRepository,
         private DataObjectServiceInterface $dataObjectService,
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
@@ -96,6 +99,22 @@ final readonly class LayoutService implements LayoutServiceInterface
         $previewConfig = $this->previewConfigService->getPreviewConfig($dataObject, $class);
 
         return $this->hydrateLayout($layout, $previewConfig);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function getClassLayout(string $classId): Layout
+    {
+        trigger_deprecation(
+            'pimcore/studio-backend-bundle',
+            '2026.4.1',
+            'Method "%s()" is deprecated and will be removed in 2027.1. Use "%s::getClassLayout()" instead.',
+            __METHOD__,
+            ClassLayoutServiceInterface::class
+        );
+
+        return $this->classLayoutService->getClassLayout($classId);
     }
 
     /**

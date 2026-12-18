@@ -26,4 +26,11 @@ interface LayoutServiceInterface
      */
     public function getDataObjectLayout(int $id, ?string $layoutId = null): Layout;
 
+    /**
+     * @deprecated since 2026.4.1, will be removed in 2027.1. Use
+     * \Pimcore\Bundle\StudioBackendBundle\Class\Service\LayoutServiceInterface::getClassLayout() instead.
+     *
+     * @throws NotFoundException
+     */
+    public function getClassLayout(string $classId): Layout;
 }
