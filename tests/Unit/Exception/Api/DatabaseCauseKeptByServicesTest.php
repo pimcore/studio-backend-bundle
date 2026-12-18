@@ -76,6 +76,7 @@ use Pimcore\Bundle\StudioBackendBundle\User\Service as UserServices;
 use Pimcore\Bundle\StudioBackendBundle\Version\MappedParameter\UpdateVersionParameter;
 use Pimcore\Bundle\StudioBackendBundle\Version\Publisher\DocumentVersionPublisher;
 use Pimcore\Bundle\StudioBackendBundle\Version\Repository\VersionRepository;
+use Pimcore\Config;
 use Pimcore\Mail;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\CustomLayout;
@@ -122,6 +123,7 @@ final class DatabaseCauseKeptByServicesTest extends Unit
     protected function _after(): void
     {
         (new ReflectionProperty(Pimcore::class, 'kernel'))->setValue(null, $this->kernel);
+        Config::setSystemConfiguration(null);
     }
 
     public function testRepositoriesKeepTheDatabaseError(): void
@@ -352,9 +354,11 @@ final class DatabaseCauseKeptByServicesTest extends Unit
     public function testTranslationImportKeepsTheDatabaseError(): void
     {
         $this->breakModelLayer();
+        Config::setSystemConfiguration(['translations' => ['domains' => ['messages']]]);
         $import = $this->service(ImportService::class, [
             'securityService' => $this->makeEmpty(SecurityServiceInterface::class),
             'languageService' => $this->makeEmpty(LanguageServiceInterface::class),
+            'config' => new Config(),
         ]);
 
         $this->assertCauseKept(fn () => $import->import(
