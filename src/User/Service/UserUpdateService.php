@@ -70,6 +70,14 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
             $this->denyForNonAdminUnlessOwnAccount($user, 'Only admin can change the email of another user');
         }
 
+        // clearing the requirement removes the enforced second factor: admin only, also for the own account
+        $isTwoFactorRequired = (bool) $user->getTwoFactorAuthentication('required');
+        if ($updateUserParameter->isTwoFactorAuthenticationRequired() !== $isTwoFactorRequired &&
+            !$this->securityService->getCurrentUser()->isAdmin()
+        ) {
+            throw new ForbiddenException('Only admin can change the two-factor authentication requirement');
+        }
+
         $user->setEmail($updateUserParameter->getEmail());
         $user->setFirstName($updateUserParameter->getFirstName());
         $user->setLastName($updateUserParameter->getLastName());
