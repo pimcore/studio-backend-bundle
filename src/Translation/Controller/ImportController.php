@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\Asset\Attribute\Property\FileUpload;
 use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Path\StringParameter;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Request\MultipartFormDataRequestBody;
@@ -61,7 +62,7 @@ final class ImportController extends AbstractApiController
     }
 
     /**
-     * @throws EnvironmentException|ForbiddenException|UserNotFoundException
+     * @throws EnvironmentException|ForbiddenException|NotFoundException|UserNotFoundException
      */
     #[Route(self::ROUTE, name: 'pimcore_studio_api_translations_import', methods: ['POST'])]
     #[IsGranted(UserPermissions::TRANSLATIONS->value)]
@@ -86,6 +87,7 @@ final class ImportController extends AbstractApiController
     )]
     #[DefaultResponses([
         HttpResponseCodes::FORBIDDEN,
+        HttpResponseCodes::NOT_FOUND,
         HttpResponseCodes::INTERNAL_SERVER_ERROR,
         HttpResponseCodes::UNAUTHORIZED,
     ])]
