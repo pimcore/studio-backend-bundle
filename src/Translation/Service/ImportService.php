@@ -15,13 +15,18 @@ namespace Pimcore\Bundle\StudioBackendBundle\Translation\Service;
 
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Hydrator\DeltaItemHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\MappedParameter\CsvSettingsParameter;
+use Pimcore\Config;
 use Pimcore\Model\Translation;
 use stdClass;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use function array_unique;
+use function array_values;
+use function in_array;
 use function sprintf;
 
 /**
@@ -33,6 +38,7 @@ final readonly class ImportService implements ImportServiceInterface
         private DeltaItemHydratorInterface $hydrator,
         private LanguageServiceInterface $languageService,
         private SecurityServiceInterface $securityService,
+        private Config $config,
     ) {
     }
 
@@ -41,6 +47,8 @@ final readonly class ImportService implements ImportServiceInterface
      */
     public function import(UploadedFile $file, string $domain, CsvSettingsParameter $parameter): array
     {
+        $this->assertValidDomain($domain);
+
         $user = $this->securityService->getCurrentUser();
         $this->languageService->validateAdminPermission($user, $domain);
 
@@ -66,6 +74,17 @@ final readonly class ImportService implements ImportServiceInterface
         }
 
         return $result;
+    }
+
+    /**
+     * @throws NotFoundException
+     */
+    private function assertValidDomain(string $domain): void
+    {
+        $allowedDomains = array_values(array_unique($this->config['translations']['domains'] ?? []));
+        if (!in_array($domain, $allowedDomains, true)) {
+            throw new NotFoundException('Translation Domain', $domain);
+        }
     }
 
     private function groupDeltaItems(array $delta): array

@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Translation\Service;
 
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Translation\MappedParameter\CsvSettingsParameter;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Schema\DeltaItem;
@@ -26,7 +27,7 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 interface ImportServiceInterface
 {
     /**
-     * @throws ForbiddenException|EnvironmentException|UserNotFoundException
+     * @throws ForbiddenException|EnvironmentException|NotFoundException|UserNotFoundException
      *
      * @return DeltaItem[]
      */
