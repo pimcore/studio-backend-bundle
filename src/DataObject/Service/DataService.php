@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\LocalizedFieldsAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataExportInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\LightweightDetailDataInterface;
@@ -32,6 +33,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Collection\ColumnCollection;
+use Pimcore\Bundle\StudioBackendBundle\Translation\Service\TranslatorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Version\Schema\DataObjectVersion;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
@@ -43,7 +45,9 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version as DataObjectVersionModel;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use function array_key_exists;
+use function strlen;
 
 /**
  * @internal
@@ -58,6 +62,8 @@ final readonly class DataService implements DataServiceInterface
         private DataAdapterServiceInterface $dataAdapterService,
         private InheritanceServiceInterface $inheritanceService,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
+        private LabelLanguageResolverInterface $labelLanguageResolver,
+        private TranslatorInterface $translator,
     ) {
     }
 
@@ -165,7 +171,22 @@ final readonly class DataService implements DataServiceInterface
 
     public function getPreviewFieldName(Data $fieldDefinition): string
     {
-        return !empty($fieldDefinition->getTitle()) ? $fieldDefinition->getTitle() : $fieldDefinition->getName();
+        $title = $fieldDefinition->getTitle();
+        if (empty($title)) {
+            return $fieldDefinition->getName();
+        }
+
+        // Pimcore's translator throws instead of creating a missing key longer than 190 characters
+        if (strlen($title) > 190) {
+            return $title;
+        }
+
+        return $this->translator->trans(
+            $title,
+            [],
+            TranslatorServiceInterface::DOMAIN,
+            $this->labelLanguageResolver->getLabelLanguage() ?: null
+        );
     }
 
     /**
