@@ -133,6 +133,21 @@ final class InheritanceServiceTest extends Unit
         $this->assertNull($result->getInheritedValue());
     }
 
+    public function testInheritedValueIsNullWhenTheCurrentUserMayNotViewTheAncestor(): void
+    {
+        $parent = $this->makeEmpty(Concrete::class, [
+            'getId' => self::PARENT_ID,
+            'get' => 'parent value',
+            'getNextParentForInheritance' => null,
+            'isAllowed' => static fn (string $type, ?User $user = null): bool => false,
+        ]);
+        $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
+
+        $result = $this->createService()->processFieldDefinition($object, new Input(), self::FIELD_KEY, $this->optIn());
+
+        $this->assertNull($result->getInheritedValue());
+    }
+
     public function testInheritedValueIsReturnedWhenTheUserMayViewTheAncestor(): void
     {
         $user = $this->makeEmpty(User::class);
@@ -357,6 +372,7 @@ final class InheritanceServiceTest extends Unit
             'getId' => self::GRANDPARENT_ID,
             'get' => $grandparentBrickContainer,
             'getNextParentForInheritance' => null,
+            'isAllowed' => true,
         ]);
 
         $parentBrickContainer = $this->makeEmpty(Objectbrick::class, [
@@ -411,6 +427,7 @@ final class InheritanceServiceTest extends Unit
             'get' => $value,
             'getParent' => $parent,
             'getNextParentForInheritance' => $parent,
+            'isAllowed' => true,
         ]);
     }
 

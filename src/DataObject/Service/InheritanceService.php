@@ -171,10 +171,11 @@ final readonly class InheritanceService implements InheritanceServiceInterface
             return null;
         }
 
-        // the value belongs to an ancestor the requesting user may not be allowed to view
+        // the value belongs to an ancestor the requesting user may not be allowed to view; without an explicit
+        // user isAllowed() resolves the current one
         /** @var User|null $user */
         $user = $contextData?->getUser();
-        if ($user !== null && !$origin->getObject()->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)) {
+        if (!$origin->getObject()->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)) {
             return null;
         }
 
