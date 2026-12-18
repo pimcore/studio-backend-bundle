@@ -113,21 +113,51 @@ final class SecurityServiceTest extends Unit
     /**
      * @throws Exception
      */
-    public function testHasElementPermissionIgnoresWorkflowDenialForOtherPermissions(): void
+    public function testHasElementPermissionEnforcesWorkflowDenialForAllPermissions(): void
     {
-        $securityService = $this->mockSecurityService(
-            true,
-            true,
-            true
-        );
+        foreach (['save', 'rename', 'settings', 'properties', 'versions', 'delete', 'view', 'unpublish'] as $perm) {
+            $securityService = $this->mockSecurityService(true, true, true);
+            try {
+                $securityService->hasElementPermission(new Asset(), new PimcoreUser(), $perm);
+                $this->fail('Workflow denial ignored for ' . $perm);
+            } catch (ForbiddenException) {
+                $this->assertTrue(true);
+            }
+        }
+    }
 
-        $securityService->hasElementPermission(
-            new Asset(),
-            new PimcoreUser(),
-            'view'
-        );
+    public function testHasElementPermissionAllowsWhenWorkflowDoesNotDenyOtherPermissions(): void
+    {
+        foreach (['save', 'rename', 'settings', 'properties', 'versions'] as $perm) {
+            $securityService = $this->mockSecurityService(true, true, false);
+            $securityService->hasElementPermission(new Asset(), new PimcoreUser(), $perm);
+        }
 
         $this->assertTrue(true);
+    }
+
+    public function testHasElementPermissionWorkspaceDenialMessageForSave(): void
+    {
+        $securityService = $this->mockSecurityService(true, false, true);
+
+        $this->expectException(ForbiddenException::class);
+        $this->expectExceptionMessage('You dont have save permission');
+        $securityService->hasElementPermission(new Asset(), new PimcoreUser(), 'save');
+    }
+
+    public function testHasElementPermissionsThrowsWhenWorkflowDeniesOnlySave(): void
+    {
+        $securityService = new SecurityService(
+            $this->mockElementPermissionService(true),
+            $this->mockAuthenticationResolver(true),
+            $this->mockTokenStorage(),
+            $this->makeEmpty(Manager::class, [
+                'isDeniedInWorkflow' => static fn ($element, $permission) => $permission === 'save',
+            ])
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $securityService->hasElementPermissions(new Asset(), new PimcoreUser(), ['view', 'save']);
     }
 
     /**
