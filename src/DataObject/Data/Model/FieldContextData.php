@@ -22,6 +22,7 @@ use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as FieldCollectio
 use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\DataObject\Objectbrick;
 use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData;
+use Pimcore\Model\UserInterface;
 
 /**
  * @internal
@@ -33,8 +34,17 @@ final readonly class FieldContextData
         private ?string $language = null,
         private ?int $classificationStoreGroupId = null,
         private ?int $classificationStoreKeyId = null,
-        private array $legacyParameters = []
+        private array $legacyParameters = [],
+        private ?UserInterface $user = null
     ) {
+    }
+
+    /**
+     * User the data is resolved for (e.g. the export job owner), used to withhold inaccessible elements
+     */
+    public function getUser(): ?UserInterface
+    {
+        return $this->user;
     }
 
     public function getLanguage(): ?string
@@ -115,7 +125,8 @@ final readonly class FieldContextData
             $contextObject,
             $this->language,
             $this->classificationStoreGroupId,
-            $this->classificationStoreKeyId
+            $this->classificationStoreKeyId,
+            user: $this->user
         );
     }
 

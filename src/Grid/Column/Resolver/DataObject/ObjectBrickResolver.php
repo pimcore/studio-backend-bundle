@@ -178,7 +178,8 @@ final class ObjectBrickResolver implements
                     'fieldname' => $objectBrickKey->getAttribute(),
                 ],
                 'language' => $column->getLocale(),
-            ]
+            ],
+                user: $user
             );
 
             $value = $this->dataService->getExportFieldValue(
