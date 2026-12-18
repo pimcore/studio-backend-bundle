@@ -63,8 +63,7 @@ final readonly class AssetSearchAdapter implements AssetSearchAdapterInterface
     public function searchAssets(
         AssetQueryInterface $assetQuery,
         PermissionTypes $permissionType = PermissionTypes::LIST
-    ): AssetSearchResult
-    {
+    ): AssetSearchResult {
         try {
             $searchResult = $this->searchService->search($assetQuery->getSearch(), $permissionType);
         } catch (AssetSearchException) {

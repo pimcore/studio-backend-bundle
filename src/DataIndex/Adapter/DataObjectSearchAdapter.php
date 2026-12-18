@@ -59,8 +59,7 @@ final readonly class DataObjectSearchAdapter implements DataObjectSearchAdapterI
     public function searchDataObjects(
         QueryInterface $dataObjectQuery,
         PermissionTypes $permissionType = PermissionTypes::LIST
-    ): DataObjectSearchResult
-    {
+    ): DataObjectSearchResult {
         $search = $this->validateSearch($dataObjectQuery->getSearch());
 
         try {
