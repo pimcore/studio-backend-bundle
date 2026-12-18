@@ -357,7 +357,11 @@ final class DatabaseCauseKeptByServicesTest extends Unit
         Config::setSystemConfiguration(['translations' => ['domains' => ['messages']]]);
         $import = $this->service(ImportService::class, [
             'securityService' => $this->makeEmpty(SecurityServiceInterface::class),
-            'languageService' => $this->makeEmpty(LanguageServiceInterface::class),
+            // The domain check has read the allow-list by now; core must see no system configuration
+            // and reach the broken model layer, as it does without the check.
+            'languageService' => $this->makeEmpty(LanguageServiceInterface::class, [
+                'validateAdminPermission' => static fn () => Config::setSystemConfiguration(null),
+            ]),
             'config' => new Config(),
         ]);
 
