@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -171,6 +172,7 @@ final readonly class InheritanceService implements InheritanceServiceInterface
         }
 
         // the value belongs to an ancestor the requesting user may not be allowed to view
+        /** @var User|null $user */
         $user = $contextData?->getUser();
         if ($user !== null && !$origin->getObject()->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)) {
             return null;

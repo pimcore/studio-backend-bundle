@@ -29,6 +29,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\DataObject\Objectbrick;
 use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData as ObjectBrickData;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -113,12 +114,12 @@ final class InheritanceServiceTest extends Unit
 
     public function testInheritedValueIsNullWhenTheUserMayNotViewTheAncestor(): void
     {
-        $user = $this->makeEmpty(UserInterface::class);
+        $user = $this->makeEmpty(User::class);
         $parent = $this->makeEmpty(Concrete::class, [
             'getId' => self::PARENT_ID,
             'get' => 'parent value',
             'getNextParentForInheritance' => null,
-            'isAllowed' => static fn (string $type, ?UserInterface $user = null): bool => false,
+            'isAllowed' => static fn (string $type, ?User $user = null): bool => false,
         ]);
         $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
 
@@ -134,12 +135,12 @@ final class InheritanceServiceTest extends Unit
 
     public function testInheritedValueIsReturnedWhenTheUserMayViewTheAncestor(): void
     {
-        $user = $this->makeEmpty(UserInterface::class);
+        $user = $this->makeEmpty(User::class);
         $parent = $this->makeEmpty(Concrete::class, [
             'getId' => self::PARENT_ID,
             'get' => 'parent value',
             'getNextParentForInheritance' => null,
-            'isAllowed' => static fn (string $type, ?UserInterface $user = null): bool => $type === 'view',
+            'isAllowed' => static fn (string $type, ?User $user = null): bool => $type === 'view',
         ]);
         $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
 
