@@ -178,9 +178,12 @@ final readonly class RoleService implements RoleServiceInterface
         $role = $this->roleRepository->getRoleById($roleId);
 
         $role->setParentId($updateRoleParameter->getParentId());
-        $role->setWebsiteTranslationLanguagesEdit($updateRoleParameter->getWebsiteTranslationLanguagesEdit());
-        $role->setWebsiteTranslationLanguagesView($updateRoleParameter->getWebsiteTranslationLanguagesView());
-        $role->setDocTypes($updateRoleParameter->getDocTypes());
+        $this->updateService->updateWebsiteTranslationLanguages(
+            $updateRoleParameter->getWebsiteTranslationLanguagesEdit(),
+            $updateRoleParameter->getWebsiteTranslationLanguagesView(),
+            $role
+        );
+        $this->updateService->updateDocTypes($updateRoleParameter->getDocTypes(), $role);
 
         $role = $this->updateService->updateClasses($updateRoleParameter->getClasses(), $role);
         $role = $this->updateService->updatePermissions($updateRoleParameter->getPermissions(), $role);
