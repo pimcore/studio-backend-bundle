@@ -320,8 +320,7 @@ final class UserUpdateServiceTest extends Unit
         bool $admin = false,
         string $email = 'test@example.com',
         bool $twoFactorRequired = false
-    ): UpdateUserParameter
-    {
+    ): UpdateUserParameter {
         return new UpdateUserParameter(
             email: $email,
             firstname: 'Test',
