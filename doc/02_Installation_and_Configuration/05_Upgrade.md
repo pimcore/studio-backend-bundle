@@ -25,6 +25,10 @@ The following steps are necessary during updating to newer versions.
 - [GDPR] Changed: the GDPR export of Pimcore users (`providerKey=pimcore_users`) does not contain the
   `passwordRecoveryToken` field any more, and `twoFactorAuthentication` only contains `enabled`, `required` and `type`.
   Non-admin users no longer find or export administrators through this provider (the export returns `403`).
+- [API] Changed: the Swagger UI (`/pimcore-studio/api/docs`) and the trace in the `detail` of Studio API error responses
+  depend on the kernel debug mode (`kernel.debug`, `APP_DEBUG`) instead of the environment name `dev`, like the Symfony
+  error pages. They are available in any environment with `APP_DEBUG=1` and no longer in a `dev` environment with
+  `APP_DEBUG=0`. Production setups must keep `APP_DEBUG=0`.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
