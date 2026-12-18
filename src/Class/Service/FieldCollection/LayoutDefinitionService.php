@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Class\Hydrator\FieldCollection\LayoutDefi
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\FieldCollectionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ConfigLayoutDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\FieldCollection\LayoutDefinition;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -58,6 +59,7 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
         private readonly ConfigLayoutDefinitionHydratorInterface $configLayoutDefinitionHydrator,
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly ActiveGroupTitleEnricherInterface $activeGroupTitleEnricher,
+        private readonly StoredDefinitionServiceInterface $storedDefinitionService,
     ) {
     }
 
@@ -98,7 +100,12 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
      */
     public function getLayoutDefinitionByKey(string $key): ConfigLayoutDefinition
     {
-        $definition = $this->fieldCollectionRepository->getFieldCollectionByKey($key);
+        // the editor must receive the stored definition — loading in admin mode would materialize
+        // display-only values (e.g. the valid units of quantity value fields), which the editor
+        // would then persist in place of the source
+        $definition = $this->storedDefinitionService->loadStored(
+            fn () => $this->fieldCollectionRepository->getFieldCollectionByKey($key)
+        );
         $layout = $definition->getLayoutDefinitions();
 
         if (!$layout instanceof Panel) {

@@ -41,6 +41,9 @@ services:
   Pimcore\Bundle\StudioBackendBundle\Class\Service\IdentifierServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Class\Service\IdentifierService
 
+  Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionService
+
   Pimcore\Bundle\StudioBackendBundle\Class\Service\SelectOptions\TreeServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Class\Service\SelectOptions\TreeService
 

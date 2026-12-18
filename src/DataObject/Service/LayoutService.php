@@ -15,8 +15,8 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\LayoutServiceInterface as ClassLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\LayoutEvent;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\ObjectLayoutHydratorInterface;
@@ -38,6 +38,7 @@ use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function in_array;
 use function sprintf;
+use function trigger_deprecation;
 
 /**
  * @internal
@@ -49,7 +50,7 @@ final readonly class LayoutService implements LayoutServiceInterface
 
     public function __construct(
         private ActiveGroupTitleEnricherInterface $activeGroupTitleEnricher,
-        private ClassDefinitionRepositoryInterface $classDefinitionRepository,
+        private ClassLayoutServiceInterface $classLayoutService,
         private CustomLayoutRepositoryInterface $customLayoutRepository,
         private DataObjectServiceInterface $dataObjectService,
         private DataObjectServiceResolverInterface $dataObjectServiceResolver,
@@ -105,15 +106,15 @@ final readonly class LayoutService implements LayoutServiceInterface
      */
     public function getClassLayout(string $classId): Layout
     {
-        $class = $this->classDefinitionRepository->getClassDefinitionById($classId);
-        // Return the stored definition: enrichment would render Text layout templates and resolve
-        // dynamic options, which the class editor would then persist in place of the source.
-        $layout = $class->getLayoutDefinitions();
-        if (!$layout instanceof Panel) {
-            throw new NotFoundException(type: 'class layout for class definition', id: $classId);
-        }
+        trigger_deprecation(
+            'pimcore/studio-backend-bundle',
+            '2026.4.1',
+            'Method "%s()" is deprecated and will be removed in 2027.1. Use "%s::getClassLayout()" instead.',
+            __METHOD__,
+            ClassLayoutServiceInterface::class
+        );
 
-        return $this->hydrateLayout($layout);
+        return $this->classLayoutService->getClassLayout($classId);
     }
 
     /**

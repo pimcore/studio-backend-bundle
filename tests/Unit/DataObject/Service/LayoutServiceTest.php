@@ -15,10 +15,9 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\LayoutServiceInterface as ClassLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ActiveGroupTitleEnricherInterface;
-use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\LayoutEvent;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Hydrator\ObjectLayoutHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\Layout;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectServiceInterface;
@@ -29,7 +28,6 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
-use Pimcore\Model\DataObject\ClassDefinition\Layout\Text;
 use Pimcore\Model\DataObject\Concrete;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -40,8 +38,6 @@ final class LayoutServiceTest extends Unit
 {
     private const string CLASS_ID = 'CAR';
 
-    private const string TWIG_SOURCE = '{{ object.getKey() }}';
-
     private const int OBJECT_ID = 5;
 
     private const string CALL_ENRICH = 'enrich';
@@ -49,67 +45,6 @@ final class LayoutServiceTest extends Unit
     private const string CALL_TITLES = 'titles';
 
     private const string CALL_HYDRATE = 'hydrate';
-
-    /**
-     * The class definition editor must receive the stored layout definition. Enriching it renders the
-     * Twig of Text layout components (and resolves dynamic options), so saving the editor would
-     * permanently replace the template with its rendered output.
-     */
-    public function testGetClassLayoutReturnsRawStoredDefinitionWithoutEnrichment(): void
-    {
-        $text = new Text();
-        $text->setName('twigText');
-        $text->setHtml(self::TWIG_SOURCE);
-
-        $panel = new Panel();
-        $panel->setName('pimcore_root');
-        $panel->setChildren([$text]);
-
-        $class = new ClassDefinition();
-        $class->setLayoutDefinitions($panel);
-
-        $classDefinitionRepository = $this->createMock(ClassDefinitionRepositoryInterface::class);
-        $classDefinitionRepository
-            ->expects($this->once())
-            ->method('getClassDefinitionById')
-            ->with(self::CLASS_ID)
-            ->willReturn($class);
-
-        $dataObjectServiceResolver = $this->createMock(DataObjectServiceResolverInterface::class);
-        $dataObjectServiceResolver->expects($this->never())->method('enrichLayoutDefinition');
-
-        $hydratedLayout = $this->createStub(Layout::class);
-        $hydrator = $this->createMock(ObjectLayoutHydratorInterface::class);
-        $hydrator
-            ->expects($this->once())
-            ->method('hydrateLayout')
-            ->with($this->identicalTo($panel), null)
-            ->willReturn($hydratedLayout);
-
-        $eventDispatcher = $this->createMock(EventDispatcherInterface::class);
-        $eventDispatcher
-            ->expects($this->once())
-            ->method('dispatch')
-            ->with($this->isInstanceOf(LayoutEvent::class), LayoutEvent::EVENT_NAME)
-            ->willReturnArgument(0);
-
-        $service = new LayoutService(
-            $this->createStub(ActiveGroupTitleEnricherInterface::class),
-            $classDefinitionRepository,
-            $this->createStub(CustomLayoutRepositoryInterface::class),
-            $this->createStub(DataObjectServiceInterface::class),
-            $dataObjectServiceResolver,
-            $eventDispatcher,
-            $hydrator,
-            $this->createStub(PreviewConfigServiceInterface::class),
-            $this->createStub(SecurityLayoutServiceInterface::class),
-            $this->createStub(SecurityServiceInterface::class),
-            $this->createStub(WorkflowDetailsServiceInterface::class),
-        );
-
-        $this->assertSame($hydratedLayout, $service->getClassLayout(self::CLASS_ID));
-        $this->assertSame(self::TWIG_SOURCE, $text->getHtml());
-    }
 
     /**
      * A classification store field reached through the object layout needs its already-active group and
@@ -168,7 +103,7 @@ final class LayoutServiceTest extends Unit
 
         $service = new LayoutService(
             $activeGroupTitleEnricher,
-            $this->createStub(ClassDefinitionRepositoryInterface::class),
+            $this->createStub(ClassLayoutServiceInterface::class),
             $this->createStub(CustomLayoutRepositoryInterface::class),
             $dataObjectService,
             $dataObjectServiceResolver,
@@ -182,5 +117,39 @@ final class LayoutServiceTest extends Unit
 
         $this->assertSame($hydratedLayout, $service->getDataObjectLayout(self::OBJECT_ID));
         $this->assertSame([self::CALL_ENRICH, self::CALL_TITLES, self::CALL_HYDRATE], $calls);
+    }
+
+    /**
+     * getClassLayout() moved to the Class module layout service. The deprecated method on this public interface
+     * must keep working for existing consumers and deliver the same stored definition as the class editor.
+     */
+    public function testDeprecatedGetClassLayoutDelegatesToClassLayoutService(): void
+    {
+        $classLayout = $this->createStub(Layout::class);
+        $classLayoutService = $this->createMock(ClassLayoutServiceInterface::class);
+        $classLayoutService
+            ->expects($this->once())
+            ->method('getClassLayout')
+            ->with(self::CLASS_ID)
+            ->willReturn($classLayout);
+
+        $dataObjectServiceResolver = $this->createMock(DataObjectServiceResolverInterface::class);
+        $dataObjectServiceResolver->expects($this->never())->method('enrichLayoutDefinition');
+
+        $service = new LayoutService(
+            $this->createStub(ActiveGroupTitleEnricherInterface::class),
+            $classLayoutService,
+            $this->createStub(CustomLayoutRepositoryInterface::class),
+            $this->createStub(DataObjectServiceInterface::class),
+            $dataObjectServiceResolver,
+            $this->createStub(EventDispatcherInterface::class),
+            $this->createStub(ObjectLayoutHydratorInterface::class),
+            $this->createStub(PreviewConfigServiceInterface::class),
+            $this->createStub(SecurityLayoutServiceInterface::class),
+            $this->createStub(SecurityServiceInterface::class),
+            $this->createStub(WorkflowDetailsServiceInterface::class),
+        );
+
+        $this->assertSame($classLayout, $service->getClassLayout(self::CLASS_ID));
     }
 }
