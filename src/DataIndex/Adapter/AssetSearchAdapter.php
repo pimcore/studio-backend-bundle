@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Adapter;
 
 use Exception;
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\UserPermissionTypes;
 use Pimcore\Bundle\GenericDataIndexBundle\Exception\AssetSearchException;
 use Pimcore\Bundle\GenericDataIndexBundle\Exception\QueryLanguage\ParsingException;
@@ -59,10 +60,13 @@ final readonly class AssetSearchAdapter implements AssetSearchAdapterInterface
     /**
      * @throws SearchException|InvalidArgumentException
      */
-    public function searchAssets(AssetQueryInterface $assetQuery): AssetSearchResult
+    public function searchAssets(
+        AssetQueryInterface $assetQuery,
+        PermissionTypes $permissionType = PermissionTypes::LIST
+    ): AssetSearchResult
     {
         try {
-            $searchResult = $this->searchService->search($assetQuery->getSearch());
+            $searchResult = $this->searchService->search($assetQuery->getSearch(), $permissionType);
         } catch (AssetSearchException) {
             throw new SearchException('assets');
         } catch (ParsingException $e) {

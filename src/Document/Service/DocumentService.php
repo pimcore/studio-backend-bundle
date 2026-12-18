@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Document\Service;
 
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\DocumentQueryProviderInterface;
@@ -39,6 +40,7 @@ use Pimcore\Model\Document as DocumentModel;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function sprintf;
+use function trim;
 
 /**
  * @internal
@@ -93,7 +95,10 @@ final readonly class DocumentService implements DocumentServiceInterface
 
         $documentQuery->setUser($this->securityService->getCurrentUser());
         $this->setTreeSorting($documentQuery, $parameters->getPathIncludeParent());
-        $result = $this->documentSearchService->searchDocuments($documentQuery);
+        $result = $this->documentSearchService->searchDocuments(
+            $documentQuery,
+            $this->getTreePermissionType($parameters)
+        );
         $items = $result->getItems();
 
         foreach ($items as $item) {
@@ -207,5 +212,18 @@ final readonly class DocumentService implements DocumentServiceInterface
             new DocumentEvent($document),
             DocumentEvent::EVENT_NAME
         );
+    }
+
+    /**
+     * Tree searches with a PQL filter use the view permission, all others the list permission.
+     */
+    private function getTreePermissionType(ElementParameters $parameters): PermissionTypes
+    {
+        $pqlQuery = $parameters->getPqlQuery();
+        if ($pqlQuery !== null && trim($pqlQuery) !== '') {
+            return PermissionTypes::VIEW;
+        }
+
+        return PermissionTypes::LIST;
     }
 }
