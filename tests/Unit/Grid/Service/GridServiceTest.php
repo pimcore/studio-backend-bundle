@@ -69,6 +69,7 @@ use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore as ClassificationstoreField;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Concrete;
@@ -1265,6 +1266,94 @@ final class GridServiceTest extends Unit
         $columns = $result->getColumns();
         $this->assertCount(1, $columns);
         $this->assertSame([], $columns[0]->getConfig());
+    }
+
+    /**
+     * The export request carries no field definition, the header title and name come from the matched definition.
+     */
+    public function testExportColumnKeysUseTheFieldDefinitionOfTheColumnDefinition(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('productName');
+        $fieldDefinition->setTitle('Product Name');
+        $definition = new ColumnConfiguration(
+            'productName',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [['key' => 'productName', 'type' => 'dataobject.adapter', 'group' => ['data_object'], 'config' => []]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['Product Name'], $service->getColumnKeys($collection));
+        $this->assertSame(['data_object~productName'], $service->getColumnKeys($collection, true));
+    }
+
+    public function testExportColumnKeysKeepAFieldTitleOfZero(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('productName');
+        $fieldDefinition->setTitle('0');
+        $definition = new ColumnConfiguration(
+            'productName',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [['key' => 'productName', 'type' => 'dataobject.adapter', 'group' => ['data_object'], 'config' => []]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['0'], $service->getColumnKeys($collection));
+    }
+
+    public function testExportColumnKeysKeepTheQualifiedKeyOfObjectBrickColumnsForNames(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('attribute');
+        $fieldDefinition->setTitle('Attribute');
+        $definition = new ColumnConfiguration(
+            'outerBrick.BrickType.attribute',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [[
+            'key' => 'outerBrick.BrickType.attribute',
+            'type' => 'dataobject.adapter',
+            'group' => ['data_object'],
+            'config' => [],
+        ]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['Attribute'], $service->getColumnKeys($collection));
+        $this->assertSame(['data_object~outerBrick.BrickType.attribute'], $service->getColumnKeys($collection, true));
     }
 
     public static function invalidColumnConfigProvider(): array
