@@ -497,6 +497,20 @@ final class RelationDataServiceTest extends Unit
     /**
      * @throws Exception
      */
+    public function testInheritedRelationsOfAnAncestorTheUserMayNotViewAreNotInTheDetailData(): void
+    {
+        $service = $this->lightweightCreateService($built, inheritedValues: true);
+        $parent = $this->makeObject(lazyKeyLoaded: false, allowInherit: true, id: 5);
+        $parent->setViewAllowed(false);
+        $object = $this->makeObject(lazyKeyLoaded: false, allowInherit: true, id: 10, parent: $parent);
+        $field = $this->makeFieldPerObject(optimized: true, summaries: [5 => [$this->makeSummary(7)], 10 => []]);
+
+        $this->assertSame([], $service->getLightweightRelationData($object, $field, 'objects'));
+    }
+
+    /**
+     * @throws Exception
+     */
     public function testRelationsOfAnAncestorTheUserMayNotViewAreNotInherited(): void
     {
         $service = $this->lightweightCreateService($built);

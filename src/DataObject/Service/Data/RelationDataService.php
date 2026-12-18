@@ -99,6 +99,14 @@ final readonly class RelationDataService implements RelationDataServiceInterface
             return null;
         }
 
+        // relations inherited from an ancestor the current user may not view are not handed out
+        if (
+            $origin['object']->getId() !== $element->getId() &&
+            !$origin['object']->isAllowed(ElementPermissions::VIEW_PERMISSION)
+        ) {
+            return [];
+        }
+
         return $this->toRelatedElementData($origin['summaries']);
     }
 
