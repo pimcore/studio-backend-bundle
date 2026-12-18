@@ -196,6 +196,7 @@ final class DataServiceExplicitUserTest extends Unit
         return $this->makeEmpty(Concrete::class, [
             'getId' => $parent ? 2 : 1,
             'getParent' => $parent,
+            'getNextParentForInheritance' => $parent,
             'getClassId' => 'product',
         ]);
     }

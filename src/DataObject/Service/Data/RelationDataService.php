@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterfa
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSummaryDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Patcher\Service\PatchServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\DataObject\FieldKeys;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatchDataKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatcherActions;
@@ -35,6 +36,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
 use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\User;
 use ReflectionMethod;
 use function array_map;
 use function array_unique;
@@ -97,6 +99,14 @@ final readonly class RelationDataService implements RelationDataServiceInterface
             return null;
         }
 
+        // relations inherited from an ancestor the current user may not view are not handed out
+        if (
+            $origin['object']->getId() !== $element->getId() &&
+            !$origin['object']->isAllowed(ElementPermissions::VIEW_PERMISSION)
+        ) {
+            return [];
+        }
+
         return $this->toRelatedElementData($origin['summaries']);
     }
 
@@ -130,7 +140,14 @@ final readonly class RelationDataService implements RelationDataServiceInterface
                 return null;
             }
 
-            if ($parentOrigin !== null && $parentOrigin['summaries'] !== []) {
+            // the relations of an ancestor the requesting user may not view are not handed out
+            /** @var User|null $user */
+            $user = $contextData->getUser();
+            if (
+                $parentOrigin !== null &&
+                $parentOrigin['summaries'] !== [] &&
+                $parentOrigin['object']->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
+            ) {
                 $inheritedValue = $this->toRelatedElementData($parentOrigin['summaries']);
             }
         }

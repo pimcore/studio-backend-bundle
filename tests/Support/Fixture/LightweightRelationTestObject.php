@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Pimcore\Model\DataObject;
 
+use Pimcore\Model\User;
+
 /**
  * Stands in for a generated data object class without touching the database: it declares the getter of
  * its relation field itself, like the generated classes do, and lets tests set what the service reads.
@@ -24,6 +26,8 @@ class LightweightRelationTestObject extends Concrete
     private ?Concrete $nextParentForInheritance = null;
 
     private bool $lazyKeyLoaded = false;
+
+    private bool $viewAllowed = true;
 
     public function getObjects(): ?array
     {
@@ -53,5 +57,15 @@ class LightweightRelationTestObject extends Concrete
     public function isLazyKeyLoaded(string $key): bool
     {
         return $this->lazyKeyLoaded;
+    }
+
+    public function setViewAllowed(bool $viewAllowed): void
+    {
+        $this->viewAllowed = $viewAllowed;
+    }
+
+    public function isAllowed(string $type, ?User $user = null): bool
+    {
+        return $this->viewAllowed;
     }
 }
