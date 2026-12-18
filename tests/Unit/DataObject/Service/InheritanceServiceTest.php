@@ -114,7 +114,7 @@ final class InheritanceServiceTest extends Unit
 
     public function testInheritedValueIsNullWhenTheUserMayNotViewTheAncestor(): void
     {
-        $user = $this->makeEmpty(User::class);
+        $user = new User();
         $parent = $this->makeEmpty(Concrete::class, [
             'getId' => self::PARENT_ID,
             'get' => 'parent value',
@@ -150,7 +150,7 @@ final class InheritanceServiceTest extends Unit
 
     public function testInheritedValueIsReturnedWhenTheUserMayViewTheAncestor(): void
     {
-        $user = $this->makeEmpty(User::class);
+        $user = new User();
         $parent = $this->makeEmpty(Concrete::class, [
             'getId' => self::PARENT_ID,
             'get' => 'parent value',
