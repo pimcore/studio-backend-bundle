@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\DataObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Service as DataObjectService;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
@@ -112,7 +113,7 @@ final readonly class CloneService implements CloneServiceInterface
         /** @var User $user */
         $dataObject = (new DataObjectService($user))->copyAsChild(
             $parent,
-            $source,
+            $this->getCopySource($source, $parent, $user),
         );
 
         if (!$dataObject instanceof DataObject) {
@@ -139,6 +140,27 @@ final readonly class CloneService implements CloneServiceInterface
             $user,
             rtrim($parent->getRealFullPath(), '/') . rtrim($relativePath, '/')
         );
+    }
+
+    /**
+     * Without publish permission on the target the copy must not go live. The passed-in source may be the
+     * cached runtime instance, so it is never changed; an unpublished copy of it is handed to the core instead.
+     */
+    private function getCopySource(DataObject $source, DataObject $parent, UserInterface $user): DataObject
+    {
+        /** @var User $user because of the core method */
+        if (!$source instanceof Concrete || $parent->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user)) {
+            return $source;
+        }
+
+        $copySource = $source->getLatestVersion()?->loadData();
+        if (!$copySource instanceof Concrete) {
+            $copySource = clone $source;
+        }
+
+        $copySource->setPublished(false);
+
+        return $copySource;
     }
 
     private function cloneChildrenWithExecutionEngine(
