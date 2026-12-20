@@ -23,6 +23,8 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException as ApiInvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use function get_debug_type;
+use function is_array;
 use function json_decode;
 
 /**
@@ -41,7 +43,7 @@ final readonly class BulkImportFileService implements BulkImportFileServiceInter
     {
         try {
             $fileContent = $file->getContent();
-            json_decode($fileContent, true, 512, JSON_THROW_ON_ERROR);
+            $fileData = json_decode($fileContent, true, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new ApiInvalidArgumentException(
                 'Failed to parse import data: ' . $e->getMessage(),
@@ -55,6 +57,9 @@ final readonly class BulkImportFileService implements BulkImportFileServiceInter
         } finally {
             @unlink($file->getPathname());
         }
+
+        // valid JSON that is a string, number, boolean or null holds no export data
+        $this->assertImportData($fileData);
 
         $fileId = uniqid('', true);
         $storagePath = $this->buildStoragePath($fileId);
@@ -78,7 +83,7 @@ final readonly class BulkImportFileService implements BulkImportFileServiceInter
         try {
             $fileContent = $this->storageService->getTempStorage()->read($storagePath);
 
-            return json_decode($fileContent, true, 512, JSON_THROW_ON_ERROR);
+            $fileData = json_decode($fileContent, true, 512, JSON_THROW_ON_ERROR);
         } catch (UnableToReadFile $e) {
             throw new NotFoundException('Bulk import file', $fileId, 'fileId', $e);
         } catch (Exception $e) {
@@ -87,6 +92,10 @@ final readonly class BulkImportFileService implements BulkImportFileServiceInter
                 previous: $e
             );
         }
+
+        $this->assertImportData($fileData);
+
+        return $fileData;
     }
 
     public function deleteBulkFile(string $fileId): void
@@ -105,6 +114,20 @@ final readonly class BulkImportFileService implements BulkImportFileServiceInter
         $this->storageService->cleanUpFlysystemFile(
             $this->buildStoragePath($fileId)
         );
+    }
+
+    /**
+     * @phpstan-assert array $fileData
+     *
+     * @throws ApiInvalidArgumentException
+     */
+    private function assertImportData(mixed $fileData): void
+    {
+        if (!is_array($fileData)) {
+            throw new ApiInvalidArgumentException(
+                'Failed to parse import data: expected a JSON object, got ' . get_debug_type($fileData)
+            );
+        }
     }
 
     private function buildStoragePath(string $fileId): string
