@@ -109,6 +109,29 @@ final class ElementDeleteServiceTest extends Unit
         $service->processBatchDelete($element, new User(), 'document');
     }
 
+    /**
+     * @throws Exception
+     */
+    public function testEventVetoedTreeBatchDeleteTouchesNoChild(): void
+    {
+        $element = $this->makeElement(allowed: true, locked: false);
+        $service = new ElementDeleteService(
+            $this->makeEmpty(DeleteServiceInterface::class),
+            $this->makeEmpty(ElementSearchServiceInterface::class, ['getElementChildrenIds' => [2, 3]]),
+            $this->makeEmpty(ElementServiceInterface::class, [
+                'hasElementChildren' => true,
+                // A vetoed parent must refuse the whole tree before the first child is loaded.
+                'getElementById' => Expected::never(),
+            ]),
+            $this->vetoDispatcher(),
+            $this->makeEmpty(SynchronousProcessingServiceInterface::class),
+            100
+        );
+
+        $this->expectException(ElementDeletionFailedException::class);
+        $service->processBatchDelete($element, new User(), 'document');
+    }
+
     private function vetoDispatcher(): EventDispatcherInterface
     {
         return $this->makeEmpty(EventDispatcherInterface::class, [

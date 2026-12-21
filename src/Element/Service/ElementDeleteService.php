@@ -217,6 +217,15 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
     {
         // A vetoed delete must surface before the snapshot is written.
         $this->assertDeletionAllowedByEvent($element);
+        $this->deleteWithRecycleBin($element, $user);
+    }
+
+    /**
+     * Writes the snapshot and removes it again if the deletion fails, so no recycle bin item of a live element stays.
+     */
+    private function deleteWithRecycleBin(ElementInterface $element, UserInterface $user): void
+    {
+        $this->validateDeletePermission($element, $user);
         $bin = $this->saveRecycleBinItem($element, $user);
 
         try {
@@ -264,9 +273,17 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         $childrenIds = $this->elementSearchService->getElementChildrenIds($parentElement, 'desc');
         $useRecycleBin = count($childrenIds) <= $this->recycleBinThreshold;
 
+        // The parent is checked before any child is touched, its delete-event veto included.
         $this->validateDeletePermission($parentElement, $user);
+        $this->assertDeletionAllowedByEvent($parentElement);
         $this->deleteChildElements($childrenIds, $elementType, $user, $useRecycleBin);
-        $this->deleteParentElementConditionally($parentElement, $user, $useRecycleBin);
+
+        if ($useRecycleBin) {
+            $this->deleteWithRecycleBin($parentElement, $user);
+
+            return;
+        }
+        $this->deleteElement($parentElement, $user);
     }
 
     private function deleteChildElements(
@@ -283,36 +300,13 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
             }
 
             if ($useRecycleBin) {
-                $this->validateDeletePermission($element, $user);
-                $bin = $this->saveRecycleBinItem($element, $user);
-
-                try {
-                    $this->deleteElement($element, $user);
-                } catch (Exception $exception) {
-                    $bin->delete();
-
-                    throw $exception;
-                }
+                $this->deleteWithRecycleBin($element, $user);
 
                 continue;
             }
 
             $this->deleteElement($element, $user);
         }
-    }
-
-    private function deleteParentElementConditionally(
-        ElementInterface $parentElement,
-        UserInterface $user,
-        bool $useRecycleBin
-    ): void {
-        if ($useRecycleBin) {
-            $this->validateDeletePermission($parentElement, $user);
-            $this->deleteParentElementWithRecycleBin($parentElement, $user);
-
-            return;
-        }
-        $this->deleteParentElement($parentElement, $user);
     }
 
     /**
