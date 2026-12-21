@@ -26,13 +26,15 @@ use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\MappedParameter\PropertiesParameters;
 use Pimcore\Bundle\StudioBackendBundle\Property\Schema\UpdatePredefinedProperty;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
-use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementViewPermissionTrait;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Property;
 use Pimcore\Model\Property\Predefined;
 use Pimcore\Model\Property\Predefined\Listing as PropertiesListing;
+use Pimcore\Model\User;
+use Pimcore\Model\UserInterface;
 use function in_array;
 use function is_float;
 use function is_int;
@@ -45,7 +47,6 @@ use function sprintf;
 final readonly class PropertyRepository implements PropertyRepositoryInterface
 {
     use ElementProviderTrait;
-    use ElementViewPermissionTrait;
 
     private const string DATE_TYPE = 'date';
 
@@ -160,9 +161,30 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
             }
 
             $user ??= $this->securityService->getCurrentUser();
-            // the same check as the element endpoints: unlistable targets are reported as not found
-            $this->assertElementViewPermission($type, (int)$targetId, $user);
+            $this->assertTargetViewPermission($type, (int)$targetId, $user);
         }
+    }
+
+    /**
+     * The same check as ElementViewPermissionTrait of the element endpoints: Element::isAllowed() (module
+     * permission, workspaces and workflow places), and a target the user may not even list is reported as
+     * not found.
+     *
+     * @throws ForbiddenException|NotFoundException
+     */
+    private function assertTargetViewPermission(string $type, int $targetId, UserInterface $user): void
+    {
+        $target = $this->getElement($this->serviceResolver, $type, $targetId);
+        /** @var User $user */
+        if ($target->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)) {
+            return;
+        }
+
+        if (!$target->isAllowed(ElementPermissions::LIST_PERMISSION, $user)) {
+            throw new NotFoundException($type, $targetId);
+        }
+
+        throw new ForbiddenException(sprintf('You dont have %s permission', ElementPermissions::VIEW_PERMISSION));
     }
 
     /**
