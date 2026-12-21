@@ -156,7 +156,9 @@ final class SecurityServiceTest extends Unit
             $this->mockTokenStorage(),
             $this->makeEmpty(Manager::class, [
                 'isDeniedInWorkflow' => static fn ($element, $permission) => $permission === 'save',
-            ])
+            ]),
+            $this->makeEmpty(PendingSessionCheckerInterface::class, ['isCodePending' => false]),
+            new RequestStack()
         );
 
         $this->expectException(ForbiddenException::class);
