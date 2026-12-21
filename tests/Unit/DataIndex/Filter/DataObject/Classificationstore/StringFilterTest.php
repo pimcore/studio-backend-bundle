@@ -60,6 +60,28 @@ final class StringFilterTest extends Unit
         $this->assertSame(self::KEY_SEGMENT . '_Metric', $calls[0]['filter']->getFieldName());
     }
 
+    /**
+     * The same key, asked of every group it is assigned to: the group segment is gone and the key
+     * is addressed by its own segment, which is the one thing a group-less filter still knows.
+     */
+    public function testAGroupSpanningFilterAddressesTheKeyWithoutAGroup(): void
+    {
+        $calls = $this->applyFilter(
+            StringFilter::class,
+            ColumnType::CLASSIFICATION_STORE_STRING->value,
+            'needle',
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertArrayNotHasKey('group', $calls[0]);
+        self::assertSame(self::FIELD_NAME, $calls[0]['fieldName']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['keySegment']);
+        self::assertSame(self::NON_LOCALIZED_NODE, $calls[0]['locale']);
+        self::assertInstanceOf(WildcardSearch::class, $calls[0]['filter']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['filter']->getFieldName());
+    }
+
     public function testNonStringValueThrows(): void
     {
         $this->expectException(InvalidArgumentException::class);

@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyGroupRelati
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupRelationServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Query\BoolParameter;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Query\IdParameter;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Query\PageParameter;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Query\PageSizeParameter;
@@ -96,6 +97,12 @@ final class GetKeyGroupRelationsController extends AbstractApiController
         description: 'Field Name',
         required: true,
         example: 'technicalAttributes'
+    )]
+    #[BoolParameter(
+        name: 'distinctKeys',
+        description: 'classification_store_get_key_group_relations_distinct_keys_description',
+        required: false,
+        example: false
     )]
     #[DefaultResponses([
         HttpResponseCodes::FORBIDDEN,

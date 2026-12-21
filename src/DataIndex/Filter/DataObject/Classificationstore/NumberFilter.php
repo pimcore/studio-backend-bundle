@@ -23,7 +23,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\ClassificationStoreFilt
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\ClassificationStoreSegmentResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ColumnType;
-use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ColumnFilter;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ColumnFiltersParameterInterface;
 use function in_array;
 
@@ -32,6 +31,8 @@ use function in_array;
  */
 final class NumberFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     public function __construct(
         private readonly ClassificationStoreFilterValueResolverInterface $filterValueResolver,
         private readonly ClassificationStoreSegmentResolverInterface $segmentResolver
@@ -65,16 +66,16 @@ final class NumberFilter implements FilterInterface
             $isValue = $this->toNumber($isValue);
             $fromValue = $this->toNumber($fromValue);
             $toValue = $this->toNumber($toValue);
-            $this->addFilterToQuery(
+            $fieldName = $this->segmentResolver->resolveFieldName($filterValue);
+
+            $this->addClassificationStoreFilters(
                 $query,
-                $column,
+                $filterValue,
+                $column->getKeyWithOutLocale(),
                 $this->segmentResolver->resolveGroupSegment($filterValue),
-                $this->segmentResolver->resolveFieldName($filterValue),
-                $this->segmentResolver->resolveLocale($filterValue, $column, $parameters),
-                $mode,
-                $isValue,
-                $fromValue,
-                $toValue
+                $fieldName,
+                [$this->buildModifier($mode, $fieldName, $isValue, $fromValue, $toValue)],
+                $this->segmentResolver->resolveLocale($filterValue, $column, $parameters)
             );
         }
 
@@ -104,67 +105,39 @@ final class NumberFilter implements FilterInterface
         }
     }
 
-    private function addFilterToQuery(
-        DataObjectQueryInterface $query,
-        ColumnFilter $column,
-        string $group,
-        string $fieldName,
-        string $locale,
+    private function buildModifier(
         string $mode,
+        string $fieldName,
         int|float|null $isValue,
         int|float|null $fromValue,
         int|float|null $toValue
-    ): void {
-        match($mode) {
-            FilterModes::IS->value =>
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new IntegerFilter(
-                    $fieldName,
-                    $isValue,
-                    true
-                ),
-                $locale
+    ): IntegerFilter|NumberRangeFilter {
+        return match($mode) {
+            FilterModes::IS->value => new IntegerFilter(
+                $fieldName,
+                $isValue,
+                true
             ),
 
-            FilterModes::BETWEEN->value =>
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new NumberRangeFilter(
-                    $fieldName,
-                    $fromValue,
-                    $toValue,
-                    true
-                ),
-                $locale
+            FilterModes::BETWEEN->value => new NumberRangeFilter(
+                $fieldName,
+                $fromValue,
+                $toValue,
+                true
             ),
 
-            FilterModes::LESS->value =>
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new NumberRangeFilter(
-                    $fieldName,
-                    null,
-                    $toValue,
-                    true
-                ),
-                $locale
+            FilterModes::LESS->value => new NumberRangeFilter(
+                $fieldName,
+                null,
+                $toValue,
+                true
             ),
 
-            FilterModes::MORE->value =>
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new NumberRangeFilter(
-                    $fieldName,
-                    $fromValue,
-                    null,
-                    true
-                ),
-                $locale
+            FilterModes::MORE->value => new NumberRangeFilter(
+                $fieldName,
+                $fromValue,
+                null,
+                true
             ),
 
             default => throw new InvalidArgumentException(

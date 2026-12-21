@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\KeyGroupRelationHydrator;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\KeyGroupRelationHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\ListClassificationStoreParameter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\KeyGroupRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyGroupRelation;
@@ -24,9 +25,12 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupServiceI
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyFilterResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupRelationService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionParametersInterface;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation as CoreKeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\LabelResolverInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -173,6 +177,81 @@ final class KeyGroupRelationServiceTest extends Unit
         }
 
         $this->assertCount(1, $this->keyConfigReads);
+    }
+
+    /**
+     * The listing and the count have to carry the same restriction. A totalItems counted over the
+     * relations while the pages carry one row per key is what leaves the client paging past the end
+     * of the listing.
+     *
+     * @throws Exception
+     */
+    public function testTheDeduplicationRequestReachesBothTheListingAndItsCount(): void
+    {
+        $this->assertSame(['listing' => true, 'count' => true], $this->recordDistinctKeysArgument(true));
+        $this->assertSame(['listing' => false, 'count' => false], $this->recordDistinctKeysArgument(false));
+    }
+
+    /**
+     * @return array{listing: bool|null, count: bool|null}
+     *
+     * @throws Exception
+     */
+    private function recordDistinctKeysArgument(bool $distinctKeys): array
+    {
+        $recorded = ['listing' => null, 'count' => null];
+
+        $repository = $this->createMock(KeyGroupRelationRepositoryInterface::class);
+        $repository
+            ->method('getPaginatedKeyGroupRelationByStore')
+            ->willReturnCallback(
+                static function (
+                    int $storeId,
+                    CollectionParametersInterface $collectionParameters,
+                    ?array $groupIds = null,
+                    ?string $searchTerm = null,
+                    bool $distinct = false
+                ) use (&$recorded): array {
+                    $recorded['listing'] = $distinct;
+
+                    return [];
+                }
+            );
+        $repository
+            ->method('getCountByStoreId')
+            ->willReturnCallback(
+                static function (
+                    int $storeId,
+                    ?array $groupIds = null,
+                    ?string $searchTerm = null,
+                    bool $distinct = false
+                ) use (&$recorded): int {
+                    $recorded['count'] = $distinct;
+
+                    return 0;
+                }
+            );
+
+        $service = new KeyGroupRelationService(
+            $repository,
+            $this->makeEmpty(GroupServiceInterface::class, ['getAllowedGroupIds' => []]),
+            $this->makeEmpty(KeyGroupRelationHydratorInterface::class),
+            $this->makeEmpty(GroupConfigResolverInterface::class),
+            $this->makeEmpty(EventDispatcherInterface::class),
+            new InMemoryKeyLocalizationResolver(),
+            $this->makeEmpty(LabelResolverInterface::class),
+            $this->makeEmpty(LabelLanguageResolverInterface::class),
+        );
+
+        $service->getKeyGroupRelations(new ListClassificationStoreParameter(
+            self::STORE_ID,
+            'classificationStore',
+            1,
+            50,
+            distinctKeys: $distinctKeys
+        ));
+
+        return $recorded;
     }
 
     /**

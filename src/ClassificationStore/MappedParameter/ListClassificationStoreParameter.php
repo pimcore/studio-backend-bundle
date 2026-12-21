@@ -32,6 +32,8 @@ final readonly class ListClassificationStoreParameter implements CollectionParam
         private int $pageSize,
         private ?string $classId = null,
         private ?string $searchTerm = null,
+        // only the key/group relation listing reads it; the other listings carry no duplicate rows
+        private bool $distinctKeys = false,
     ) {
     }
 
@@ -63,5 +65,10 @@ final readonly class ListClassificationStoreParameter implements CollectionParam
     public function getSearchTerm(): ?string
     {
         return $this->searchTerm;
+    }
+
+    public function getDistinctKeys(): bool
+    {
+        return $this->distinctKeys;
     }
 }

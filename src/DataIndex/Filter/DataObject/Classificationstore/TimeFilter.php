@@ -29,6 +29,8 @@ use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ColumnFiltersParam
  */
 final class TimeFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     public function __construct(
         private readonly ClassificationStoreFilterValueResolverInterface $filterValueResolver,
         private readonly ClassificationStoreSegmentResolverInterface $segmentResolver
@@ -75,64 +77,45 @@ final class TimeFilter implements FilterInterface
         ClassificationStoreFilterValue $filterValue,
     ): QueryInterface {
 
-        $value = $filterValue->getValue();
+        $this->addClassificationStoreFilters(
+            $query,
+            $filterValue,
+            $column->getKeyWithOutLocale(),
+            $group,
+            $fieldName,
+            $this->buildTimeConditions($fieldName, $filterValue->getValue()),
+            $locale
+        );
 
+        return $query;
+    }
+
+    /**
+     * A closed range is one condition; separate bounds are one each, and conjoin.
+     *
+     * @return list<GDITimeFilter>
+     */
+    private function buildTimeConditions(string $fieldName, string|array $value): array
+    {
         if (isset($value['from'], $value['to'])) {
-
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildTimeFilterModifier(
-                    $fieldName,
-                    $value['from'],
-                    $value['to']
-                ),
-                $locale
-            );
-
-            return $query;
+            return [$this->buildTimeFilterModifier($fieldName, $value['from'], $value['to'])];
         }
 
+        $conditions = [];
+
         if (isset($value['on'])) {
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildTimeFilterModifier(
-                    $fieldName,
-                    null,
-                    null,
-                    $value['on']
-                ),
-                $locale
-            );
+            $conditions[] = $this->buildTimeFilterModifier($fieldName, null, null, $value['on']);
         }
 
         if (isset($value['to'])) {
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildTimeFilterModifier(
-                    $fieldName,
-                    null,
-                    $value['to']
-                ),
-                $locale
-            );
+            $conditions[] = $this->buildTimeFilterModifier($fieldName, null, $value['to']);
         }
 
         if (isset($value['from'])) {
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildTimeFilterModifier(
-                    $fieldName,
-                    $value['from']
-                ),
-                $locale
-            );
+            $conditions[] = $this->buildTimeFilterModifier($fieldName, $value['from']);
         }
 
-        return $query;
+        return $conditions;
     }
 
     private function buildTimeFilterModifier(

@@ -26,16 +26,31 @@ interface KeyGroupRelationRepositoryInterface
     /**
      * Ordered by groupId ASC, then sorter ASC, then id ASC.
      *
+     * With $distinctKeys the listing carries one row per key instead of one per (key, group): the
+     * key's assignment in the lowest-numbered group it is assigned to inside the same scope. The
+     * dedup is a SQL restriction, so LIMIT pages over keys - cutting the page first and
+     * deduplicating afterwards is what splits one key across two pages.
+     *
      * @return KeyGroupRelation[]
      */
     public function getPaginatedKeyGroupRelationByStore(
         int $storeId,
         CollectionParametersInterface $collectionParameters,
         ?array $groupIds = null,
-        ?string $searchTerm = null
+        ?string $searchTerm = null,
+        bool $distinctKeys = false
     ): array;
 
-    public function getCountByStoreId(int $storeId, ?array $groupIds = null, ?string $searchTerm = null): int;
+    /**
+     * The number of rows the matching listing carries, which with $distinctKeys is the number of
+     * distinct keys rather than the number of relations.
+     */
+    public function getCountByStoreId(
+        int $storeId,
+        ?array $groupIds = null,
+        ?string $searchTerm = null,
+        bool $distinctKeys = false
+    ): int;
 
     /**
      * Ordered by sorter ASC, then id ASC.

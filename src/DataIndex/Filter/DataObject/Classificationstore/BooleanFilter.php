@@ -29,6 +29,8 @@ use function is_array;
  */
 final class BooleanFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     public function __construct(
         private readonly ClassificationStoreFilterValueResolverInterface $filterValueResolver,
         private readonly ClassificationStoreSegmentResolverInterface $segmentResolver
@@ -62,14 +64,19 @@ final class BooleanFilter implements FilterInterface
                 throw new InvalidArgumentException('Filter value for this filter must be a array');
             }
 
-            $query->classificationStoreFilter(
+            $this->addClassificationStoreFilters(
+                $query,
+                $filterValue,
                 $column->getKeyWithOutLocale(),
                 $group,
-                new BooleanMultiSelectFilter(
-                    $fieldName,
-                    $filterValue->getValue(),
-                    true
-                ),
+                $fieldName,
+                [
+                    new BooleanMultiSelectFilter(
+                        $fieldName,
+                        $filterValue->getValue(),
+                        true
+                    ),
+                ],
                 $locale
             );
         }

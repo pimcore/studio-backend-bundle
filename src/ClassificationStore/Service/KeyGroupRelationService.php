@@ -59,7 +59,8 @@ final readonly class KeyGroupRelationService implements KeyGroupRelationServiceI
             $parameter->getStoreId(),
             $parameter,
             $allowedGroupIds,
-            $parameter->getSearchTerm()
+            $parameter->getSearchTerm(),
+            $parameter->getDistinctKeys()
         );
 
         // the flag and the title of every key on the page in one statement, never one per relation
@@ -86,10 +87,12 @@ final readonly class KeyGroupRelationService implements KeyGroupRelationServiceI
         }
 
         return new Collection(
+            // the same restriction, so totalItems counts what the pages actually carry
             $this->keyGroupRelationRepository->getCountByStoreId(
                 $parameter->getStoreId(),
                 $allowedGroupIds,
-                $parameter->getSearchTerm()
+                $parameter->getSearchTerm(),
+                $parameter->getDistinctKeys()
             ),
             $hydratedKeyGroupRelations
         );
