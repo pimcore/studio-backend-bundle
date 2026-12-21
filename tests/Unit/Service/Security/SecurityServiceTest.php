@@ -117,6 +117,7 @@ final class SecurityServiceTest extends Unit
     {
         foreach (['save', 'rename', 'settings', 'properties', 'versions', 'delete', 'view', 'unpublish'] as $perm) {
             $securityService = $this->mockSecurityService(true, true, true);
+
             try {
                 $securityService->hasElementPermission(new Asset(), new PimcoreUser(), $perm);
                 $this->fail('Workflow denial ignored for ' . $perm);
