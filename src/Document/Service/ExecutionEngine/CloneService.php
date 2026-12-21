@@ -34,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Document\Service as DocumentService;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\User;
@@ -111,8 +112,10 @@ final readonly class CloneService implements CloneServiceInterface
 
         $this->synchronousProcessingService->enable();
 
-        // A user without publish permission on the target must not create a published copy
-        $unpublishSource = $source->isPublished()
+        // A user without publish permission on the target must not create a published copy.
+        // Document folders are not publishable and keep their published state.
+        $unpublishSource = !$source instanceof DocumentFolder
+            && $source->isPublished()
             && !$parent->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user);
 
         if ($unpublishSource) {

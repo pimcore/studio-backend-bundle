@@ -197,6 +197,64 @@ final class CloneServiceTest extends Unit
     }
 
     /**
+     * @throws Exception
+     */
+    public function testCloneDocumentKeepsPublishedStateOfFolders(): void
+    {
+        $source = new class() extends Folder {
+            /** @var array<int, bool> */
+            public static array $seen = [];
+
+            public static int $setPublishedFalse = 0;
+
+            public bool $flag = true;
+
+            public function isPublished(): bool
+            {
+                return $this->flag;
+            }
+
+            public function setPublished(bool $published): static
+            {
+                if (!$published) {
+                    self::$setPublishedFalse++;
+                }
+                $this->flag = $published;
+
+                return $this;
+            }
+
+            public function getProperties(): array
+            {
+                self::$seen[] = $this->flag;
+
+                return [];
+            }
+        };
+        $source::$seen = [];
+        $source::$setPublishedFalse = 0;
+
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $type === 'create',
+        ]);
+        $lookedUpPath = null;
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDocument($source, $parent, new User(), new CloneData());
+        } catch (Throwable) {
+            // core copy cannot finish without a kernel
+        }
+
+        $this->assertSame(0, $source::$setPublishedFalse, 'A folder must not be unpublished');
+        $this->assertTrue($source->isPublished());
+        foreach ($source::$seen as $flag) {
+            $this->assertTrue($flag, 'The folder copy must keep its published state');
+        }
+    }
+
+    /**
      * @return array<string, array{bool, bool}>
      */
     public function publishStateProvider(): array
