@@ -74,7 +74,7 @@ final class ObjectBrickControllerPermissionTest extends Unit
         $source = '';
         $file = $reflection->getFileName();
         if ($file !== false) {
-            $source = (string) file($file) === '' ? '' : implode('', file($file));
+            $source = (string) file_get_contents($file);
         }
         $hasInlineCheck = str_contains($source, 'denyAccessUnlessGranted');
 
