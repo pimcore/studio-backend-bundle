@@ -163,7 +163,8 @@ final class ClassificationStoreResolver implements
             $element,
             $fieldDefinition,
             $column->getKey(),
-            $context
+            $context,
+            $user
         );
 
         return $this->getColumnData($column, $value, $fieldDefinition->getFieldType());
