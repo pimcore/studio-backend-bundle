@@ -391,7 +391,7 @@ final readonly class DataService implements DataServiceInterface
      */
     private function getImageGalleryExportValue(
         Concrete $dataObject,
-        ImageGalleryDefinition $fieldDefinition,
+        Data $fieldDefinition,
         string $key,
         ?FieldContextData $contextData
     ): string {
@@ -402,7 +402,7 @@ final readonly class DataService implements DataServiceInterface
 
         $images = array_values(array_filter(
             array_map(
-                static fn (mixed $item): ?Asset => $item instanceof HotspotimageData &&
+                static fn (mixed $item) => $item instanceof HotspotimageData &&
                     $item->getImage() instanceof Asset ? $item->getImage() : null,
                 $gallery->getItems()
             )
