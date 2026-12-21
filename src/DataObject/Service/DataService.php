@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 
+use Closure;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\LocalizedFieldsAdapter;
@@ -31,19 +32,46 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\AbstractApiException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Collection\ColumnCollection;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Version\Schema\DataObjectVersion;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
+use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject as DataObjectModel;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\EqualComparisonInterface;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Hotspotimage as HotspotimageDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Image as ImageDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ImageGallery as ImageGalleryDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyObjectRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyRelation;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Relations\AbstractRelations;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\EncryptedField;
+use Pimcore\Model\DataObject\Data\Hotspotimage as HotspotimageData;
+use Pimcore\Model\DataObject\Data\ImageGallery as ImageGalleryData;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
+use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as FieldCollectionData;
+use Pimcore\Model\DataObject\Localizedfield;
+use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData as ObjectBrickData;
+use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\Element\Service as ElementService;
 use Pimcore\Model\Element\ValidationException;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version as DataObjectVersionModel;
+use function array_filter;
 use function array_key_exists;
+use function array_map;
+use function array_values;
+use function count;
+use function implode;
+use function is_iterable;
 
 /**
  * @internal
@@ -58,6 +86,7 @@ final readonly class DataService implements DataServiceInterface
         private DataAdapterServiceInterface $dataAdapterService,
         private InheritanceServiceInterface $inheritanceService,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
+        private SecurityServiceInterface $securityService,
     ) {
     }
 
@@ -179,18 +208,18 @@ final readonly class DataService implements DataServiceInterface
     ): void {
         try {
             $class = $element->getClass();
+            $markingFieldNames = $this->workflowDetailsService->getMarkingFieldNames($element);
             foreach ($editableData as $key => $value) {
                 $fieldDefinition = $class->getFieldDefinition($key);
-                if ($fieldDefinition === null || !array_key_exists($key, $editableData)) {
+                if ($fieldDefinition === null
+                    || !array_key_exists($key, $editableData)
+                    || $this->isReadOnlyField($fieldDefinition, (string)$key, $markingFieldNames)
+                ) {
                     continue;
                 }
 
                 $adapter = $this->dataAdapterService->tryDataAdapter($fieldDefinition->getFieldtype());
-                if ($adapter === null) {
-                    continue;
-                }
-
-                if (!$applyRemoteChanges && $adapter instanceof RemoteStorageDataInterface) {
+                if ($adapter === null || (!$applyRemoteChanges && $adapter instanceof RemoteStorageDataInterface)) {
                     continue;
                 }
 
@@ -273,6 +302,13 @@ final readonly class DataService implements DataServiceInterface
         string $key,
         ?FieldContextData $contextData = null
     ): string {
+        if ($this->isElementReferenceField($fieldDefinition)) {
+            $restrictedValue = $this->getRestrictedExportValue($dataObject, $fieldDefinition, $key, $contextData);
+            if ($restrictedValue !== null) {
+                return $restrictedValue;
+            }
+        }
+
         $adapter = $this->dataAdapterService->tryDataAdapter($fieldDefinition->getFieldType());
         if ($adapter instanceof DataExportInterface) {
             return $adapter->getExportData($dataObject, $fieldDefinition, $key, $contextData);
@@ -286,6 +322,150 @@ final readonly class DataService implements DataServiceInterface
             $dataObject,
             $contextData ? $contextData->getLegacyParameters() : []
         );
+    }
+
+    private function isElementReferenceField(Data $fieldDefinition): bool
+    {
+        return $fieldDefinition instanceof AbstractRelations ||
+            $fieldDefinition instanceof ImageDefinition ||
+            $fieldDefinition instanceof HotspotimageDefinition ||
+            $fieldDefinition instanceof ImageGalleryDefinition;
+    }
+
+    /**
+     * GHSA-pg5f-74vr-w237: an export must not reveal the path of a referenced element the user may not view.
+     * The user is the one of the context data, else the current security user; without any user these targets
+     * are left out. Returns null when every referenced element is viewable, so the regular export is used.
+     *
+     * @throws Exception
+     */
+    private function getRestrictedExportValue(
+        Concrete $dataObject,
+        Data $fieldDefinition,
+        string $key,
+        ?FieldContextData $contextData
+    ): ?string {
+        $targets = $this->getReferencedElements(
+            $this->getExportRawValue($dataObject, $fieldDefinition, $key, $contextData)
+        );
+        if ($targets === []) {
+            return null;
+        }
+
+        $user = $this->getExportUser($contextData?->getUser());
+        $viewableTargets = array_values(array_filter(
+            $targets,
+            static fn (ElementInterface $target): bool => $user instanceof User &&
+                $target->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
+        ));
+
+        if (count($viewableTargets) === count($targets)) {
+            return null;
+        }
+
+        return match (true) {
+            $fieldDefinition instanceof ImageGalleryDefinition => implode(', ', array_map(
+                static fn (ElementInterface $target): string => $target instanceof Asset
+                    ? $target->getFrontendFullPath()
+                    : $target->getRealFullPath(),
+                $viewableTargets
+            )),
+            $fieldDefinition instanceof ManyToManyObjectRelation => implode(',', array_map(
+                static fn (ElementInterface $target): string => $target->getRealFullPath(),
+                $viewableTargets
+            )),
+            $fieldDefinition instanceof ManyToManyRelation => implode(',', array_map(
+                static fn (ElementInterface $target): string => ElementService::getElementType($target) .
+                    ':' . $target->getRealFullPath(),
+                $viewableTargets
+            )),
+            // single target fields (many-to-one, image, hotspot image) and unknown relation types
+            default => '',
+        };
+    }
+
+    /**
+     * Loads the field value the same way the core CSV export does.
+     *
+     * @throws Exception
+     */
+    private function getExportRawValue(
+        Concrete $dataObject,
+        Data $fieldDefinition,
+        string $key,
+        ?FieldContextData $contextData
+    ): mixed {
+        $container = $contextData?->getContextObject() ?? $dataObject;
+        if (
+            !$container instanceof Concrete &&
+            !$container instanceof Localizedfield &&
+            !$container instanceof FieldCollectionData &&
+            !$container instanceof ObjectBrickData
+        ) {
+            return $this->getValidFieldValue($dataObject, $key, $contextData);
+        }
+
+        $loader = Closure::bind(
+            static fn (Data $definition, object $object, array $params): mixed =>
+                $definition->getDataFromObjectParam($object, $params),
+            null,
+            Data::class
+        );
+
+        $value = $loader($fieldDefinition, $container, $contextData?->getLegacyParameters() ?? []);
+
+        // the delegate of an encrypted field may receive the encrypted wrapper as injected data
+        return $value instanceof EncryptedField ? $value->getPlain() : $value;
+    }
+
+    /**
+     * @return list<ElementInterface>
+     */
+    private function getReferencedElements(mixed $value): array
+    {
+        if ($value instanceof ElementInterface) {
+            return [$value];
+        }
+
+        if ($value instanceof HotspotimageData) {
+            return $this->getReferencedElements($value->getImage());
+        }
+
+        if ($value instanceof ImageGalleryData) {
+            $value = $value->getItems();
+        }
+
+        if (!is_iterable($value)) {
+            return [];
+        }
+
+        $elements = [];
+        foreach ($value as $item) {
+            $element = match (true) {
+                $item instanceof ElementMetadata => $item->getElement(),
+                $item instanceof ObjectMetadata => $item->getObject(),
+                $item instanceof HotspotimageData => $item->getImage(),
+                default => $item,
+            };
+            if ($element instanceof ElementInterface) {
+                $elements[] = $element;
+            }
+        }
+
+        return $elements;
+    }
+
+    private function getExportUser(?UserInterface $user): ?UserInterface
+    {
+        if ($user !== null) {
+            return $user;
+        }
+
+        try {
+            return $this->securityService->getCurrentUser();
+        } catch (UserNotFoundException) {
+            return null;
+        }
     }
 
     private function removeEmptyValues(array $previewFields): array
