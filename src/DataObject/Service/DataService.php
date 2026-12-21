@@ -401,11 +401,6 @@ final readonly class DataService implements DataServiceInterface
         string $key,
         ?FieldContextData $contextData
     ): mixed {
-        $injected = $contextData?->getLegacyParameters()['injectedData'] ?? null;
-        if ($injected instanceof EncryptedField) {
-            return $injected->getPlain();
-        }
-
         $container = $contextData?->getContextObject() ?? $dataObject;
         if (
             !$container instanceof Concrete &&
@@ -423,7 +418,10 @@ final readonly class DataService implements DataServiceInterface
             Data::class
         );
 
-        return $loader($fieldDefinition, $container, $contextData?->getLegacyParameters() ?? []);
+        $value = $loader($fieldDefinition, $container, $contextData?->getLegacyParameters() ?? []);
+
+        // the delegate of an encrypted field receives the encrypted wrapper as injected data
+        return $value instanceof EncryptedField ? $value->getPlain() : $value;
     }
 
     /**
