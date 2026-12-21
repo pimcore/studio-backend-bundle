@@ -116,6 +116,8 @@ final readonly class CloneService implements CloneServiceInterface
             && !$parent->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user);
 
         if ($unpublishSource) {
+            // do not mutate the (cached) live source object
+            $source = clone $source;
             $source->setPublished(false);
         }
 
@@ -134,10 +136,6 @@ final readonly class CloneService implements CloneServiceInterface
                 message: sprintf('Failed to clone document: %s', $exception->getMessage()),
                 previous: $exception
             );
-        } finally {
-            if ($unpublishSource) {
-                $source->setPublished(true);
-            }
         }
 
         return $document;

@@ -117,20 +117,16 @@ final readonly class CloneService implements CloneServiceInterface
             && !$parent->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user);
 
         if ($unpublishSource) {
+            // do not mutate the (cached) live source object
+            $source = clone $source;
             $source->setPublished(false);
         }
 
-        try {
-            /** @var User $user */
-            $dataObject = (new DataObjectService($user))->copyAsChild(
-                $parent,
-                $source,
-            );
-        } finally {
-            if ($unpublishSource) {
-                $source->setPublished(true);
-            }
-        }
+        /** @var User $user */
+        $dataObject = (new DataObjectService($user))->copyAsChild(
+            $parent,
+            $source,
+        );
 
         if (!$dataObject instanceof DataObject) {
             throw new ElementSavingFailedException($source->getId(), 'Failed to clone data object');
