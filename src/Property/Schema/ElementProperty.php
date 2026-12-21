@@ -31,8 +31,7 @@ final class ElementProperty implements AdditionalAttributesInterface
         #[Property(description: 'key', type: 'string', example: 'key_of_the_property')]
         private readonly string $key,
         #[Property(
-            description: 'data; for document/asset/object properties an object with id, key/filename, path, ' .
-            'fullPath, type and hasViewAccess. Without view access only the id is filled.',
+            description: 'data; for element types: id, key, path, fullPath, type, hasViewAccess (only id if no view)',
             type: 'mixed',
             example: '123',
             nullable: true
