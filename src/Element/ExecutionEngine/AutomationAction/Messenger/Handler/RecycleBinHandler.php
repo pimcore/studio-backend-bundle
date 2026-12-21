@@ -105,8 +105,8 @@ final class RecycleBinHandler extends AbstractHandler
 
     protected function configureStep(): void
     {
-        // Jobs created before the children were passed to this step have no list.
-        $this->stepConfiguration->setDefault(StepConfig::ITEMS_TO_DELETE->value, []);
+        // Required: a job without the list (created before it was passed) fails instead of skipping the children.
+        $this->stepConfiguration->setRequired(StepConfig::ITEMS_TO_DELETE->value);
         $this->stepConfiguration->setAllowedTypes(
             StepConfig::ITEMS_TO_DELETE->value,
             StepConfig::CONFIG_TYPE_ARRAY->value
