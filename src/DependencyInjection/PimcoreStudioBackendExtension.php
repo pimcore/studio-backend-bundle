@@ -64,12 +64,14 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Authenticator\Mcp\PatAuthenticat
 use Pimcore\Bundle\StudioBackendBundle\Security\EntryPoint\McpAuthenticationEntryPoint;
 use Pimcore\Bundle\StudioBackendBundle\Security\TwoFactor\UserCondition;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingsStoreCopyProvider;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Service\AdminLanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Twig\Initializers\SandboxExtensionInitializerInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\KeyBindingServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\MailServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserLoginServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Config\ConfigKeyMapper;
+use Pimcore\Config\SettingsStoreCopy\ConfigProviderInterface;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\Extension;
@@ -77,6 +79,7 @@ use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
+use function interface_exists;
 use function sprintf;
 
 /**
@@ -371,6 +374,8 @@ class PimcoreStudioBackendExtension extends Extension implements PrependExtensio
             '$locationAwareConfigRepository' => null,
         ]);
 
+        $this->configureSettingsStoreCopyProvider($config, $container);
+
         $container->getDefinition(McpServerConfigRepositoryInterface::class)
             ->setArgument('$serverConfigurations', $config[Configuration::MCP_SERVERS_NODE])
             ->setArgument('$storageConfig', $config['config_location'][Configuration::MCP_SERVERS_NODE]);
@@ -612,6 +617,23 @@ class PimcoreStudioBackendExtension extends Extension implements PrependExtensio
         foreach ($configs as $config) {
             $configLoader->load($config);
         }
+    }
+
+    /**
+     * The command that copies settings into the settings store (pimcore:config:copy-to-settings-store)
+     * is not part of every supported pimcore/pimcore version. Without it, the admin settings are simply
+     * not offered to it.
+     */
+    private function configureSettingsStoreCopyProvider(array $config, ContainerBuilder $container): void
+    {
+        if (!interface_exists(ConfigProviderInterface::class)) {
+            $container->removeDefinition(SettingsStoreCopyProvider::class);
+
+            return;
+        }
+
+        $container->getDefinition(SettingsStoreCopyProvider::class)
+            ->setArgument('$adminSettings', $config[Configuration::ADMIN_SETTINGS_NODE]);
     }
 
     private function populateTwigSandboxExtension(array $config, ContainerBuilder $container): void
