@@ -28,7 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Hydrator\RecycleBinHydratorInt
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Repository\RecycleBinRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\JobServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RecycleBinService;
-use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\StoredElementValidator;
+use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\StoredElementService;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Document\Listing as DocumentListing;
@@ -364,7 +364,7 @@ final class RecycleBinServiceTest extends Unit
             $repository ?? $this->makeEmpty(RecycleBinRepositoryInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
             $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
-            new StoredElementValidator($elementService ?? $this->makeEmpty(ElementServiceInterface::class)),
+            new StoredElementService($elementService ?? $this->makeEmpty(ElementServiceInterface::class)),
         );
     }
 }

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service;
 
-use Error;
 use Exception;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\SynchronousProcessingServiceInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
@@ -40,8 +39,6 @@ use Pimcore\Model\Element\Recyclebin as ElementRecycleBin;
 use Pimcore\Model\Element\Recyclebin\Item;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
-use Pimcore\Tool\Serialize;
-use Pimcore\Tool\Storage;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function count;
 
@@ -59,7 +56,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         private RecycleBinRepositoryInterface $recycleBinRepository,
         private SynchronousProcessingServiceInterface $synchronousProcessing,
         private SecurityServiceInterface $securityService,
-        private StoredElementValidatorInterface $storedElementValidator
+        private StoredElementServiceInterface $storedElementService
     ) {
     }
 
@@ -133,9 +130,9 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
             throw new NotFoundException('recycle bin item', $id);
         }
 
-        $storedElement = $this->getStoredElement($item);
+        $storedElement = $this->storedElementService->getStoredElement($item);
         $this->validateParentPermission($storedElement, $user);
-        $this->storedElementValidator->validateNoLongerExists($id, $item->getType(), $storedElement);
+        $this->storedElementService->validateNoLongerExists($id, $item, $storedElement);
 
         try {
             $this->synchronousProcessing->enable();
@@ -184,40 +181,6 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         }
 
         $this->securityService->hasElementPermission($parent, $user, ElementPermissions::PUBLISH_PERMISSION);
-    }
-
-    /**
-     * @throws EnvironmentException
-     */
-    private function getStoredElement(Item $item): ElementInterface
-    {
-        try {
-            return $item->getElement();
-        } catch (Error) {
-            // Not populated when the item is loaded by id (uninitialized property); read it from storage instead.
-        }
-
-        try {
-            $element = Serialize::unserialize(
-                Storage::get('recycle_bin')->read($item->getStorageFile()),
-                true
-            );
-        } catch (Exception $e) {
-            throw new EnvironmentException(
-                $e->getMessage(),
-                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value,
-                $e
-            );
-        }
-
-        if (!$element instanceof ElementInterface) {
-            throw new EnvironmentException(
-                'Could not load the stored element of recycle bin item ' . $item->getId(),
-                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value
-            );
-        }
-
-        return $element;
     }
 
     private function getHydratedItem(Item $item): RecycleBin

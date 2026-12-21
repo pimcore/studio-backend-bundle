@@ -15,17 +15,25 @@ namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service;
 
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\Element\Recyclebin\Item;
 
 /**
  * @internal
  */
-interface StoredElementValidatorInterface
+interface StoredElementServiceInterface
 {
+    /**
+     * The element stored in a recycle bin item.
+     *
+     * @throws EnvironmentException
+     */
+    public function getStoredElement(Item $item): ElementInterface;
+
     /**
      * Core restores the stored elements with their original IDs. If one of them still exists, the restore would
      * overwrite (and rename) the live element instead of bringing back a deleted one, so it is refused.
      *
      * @throws EnvironmentException
      */
-    public function validateNoLongerExists(int $itemId, string $elementType, ElementInterface $element): void;
+    public function validateNoLongerExists(int $itemId, Item $item, ElementInterface $element): void;
 }

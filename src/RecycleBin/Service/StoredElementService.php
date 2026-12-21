@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service;
 
+use Error;
+use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -22,12 +24,15 @@ use Pimcore\Model\DataObject;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\Element\Recyclebin\Item;
+use Pimcore\Tool\Serialize;
+use Pimcore\Tool\Storage;
 use function sprintf;
 
 /**
  * @internal
  */
-final readonly class StoredElementValidator implements StoredElementValidatorInterface
+final readonly class StoredElementService implements StoredElementServiceInterface
 {
     public function __construct(
         private ElementServiceInterface $elementService
@@ -37,10 +42,44 @@ final readonly class StoredElementValidator implements StoredElementValidatorInt
     /**
      * {@inheritdoc}
      */
-    public function validateNoLongerExists(int $itemId, string $elementType, ElementInterface $element): void
+    public function getStoredElement(Item $item): ElementInterface
+    {
+        try {
+            return $item->getElement();
+        } catch (Error) {
+            // Not populated when the item is loaded by id (uninitialized property); read it from storage instead.
+        }
+
+        try {
+            $element = Serialize::unserialize(
+                Storage::get('recycle_bin')->read($item->getStorageFile()),
+                true
+            );
+        } catch (Exception $e) {
+            throw new EnvironmentException(
+                $e->getMessage(),
+                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value,
+                $e
+            );
+        }
+
+        if (!$element instanceof ElementInterface) {
+            throw new EnvironmentException(
+                'Could not load the stored element of recycle bin item ' . $item->getId(),
+                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value
+            );
+        }
+
+        return $element;
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function validateNoLongerExists(int $itemId, Item $item, ElementInterface $element): void
     {
         $elementId = $element->getId();
-        if ($elementId !== null && $this->elementExists($elementType, $elementId)) {
+        if ($elementId !== null && $this->elementExists($item->getType(), $elementId)) {
             throw new EnvironmentException(
                 sprintf(
                     'Recycle bin item %s cannot be restored, because element %s still exists',
@@ -52,7 +91,7 @@ final readonly class StoredElementValidator implements StoredElementValidatorInt
         }
 
         foreach ($this->getStoredChildren($element) as $child) {
-            $this->validateNoLongerExists($itemId, $elementType, $child);
+            $this->validateNoLongerExists($itemId, $item, $child);
         }
     }
 
