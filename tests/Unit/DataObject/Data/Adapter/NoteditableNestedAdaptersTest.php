@@ -18,6 +18,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\FieldCollection\Defini
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\Objectbrick\DefinitionResolverInterface as BrickResolver;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\FieldCollectionsAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ObjectBricksAdapter;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
@@ -25,6 +26,8 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInte
 use Pimcore\Cache\RuntimeCache;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Fieldcollection;
+use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as CollectionItem;
 use Pimcore\Model\DataObject\Fieldcollection\Definition as FieldCollectionDefinition;
 use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData;
 use Pimcore\Model\DataObject\Objectbrick\Definition as BrickDefinition;
@@ -73,6 +76,46 @@ final class NoteditableNestedAdaptersTest extends Unit
         );
 
         $this->assertArrayNotHasKey('locked', $result);
+        $this->assertSame('written', $result['free']);
+    }
+
+    public function testFieldCollectionKeepsStoredNoteditableChildWhenOmittedFromPayload(): void
+    {
+        $definition = new FieldCollectionDefinition();
+        $definition->setKey(self::KEY);
+        $definition->addFieldDefinition('locked', $this->field(true, 'locked'));
+        $definition->addFieldDefinition('free', $this->field(false, 'free'));
+        RuntimeCache::set('fieldcollection_' . self::KEY, $definition);
+
+        $existingItem = $this->makeEmpty(CollectionItem::class, [
+            'getIndex' => 0,
+            'getType' => self::KEY,
+            'get' => 'stored',
+        ]);
+        $newItem = $this->makeEmpty(CollectionItem::class, ['getIndex' => 0, 'getType' => self::KEY]);
+        $collection = $this->makeEmpty(Fieldcollection::class, ['get' => $existingItem]);
+        $element = $this->makeEmpty(Concrete::class, ['getValueForFieldName' => $collection]);
+        $fieldDefinition = $this->makeEmpty(Data::class, ['getName' => 'items']);
+
+        $adapter = new FieldCollectionsAdapter(
+            $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $this->setter()]),
+            $this->makeEmpty(DataServiceInterface::class),
+            $this->makeEmpty(FcResolver::class),
+            new Factory(),
+        );
+
+        $method = new ReflectionMethod(FieldCollectionsAdapter::class, 'processCollectionRaw');
+        $result = $method->invoke(
+            $adapter,
+            $element,
+            $this->makeEmpty(UserInterface::class),
+            $fieldDefinition,
+            ['type' => self::KEY, 'data' => ['free' => 'y']],
+            true,
+            new FieldContextData($newItem, null),
+        );
+
+        $this->assertSame('stored', $result['locked']);
         $this->assertSame('written', $result['free']);
     }
 
