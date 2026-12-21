@@ -69,9 +69,9 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
             $elementParameters->getId(),
             $user
         );
+        $this->validateDeletePermission($element, $user);
         if (!$this->elementService->hasElementChildren($element)) {
-            $this->addElementToRecycleBin($element, $user);
-            $this->deleteParentElement($element, $user);
+            $this->deleteParentElementWithRecycleBin($element, $user);
 
             return null;
         }
@@ -132,16 +132,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         ElementInterface $element,
         UserInterface $user
     ): void {
-        $event = $this->getDeleteEvent($element);
-        $this->eventDispatcher->dispatch($event, $event::EVENT_NAME);
-
-        if (!$event->getDeletionAllowed()) {
-            throw new ElementDeletionFailedException(
-                $event->getElement()->getId(),
-                $event->getReason()
-            );
-        }
-
+        $this->assertDeletionAllowedByEvent($element);
         $this->deleteElement($element, $user);
     }
 
@@ -153,21 +144,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         UserInterface $user,
         bool $skipChildrenCheck = false
     ): void {
-
-        /** @var User $user because of the core method */
-        if (!$element->isAllowed(ElementPermissions::DELETE_PERMISSION, $user)) {
-            throw new ForbiddenException(
-                sprintf(
-                    'Missing %s permission on target element %s',
-                    ElementPermissions::DELETE_PERMISSION,
-                    $element->getId()
-                )
-            );
-        }
-
-        if ($element->isLocked()) {
-            throw new ForbiddenException(sprintf('Element %s is locked', $element->getId()));
-        }
+        $this->validateDeletePermission($element, $user);
 
         if (!$skipChildrenCheck && $this->elementService->hasElementChildren($element)) {
             throw new EnvironmentException('Element has existing children');
@@ -189,10 +166,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         ElementInterface $element,
         UserInterface $user
     ): void {
-        $bin = new Item();
-        $bin->setElement($element);
-        /** @var User $user because of the core method */
-        $bin->save($user);
+        $this->saveRecycleBinItem($element, $user);
     }
 
     public function getElementDeleteInfo(
@@ -206,10 +180,89 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         );
     }
 
+    /**
+     * Must run before a recycle bin item is written, so a refused delete leaves no snapshot of a live element.
+     *
+     * @throws ForbiddenException
+     */
+    private function validateDeletePermission(ElementInterface $element, UserInterface $user): void
+    {
+        /** @var User $user because of the core method */
+        if (!$element->isAllowed(ElementPermissions::DELETE_PERMISSION, $user)) {
+            throw new ForbiddenException(
+                sprintf(
+                    'Missing %s permission on target element %s',
+                    ElementPermissions::DELETE_PERMISSION,
+                    $element->getId()
+                )
+            );
+        }
+
+        if ($element->isLocked()) {
+            throw new ForbiddenException(sprintf('Element %s is locked', $element->getId()));
+        }
+    }
+
     private function deleteElementWithRecycleBin(ElementInterface $element, UserInterface $user): void
     {
-        $this->addElementToRecycleBin($element, $user);
-        $this->deleteParentElement($element, $user);
+        $this->validateDeletePermission($element, $user);
+        $this->deleteParentElementWithRecycleBin($element, $user);
+    }
+
+    /**
+     * Writes the snapshot and removes it again if the deletion is refused (e.g. vetoed by a delete event),
+     * so a refused delete leaves no recycle bin item of a live element.
+     */
+    private function deleteParentElementWithRecycleBin(ElementInterface $element, UserInterface $user): void
+    {
+        // A vetoed delete must surface before the snapshot is written.
+        $this->assertDeletionAllowedByEvent($element);
+        $this->deleteWithRecycleBin($element, $user);
+    }
+
+    /**
+     * Writes the snapshot and removes it again if the deletion fails, so no recycle bin item of a live element stays.
+     */
+    private function deleteWithRecycleBin(ElementInterface $element, UserInterface $user): void
+    {
+        $this->validateDeletePermission($element, $user);
+        $bin = $this->saveRecycleBinItem($element, $user);
+
+        try {
+            $this->deleteElement($element, $user);
+        } catch (Exception $exception) {
+            $bin->delete();
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Dispatches the element's delete event; a subscriber may veto the deletion.
+     *
+     * @throws ElementDeletionFailedException
+     */
+    private function assertDeletionAllowedByEvent(ElementInterface $element): void
+    {
+        $event = $this->getDeleteEvent($element);
+        $this->eventDispatcher->dispatch($event, $event::EVENT_NAME);
+
+        if (!$event->getDeletionAllowed()) {
+            throw new ElementDeletionFailedException(
+                $event->getElement()->getId(),
+                $event->getReason()
+            );
+        }
+    }
+
+    private function saveRecycleBinItem(ElementInterface $element, UserInterface $user): Item
+    {
+        $bin = new Item();
+        $bin->setElement($element);
+        /** @var User $user because of the core method */
+        $bin->save($user);
+
+        return $bin;
     }
 
     private function deleteElementWithChildren(
@@ -220,8 +273,17 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         $childrenIds = $this->elementSearchService->getElementChildrenIds($parentElement, 'desc');
         $useRecycleBin = count($childrenIds) <= $this->recycleBinThreshold;
 
+        // The parent is checked before any child is touched, its delete-event veto included.
+        $this->validateDeletePermission($parentElement, $user);
+        $this->assertDeletionAllowedByEvent($parentElement);
         $this->deleteChildElements($childrenIds, $elementType, $user, $useRecycleBin);
-        $this->deleteParentElementConditionally($parentElement, $user, $useRecycleBin);
+
+        if ($useRecycleBin) {
+            $this->deleteWithRecycleBin($parentElement, $user);
+
+            return;
+        }
+        $this->deleteElement($parentElement, $user);
     }
 
     private function deleteChildElements(
@@ -238,22 +300,13 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
             }
 
             if ($useRecycleBin) {
-                $this->addElementToRecycleBin($element, $user);
+                $this->deleteWithRecycleBin($element, $user);
+
+                continue;
             }
 
             $this->deleteElement($element, $user);
         }
-    }
-
-    private function deleteParentElementConditionally(
-        ElementInterface $parentElement,
-        UserInterface $user,
-        bool $useRecycleBin
-    ): void {
-        if ($useRecycleBin) {
-            $this->addElementToRecycleBin($parentElement, $user);
-        }
-        $this->deleteParentElement($parentElement, $user);
     }
 
     /**

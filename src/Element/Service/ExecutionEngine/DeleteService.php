@@ -57,7 +57,8 @@ final readonly class DeleteService implements DeleteServiceInterface
                 JobSteps::ELEMENT_RECYCLING->value,
                 RecycleBinMessage::class,
                 '',
-                []
+                // The recycle-bin step checks the children before it writes the snapshot.
+                [StepConfig::ITEMS_TO_DELETE->value => $childrenIds]
             );
         }
 
