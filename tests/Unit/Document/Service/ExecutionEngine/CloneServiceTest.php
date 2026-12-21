@@ -29,6 +29,7 @@ use Pimcore\Model\Document\Page;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Throwable;
+use function spl_object_id;
 
 /**
  * @internal
@@ -101,28 +102,44 @@ final class CloneServiceTest extends Unit
      *
      * @throws Exception
      */
-    public function testCloneDocumentPublishStateDuringCopy(bool $canPublish, bool $expectedDuringCopy, bool $expectSetPublished): void
+    public function testCloneDocumentNeverChangesTheLiveSource(bool $canPublish, bool $expectUnpublishedCopy): void
     {
-        $published = true;
-        $publishedDuringCopy = null;
-        $setCalls = 0;
-        $source = null;
-        $source = $this->makeEmpty(Page::class, [
-            'isPublished' => static function () use (&$published): bool {
-                return $published;
-            },
-            'setPublished' => static function (bool $value) use (&$published, &$setCalls, &$source) {
-                $setCalls++;
-                $published = $value;
+        $source = new class() extends Page {
+            /** @var array<int, array{bool, bool}> */
+            public static array $seen = [];
 
-                return $source;
-            },
-            'getProperties' => static function () use (&$published, &$publishedDuringCopy): array {
-                $publishedDuringCopy ??= $published;
+            public static int $originalId = 0;
+
+            public static int $setOnOriginal = 0;
+
+            public bool $flag = true;
+
+            public function isPublished(): bool
+            {
+                return $this->flag;
+            }
+
+            public function setPublished(bool $published): static
+            {
+                if (spl_object_id($this) === self::$originalId) {
+                    self::$setOnOriginal++;
+                }
+                $this->flag = $published;
+
+                return $this;
+            }
+
+            public function getProperties(): array
+            {
+                self::$seen[] = [spl_object_id($this) === self::$originalId, $this->flag];
 
                 return [];
-            },
-        ]);
+            }
+        };
+        $source::$seen = [];
+        $source::$setOnOriginal = 0;
+        $source::$originalId = spl_object_id($source);
+
         $parent = $this->makeEmpty(Folder::class, [
             'getId' => 5,
             'isAllowed' => static fn (string $type, $u = null): bool => $type === 'create' || $canPublish,
@@ -136,19 +153,31 @@ final class CloneServiceTest extends Unit
             // core copy cannot finish without a kernel; only the state around it matters
         }
 
-        $this->assertSame($expectedDuringCopy, $publishedDuringCopy);
-        $this->assertTrue($published, 'The source must stay published');
-        $this->assertSame($expectSetPublished, $setCalls > 0);
+        foreach ($source::$seen as [$isOriginal, $flag]) {
+            if ($isOriginal) {
+                $this->assertTrue($flag, 'The live source must never appear unpublished');
+            }
+        }
+        $this->assertTrue($source->isPublished(), 'The source must stay published');
+        $this->assertSame(0, $source::$setOnOriginal, 'The live source must not be modified');
+
+        if ($expectUnpublishedCopy) {
+            $copies = array_filter($source::$seen, static fn (array $e): bool => !$e[0]);
+            $this->assertNotEmpty($copies, 'The copy must be handed to the core copy');
+            foreach ($copies as [, $flag]) {
+                $this->assertFalse($flag, 'The copy must be unpublished');
+            }
+        }
     }
 
     /**
-     * @return array<string, array{bool, bool, bool}>
+     * @return array<string, array{bool, bool}>
      */
     public function publishStateProvider(): array
     {
         return [
-            'user without publish' => [false, false, true],
-            'user with publish' => [true, true, false],
+            'user without publish' => [false, true],
+            'user with publish' => [true, false],
         ];
     }
 
