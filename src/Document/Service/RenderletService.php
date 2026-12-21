@@ -17,8 +17,11 @@ use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Document\MappedParameter\RenderletParameter;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ReflectionException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
+use Pimcore\Controller\Config\ControllerDataProvider;
 use Pimcore\Document\Editable\EditableHandler;
 use Pimcore\Event\DocumentEvents;
 use Pimcore\Localization\LocaleServiceInterface;
@@ -30,13 +33,22 @@ use Symfony\Cmf\Bundle\RoutingBundle\Routing\DynamicRouter;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use Symfony\Component\HttpFoundation\Response;
+use function in_array;
+use function ltrim;
+use function preg_match;
 use function sprintf;
+use function str_starts_with;
+use function trim;
 
 /**
  * @internal
  */
 final readonly class RenderletService implements RenderletServiceInterface
 {
+    private const STUDIO_NAMESPACE = 'Pimcore\\Bundle\\StudioBackendBundle\\';
+
+    private const CONTROLLER_NOT_ALLOWED = 'Renderlet controller is not allowed.';
+
     public function __construct(
         private ActionRenderer $actionRenderer,
         private EditableHandler $editableHandler,
@@ -44,6 +56,7 @@ final readonly class RenderletService implements RenderletServiceInterface
         private EventDispatcherInterface $eventDispatcher,
         private LocaleServiceInterface $localeService,
         private SecurityServiceInterface $securityService,
+        private ControllerDataProvider $controllerDataProvider,
     ) {
     }
 
@@ -59,6 +72,8 @@ final readonly class RenderletService implements RenderletServiceInterface
             $user
         );
 
+        $controller = $this->getAllowedController($parameter->getController());
+
         $this->dispatchEvent($requestParameters, $element);
 
         $attributes = $this->getAttributes($parameter, $user);
@@ -69,7 +84,7 @@ final readonly class RenderletService implements RenderletServiceInterface
 
         try {
             $result = $this->editableHandler->renderAction(
-                $parameter->getController(),
+                $controller,
                 $attributes,
                 $this->cleanupRequestParameters($requestParameters)
             );
@@ -90,6 +105,38 @@ final readonly class RenderletService implements RenderletServiceInterface
         }
 
         return $result;
+    }
+
+    /**
+     * Only controllers that can be selected for documents (app/bundle controllers with *Action methods)
+     * may be rendered as renderlet. Studio API controllers are never allowed.
+     *
+     * @throws ForbiddenException
+     * @throws ReflectionException
+     */
+    private function getAllowedController(string $controller): string
+    {
+        $controller = ltrim(trim($controller), '\\');
+
+        if (preg_match('/^[^:\s]+::[A-Za-z_]\w*$/', $controller) !== 1) {
+            throw new ForbiddenException(self::CONTROLLER_NOT_ALLOWED);
+        }
+
+        if (str_starts_with($controller, self::STUDIO_NAMESPACE)) {
+            throw new ForbiddenException(self::CONTROLLER_NOT_ALLOWED);
+        }
+
+        try {
+            $allowedControllers = $this->controllerDataProvider->getControllerReferences();
+        } catch (Exception $exception) {
+            throw new ReflectionException($exception->getMessage(), $exception);
+        }
+
+        if (!in_array($controller, $allowedControllers, true)) {
+            throw new ForbiddenException(self::CONTROLLER_NOT_ALLOWED);
+        }
+
+        return $controller;
     }
 
     private function dispatchEvent(array $requestParameters, ElementInterface $element): void

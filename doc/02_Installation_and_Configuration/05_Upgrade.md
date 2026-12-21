@@ -31,6 +31,10 @@ The following steps are necessary during updating to newer versions.
   not view. For data objects this applies to relation, reverse relation, advanced relation, image, hotspot image and
   image gallery fields: such targets are left out of the cell. For assets, custom metadata columns of type object,
   document and asset are exported empty for such targets. Targets the user may view are exported as before.
+- [Documents] Security: the renderlet endpoint (`GET /documents/renderlet/render`) only renders controllers that can be
+  selected as document controllers (public `*Action` methods of app/bundle controllers outside the `Pimcore`,
+  `Symfony`, `Doctrine` and `Sensio` namespaces, in `Class::method` or `service.id::method` notation). Other
+  controllers, including all Studio API controllers, are rejected with `403`.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
