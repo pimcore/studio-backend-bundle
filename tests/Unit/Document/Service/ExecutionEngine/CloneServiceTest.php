@@ -136,6 +136,8 @@ final class CloneServiceTest extends Unit
                 return [];
             }
         };
+        // preset so core's getEditables() does not need a database/kernel
+        $source->setEditables([]);
         $source::$seen = [];
         $source::$setOnOriginal = 0;
         $source::$originalId = spl_object_id($source);
