@@ -25,6 +25,10 @@ The following steps are necessary during updating to newer versions.
 - [GDPR] Changed: the GDPR export of Pimcore users (`providerKey=pimcore_users`) does not contain the
   `passwordRecoveryToken` field any more, and `twoFactorAuthentication` only contains `enabled`, `required` and `type`.
   Non-admin users no longer find or export administrators through this provider (the export returns `403`).
+- [Documents] Security: the renderlet endpoint (`GET /documents/renderlet/render`) only renders controllers that can be
+  selected as document controllers (public `*Action` methods of app/bundle controllers outside the `Pimcore`,
+  `Symfony`, `Doctrine` and `Sensio` namespaces, in `Class::method` or `service.id::method` notation). Other
+  controllers, including all Studio API controllers, are rejected with `403`.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
