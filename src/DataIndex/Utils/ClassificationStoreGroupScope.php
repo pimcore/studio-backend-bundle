@@ -29,6 +29,5 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils;
 enum ClassificationStoreGroupScope: string
 {
     case ANY = 'any';
-
     case ALL = 'all';
 }
