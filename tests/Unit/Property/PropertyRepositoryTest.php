@@ -37,6 +37,7 @@ final class PropertyRepositoryTest extends Unit
         $repository = $this->getRepository(true);
 
         $this->expectException(ForbiddenException::class);
+
         try {
             $repository->updateElementProperties($document, $this->payload('document', 7));
         } finally {
