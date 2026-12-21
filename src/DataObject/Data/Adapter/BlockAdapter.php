@@ -177,6 +177,15 @@ final readonly class BlockAdapter implements
                 continue;
             }
 
+            if ($fd->getNoteditable()) {
+                $existingValue = $this->getExistingBlockValue($element, $fieldDefinition, $index, $elementName);
+                if ($existingValue instanceof BlockElement) {
+                    $resultElement[$elementName] = $existingValue;
+                }
+
+                continue;
+            }
+
             $value = $this->createBlockElement(
                 $adapter,
                 $element,
@@ -195,6 +204,25 @@ final readonly class BlockAdapter implements
         }
 
         return $resultElement;
+    }
+
+    /**
+     * Read-only block children are not written; the stored value of the same block item is kept.
+     */
+    private function getExistingBlockValue(
+        Concrete $element,
+        Block $fieldDefinition,
+        int $index,
+        string $elementName
+    ): ?BlockElement {
+        $existing = $element->get($fieldDefinition->getName());
+        if (!is_array($existing) || !is_array($existing[$index] ?? null)) {
+            return null;
+        }
+
+        $existingElement = $existing[$index][$elementName] ?? null;
+
+        return $existingElement instanceof BlockElement ? $existingElement : null;
     }
 
     /**
