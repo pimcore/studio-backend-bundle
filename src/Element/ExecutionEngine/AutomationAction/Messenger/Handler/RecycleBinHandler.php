@@ -26,7 +26,9 @@ use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\PublishServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\UserTopicServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Element\ElementDescriptor;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
+use Pimcore\Model\UserInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use function ucfirst;
 
@@ -76,28 +78,12 @@ final class RecycleBinHandler extends AbstractHandler
             $this->elementService
         );
 
-        // A snapshot must only be written for an element the user may actually delete.
-        /** @var User $user because of the core method */
-        if (!$element->isAllowed(ElementPermissions::DELETE_PERMISSION, $user)) {
-            $this->abort($this->getAbortData(
-                Config::ELEMENT_PERMISSION_MISSING_MESSAGE->value,
-                [
-                    'userId' => $user->getId(),
-                    'permission' => ElementPermissions::DELETE_PERMISSION,
-                    'type' => ucfirst($subject->getType()),
-                    'id' => $subject->getId(),
-                ],
-            ));
-        }
-
-        if ($element->isLocked()) {
-            $this->abort($this->getAbortData(
-                Config::ELEMENT_LOCKED_MESSAGE->value,
-                [
-                    'type' => ucfirst($subject->getType()),
-                    'id' => $subject->getId(),
-                ],
-            ));
+        // A snapshot must only be written for an element the user may actually delete, children included:
+        // the later delete step refuses a child without delete permission or a locked one.
+        $this->abortIfNotDeletable($element, $subject->getType(), $user);
+        $descendant = $this->elementDeleteService->findUndeletableDescendant($element, $subject->getType(), $user);
+        if ($descendant !== null) {
+            $this->abortIfNotDeletable($descendant, $subject->getType(), $user);
         }
 
         $this->elementDeleteService->addElementToRecycleBin($element, $user);
@@ -108,5 +94,34 @@ final class RecycleBinHandler extends AbstractHandler
             $jobRun,
             $this->getJobStep($message)->getName()
         );
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function abortIfNotDeletable(ElementInterface $element, string $elementType, UserInterface $user): void
+    {
+        /** @var User $user because of the core method */
+        if (!$element->isAllowed(ElementPermissions::DELETE_PERMISSION, $user)) {
+            $this->abort($this->getAbortData(
+                Config::ELEMENT_PERMISSION_MISSING_MESSAGE->value,
+                [
+                    'userId' => $user->getId(),
+                    'permission' => ElementPermissions::DELETE_PERMISSION,
+                    'type' => ucfirst($elementType),
+                    'id' => $element->getId(),
+                ],
+            ));
+        }
+
+        if ($element->isLocked()) {
+            $this->abort($this->getAbortData(
+                Config::ELEMENT_LOCKED_MESSAGE->value,
+                [
+                    'type' => ucfirst($elementType),
+                    'id' => $element->getId(),
+                ],
+            ));
+        }
     }
 }

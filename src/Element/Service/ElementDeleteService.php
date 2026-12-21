@@ -169,6 +169,31 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         $this->saveRecycleBinItem($element, $user);
     }
 
+    /**
+     * {@inheritdoc}
+     */
+    public function findUndeletableDescendant(
+        ElementInterface $element,
+        string $elementType,
+        UserInterface $user
+    ): ?ElementInterface {
+        foreach ($this->elementSearchService->getElementChildrenIds($element, 'desc') as $childId) {
+            try {
+                $child = $this->elementService->getElementById($elementType, $childId);
+            } catch (NotFoundException) {
+                continue;
+            }
+
+            try {
+                $this->validateDeletePermission($child, $user);
+            } catch (ForbiddenException) {
+                return $child;
+            }
+        }
+
+        return null;
+    }
+
     public function getElementDeleteInfo(
         ElementInterface $element,
         UserInterface $user
