@@ -15,6 +15,9 @@ The following steps are necessary during updating to newer versions.
   answers `404` until the adapter is enabled again.
 
 ## Upgrade to 2026.4.1
+- [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
+  the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
+  a recursive clone. Users with the `publish` permission on the target are not affected.
 - [Data Objects] Read-only fields are now ignored on write: updating (`PUT /data-objects/{id}`) or patching a data
   object no longer changes fields marked as `noteditable` (including `noteditable` fields inside localized fields) or
   the fields that store the marking of a workflow supporting the class. Change a workflow marking through a workflow
