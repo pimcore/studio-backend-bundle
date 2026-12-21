@@ -23,9 +23,11 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\ExecutionEngine\CloneS
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
+use Throwable;
 
 /**
  * @internal
@@ -87,6 +89,63 @@ final class CloneServiceTest extends Unit
         } catch (ForbiddenException) {
             $this->assertSame($user, $passedUser);
         }
+    }
+
+    /**
+     * @dataProvider publishStateProvider
+     *
+     * @throws Exception
+     */
+    public function testCloneDataObjectPublishStateDuringCopy(bool $canPublish, bool $expectedDuringCopy, bool $expectSetPublished): void
+    {
+        $published = true;
+        $publishedDuringCopy = null;
+        $setCalls = 0;
+        $source = null;
+        $source = $this->makeEmpty(Concrete::class, [
+            'isPublished' => static function () use (&$published): bool {
+                return $published;
+            },
+            'setPublished' => static function (bool $value) use (&$published, &$setCalls, &$source) {
+                $setCalls++;
+                $published = $value;
+
+                return $source;
+            },
+            'getProperties' => static function () use (&$published, &$publishedDuringCopy): array {
+                $publishedDuringCopy ??= $published;
+
+                return [];
+            },
+        ]);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $type === 'create' || $canPublish,
+        ]);
+        $lookedUpPath = null;
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDataObject($source, $parent, new User());
+        } catch (Throwable) {
+            // core copy cannot finish without a kernel; only the state around it matters
+            DataObject::setDisableDirtyDetection(false);
+        }
+
+        $this->assertSame($expectedDuringCopy, $publishedDuringCopy);
+        $this->assertTrue($published, 'The source must stay published');
+        $this->assertSame($expectSetPublished, $setCalls > 0);
+    }
+
+    /**
+     * @return array<string, array{bool, bool, bool}>
+     */
+    public function publishStateProvider(): array
+    {
+        return [
+            'user without publish' => [false, false, true],
+            'user with publish' => [true, true, false],
+        ];
     }
 
     /**
