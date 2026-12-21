@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\CreateTagParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\TagsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\UpdateTagParameters;
+use Pimcore\Bundle\StudioBackendBundle\Tag\Model\TagRecord;
 use Pimcore\Model\Element\Tag;
 use Pimcore\Model\Element\Tag\Listing as TagListing;
 
@@ -53,6 +54,11 @@ interface TagRepositoryInterface
     public function batchReplaceTagsToElements(BatchCollectionParameters $collection): void;
 
     public function listTags(TagsParameters $parameters): TagListing;
+
+    /**
+     * @return array<int, TagRecord> all tags, ordered by name
+     */
+    public function getTagRecords(): array;
 
     public function addTag(CreateTagParameters $params): Tag;
 

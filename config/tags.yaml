@@ -24,6 +24,12 @@ services:
   Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagService
 
+  Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagTransferServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagTransferService
+
+  Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagFileCodecInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagFileCodec
+
   #
   # Handler
   #
