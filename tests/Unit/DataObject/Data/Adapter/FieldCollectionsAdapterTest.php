@@ -21,12 +21,17 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Cache\RuntimeCache;
+use Pimcore\Loader\ImplementationLoader\ClassMapLoader;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Fieldcollections;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Fieldcollection;
+use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData;
 use Pimcore\Model\DataObject\Fieldcollection\Definition as FieldCollectionDefinition;
 use Pimcore\Model\Factory;
 use Pimcore\Model\UserInterface;
 use ReflectionMethod;
+use ReflectionProperty;
 
 /**
  * @internal
@@ -43,6 +48,10 @@ final class FieldCollectionsAdapterTest extends Unit
     private const string COLLECTION_KEY = 'peesTestCollection';
 
     private const string ELEMENT_NAME = 'quantity';
+
+    private const string COLLECTION_FIELD = 'items';
+
+    private const string ITEM_CLASS_PREFIX = 'Pimcore\\Model\\DataObject\\Fieldcollection\\Data\\';
 
     protected function _after(): void
     {
@@ -121,6 +130,133 @@ final class FieldCollectionsAdapterTest extends Unit
         $result = $this->callProcessCollectionRaw(null);
 
         $this->assertArrayNotHasKey(self::ELEMENT_NAME, $result);
+    }
+
+    /**
+     * pimcore/pimcore#6359: the core applies the default values of the fields to an item that was never stored.
+     * Studio builds a fresh item for every sent item, so it has to hand the stored state over, or an emptied field
+     * would get its default again on every save.
+     *
+     * @throws Exception
+     */
+    public function testItemSentWithItsIndexKeepsTheStoredStateAndAnAddedItemIsNew(): void
+    {
+        $items = $this->callGetDataForSetter(
+            [$this->storedItem(true)],
+            [
+                ['type' => StoredStateFieldCollectionItem::TYPE, 'index' => 0, 'data' => []],
+                ['type' => StoredStateFieldCollectionItem::TYPE, 'data' => []],
+            ]
+        );
+
+        $this->assertCount(2, $items);
+        $this->assertTrue($items[0]->isStored());
+        $this->assertFalse($items[1]->isStored());
+    }
+
+    /**
+     * Once the client sends an index, an item without one is new, also where it would match a stored item by its
+     * position: it may replace a stored item that was removed.
+     *
+     * @throws Exception
+     */
+    public function testItemWithoutIndexIsNewWhenOtherItemsCarryOne(): void
+    {
+        $items = $this->callGetDataForSetter(
+            [$this->storedItem(true), $this->storedItem(true, 'otherType')],
+            [
+                ['type' => StoredStateFieldCollectionItem::TYPE, 'index' => 0, 'data' => []],
+                ['type' => 'otherType', 'data' => []],
+            ]
+        );
+
+        $this->assertCount(2, $items);
+        $this->assertTrue($items[0]->isStored());
+        $this->assertFalse($items[1]->isStored());
+    }
+
+    /**
+     * A client that sends no index at all keeps the stored state where the items match by position.
+     *
+     * @throws Exception
+     */
+    public function testItemsMatchedByPositionKeepTheStoredStateWhenNoIndexIsSent(): void
+    {
+        $items = $this->callGetDataForSetter(
+            [$this->storedItem(true)],
+            [['type' => StoredStateFieldCollectionItem::TYPE, 'data' => []]]
+        );
+
+        $this->assertCount(1, $items);
+        $this->assertTrue($items[0]->isStored());
+    }
+
+    /**
+     * An item of a draft that was never written to the database stays new until it is published.
+     *
+     * @throws Exception
+     */
+    public function testItemMatchedToAnItemThatWasNeverStoredStaysNew(): void
+    {
+        $items = $this->callGetDataForSetter(
+            [$this->storedItem(false)],
+            [['type' => StoredStateFieldCollectionItem::TYPE, 'index' => 0, 'data' => []]]
+        );
+
+        $this->assertCount(1, $items);
+        $this->assertFalse($items[0]->isStored());
+    }
+
+    /**
+     * @param StoredStateFieldCollectionItem[] $storedItems
+     *
+     * @throws Exception
+     *
+     * @return StoredStateFieldCollectionItem[]
+     */
+    private function callGetDataForSetter(array $storedItems, array $sentItems): array
+    {
+        $fieldDefinition = new Fieldcollections();
+        $fieldDefinition->setName(self::COLLECTION_FIELD);
+
+        $adapter = new FieldCollectionsAdapter(
+            $this->makeEmpty(DataAdapterServiceInterface::class),
+            $this->makeEmpty(DataServiceInterface::class),
+            $this->makeEmpty(DefinitionResolverInterface::class, ['getByKey' => new FieldCollectionDefinition()]),
+            new Factory([new ClassMapLoader([
+                self::ITEM_CLASS_PREFIX . ucfirst(StoredStateFieldCollectionItem::TYPE) =>
+                    StoredStateFieldCollectionItem::class,
+                self::ITEM_CLASS_PREFIX . 'OtherType' => StoredStateFieldCollectionItem::class,
+            ])]),
+        );
+
+        $collection = $adapter->getDataForSetter(
+            $this->makeEmpty(Concrete::class, [
+                'get' => new Fieldcollection($storedItems, self::COLLECTION_FIELD),
+            ]),
+            $fieldDefinition,
+            self::COLLECTION_FIELD,
+            [self::COLLECTION_FIELD => $sentItems],
+            $this->makeEmpty(UserInterface::class),
+        );
+
+        $this->assertInstanceOf(Fieldcollection::class, $collection);
+        $items = $collection->getItems();
+        $this->assertContainsOnlyInstancesOf(StoredStateFieldCollectionItem::class, $items);
+
+        return $items;
+    }
+
+    private function storedItem(
+        bool $stored,
+        string $type = StoredStateFieldCollectionItem::TYPE
+    ): StoredStateFieldCollectionItem {
+        $item = (new StoredStateFieldCollectionItem())->markStored($stored);
+        // the stored item of another type, to tell the items apart without a second item class
+        $typeProperty = new ReflectionProperty(AbstractData::class, 'type');
+        $typeProperty->setValue($item, $type);
+
+        return $item;
     }
 
     /**

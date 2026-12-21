@@ -35,6 +35,7 @@ use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\Factory;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function array_any;
 use function array_key_exists;
 use function array_map;
 use function array_unique;
@@ -42,6 +43,7 @@ use function array_values;
 use function count;
 use function is_array;
 use function is_int;
+use function method_exists;
 
 /**
  * @internal
@@ -98,6 +100,10 @@ final readonly class FieldCollectionsAdapter implements
         $fcData = $data[$key];
         $values = [];
         $storedItems = $this->getStoredItems($element, $fieldDefinition, $fcData);
+        $isIndexSent = array_any(
+            $fcData,
+            static fn (mixed $collectionRaw) => is_int(self::getSentValue($collectionRaw, self::INDEX_KEY))
+        );
 
         foreach ($fcData as $index => $collectionRaw) {
             $contextData = $this->createFieldContextData(
@@ -125,6 +131,13 @@ final readonly class FieldCollectionsAdapter implements
                 continue;
             }
             $contextObject->setValues($collectionData);
+            // once the client sends an index, an item without one is new, also where it matches a stored item by
+            // its position: it may replace a stored item that was removed
+            if (isset($storedItems[$index])
+                && (!$isIndexSent || is_int(self::getSentValue($collectionRaw, self::INDEX_KEY)))
+            ) {
+                self::keepStoredState($contextObject, $storedItems[$index]);
+            }
             $values[] = $contextObject;
         }
 
@@ -249,6 +262,22 @@ final readonly class FieldCollectionsAdapter implements
         $sentIndex = self::getSentValue($collectionRaw, self::INDEX_KEY);
 
         return is_int($sentIndex) ? $sentIndex : $position;
+    }
+
+    /**
+     * Hands the stored state of the stored item to the fresh item that replaces it. The core applies the default
+     * values of the fields to an item that was never stored only, so a field emptied in a stored item stays empty.
+     */
+    private static function keepStoredState(AbstractData $item, AbstractData $storedItem): void
+    {
+        // the core keeps the stored state since pimcore/pimcore#6359, which the version constraint cannot tell yet;
+        // drop the check once the bundle requires such a core
+        // @phpstan-ignore function.alreadyNarrowedType, function.alreadyNarrowedType
+        if (!method_exists($item, 'markStored') || !method_exists($storedItem, 'isStored')) {
+            return;
+        }
+
+        $item->markStored($storedItem->isStored());
     }
 
     /**
