@@ -32,6 +32,7 @@ use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\DataObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Service as DataObjectService;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
@@ -109,11 +110,27 @@ final readonly class CloneService implements CloneServiceInterface
         }
 
         $this->synchronousProcessingService->enable();
-        /** @var User $user */
-        $dataObject = (new DataObjectService($user))->copyAsChild(
-            $parent,
-            $source,
-        );
+
+        // A user without publish permission on the target must not create a published copy
+        $unpublishSource = $source instanceof Concrete
+            && $source->isPublished()
+            && !$parent->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user);
+
+        if ($unpublishSource) {
+            $source->setPublished(false);
+        }
+
+        try {
+            /** @var User $user */
+            $dataObject = (new DataObjectService($user))->copyAsChild(
+                $parent,
+                $source,
+            );
+        } finally {
+            if ($unpublishSource) {
+                $source->setPublished(true);
+            }
+        }
 
         if (!$dataObject instanceof DataObject) {
             throw new ElementSavingFailedException($source->getId(), 'Failed to clone data object');

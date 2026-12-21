@@ -3,6 +3,9 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2025.4.24
+- [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
+  the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
+  a recursive clone. Users with the `publish` permission on the target are not affected.
 - [Element tree] Security: the element tree endpoints now apply the element permissions consistently. A tree request with a
   PQL filter (`pqlQuery`) only considers elements the user may view. For elements the user may only list, the asset
   metadata and the document title and description are returned empty.
