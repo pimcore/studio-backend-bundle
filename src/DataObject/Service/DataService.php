@@ -302,6 +302,11 @@ final readonly class DataService implements DataServiceInterface
         string $key,
         ?FieldContextData $contextData = null
     ): string {
+        if ($fieldDefinition instanceof ImageGalleryDefinition) {
+            // check and serialize the same (column locale) value, never re-read it in the adapter
+            return $this->getImageGalleryExportValue($dataObject, $fieldDefinition, $key, $contextData, $user);
+        }
+
         if ($this->isElementReferenceField($fieldDefinition)) {
             $restrictedValue = $this->getRestrictedExportValue($dataObject, $fieldDefinition, $key, $contextData);
             if ($restrictedValue !== null) {
@@ -364,12 +369,6 @@ final readonly class DataService implements DataServiceInterface
         }
 
         return match (true) {
-            $fieldDefinition instanceof ImageGalleryDefinition => implode(', ', array_map(
-                static fn (ElementInterface $target): string => $target instanceof Asset
-                    ? $target->getFrontendFullPath()
-                    : $target->getRealFullPath(),
-                $viewableTargets
-            )),
             $fieldDefinition instanceof ManyToManyObjectRelation => implode(',', array_map(
                 static fn (ElementInterface $target): string => $target->getRealFullPath(),
                 $viewableTargets
@@ -382,6 +381,51 @@ final readonly class DataService implements DataServiceInterface
             // single target fields (many-to-one, image, hotspot image) and unknown relation types
             default => '',
         };
+    }
+
+    /**
+     * Serializes the gallery as frontend image paths joined with ', ', leaving out images the user may not view.
+     * The permission check and the serialization use the same value, loaded with the column locale.
+     *
+     * @throws Exception
+     */
+    private function getImageGalleryExportValue(
+        Concrete $dataObject,
+        ImageGalleryDefinition $fieldDefinition,
+        string $key,
+        ?FieldContextData $contextData,
+        ?UserInterface $user
+    ): string {
+        $gallery = $this->getExportRawValue($dataObject, $fieldDefinition, $key, $contextData);
+        if (!$gallery instanceof ImageGalleryData) {
+            return '';
+        }
+
+        $images = array_values(array_filter(
+            array_map(
+                static fn (mixed $item): ?Asset => $item instanceof HotspotimageData &&
+                    $item->getImage() instanceof Asset ? $item->getImage() : null,
+                $gallery->getItems()
+            )
+        ));
+        if ($images === []) {
+            return '';
+        }
+
+        $user = $this->getExportUser($user);
+        $paths = [];
+        foreach ($images as $image) {
+            if (!$user instanceof User || !$image->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)) {
+                continue;
+            }
+
+            $path = $image->getFrontendFullPath();
+            if ($path !== '') {
+                $paths[] = $path;
+            }
+        }
+
+        return implode(', ', $paths);
     }
 
     /**
