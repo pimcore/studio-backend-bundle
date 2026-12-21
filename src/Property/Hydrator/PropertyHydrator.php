@@ -14,12 +14,14 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Property\Hydrator;
 
 use Pimcore\Bundle\StaticResolverBundle\Models\Property\Predefined\PredefinedResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\Schema\ElementProperty;
 use Pimcore\Bundle\StudioBackendBundle\Property\Schema\PredefinedProperty;
 use Pimcore\Bundle\StudioBackendBundle\Resolver\Element\ReferenceResolverInterface;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\Document;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Property;
 use Pimcore\Model\Property\Predefined;
 
@@ -37,7 +39,8 @@ final readonly class PropertyHydrator implements PropertyHydratorInterface
 
     public function __construct(
         private PredefinedResolverInterface $predefinedResolver,
-        private ReferenceResolverInterface $referenceResolver
+        private ReferenceResolverInterface $referenceResolver,
+        private ElementDataServiceInterface $elementDataService
     ) {
     }
 
@@ -76,10 +79,11 @@ final readonly class PropertyHydrator implements PropertyHydratorInterface
 
     private function resolveData(Property $property): array
     {
+        $value = $property->getData();
         $data['modelData'] = match (true) {
-            $property->getData() instanceof Document ||
-            $property->getData() instanceof Asset ||
-            $property->getData() instanceof AbstractObject => $this->referenceResolver->resolve($property->getData()),
+            $value instanceof Document ||
+            $value instanceof Asset ||
+            $value instanceof AbstractObject => $this->resolveElementData($value),
             default => null,
         };
 
@@ -87,6 +91,29 @@ final readonly class PropertyHydrator implements PropertyHydratorInterface
             ... $this->excludeProperties($property->getObjectVars()),
             ... $data,
             ... $this->resolvePredefinedPropertyData($property),
+        ];
+    }
+
+    /**
+     * Describes the referenced element only if the current user may view it.
+     */
+    private function resolveElementData(ElementInterface $element): array
+    {
+        if (!$this->elementDataService->getRelatedElementData($element)->getHasViewAccess()) {
+            return [
+                'path' => '',
+                'id' => $element->getId(),
+                'type' => '',
+                'key' => '',
+                'filename' => '',
+                'fullPath' => '',
+                'hasViewAccess' => false,
+            ];
+        }
+
+        return [
+            ...$this->referenceResolver->resolve($element),
+            'hasViewAccess' => true,
         ];
     }
 

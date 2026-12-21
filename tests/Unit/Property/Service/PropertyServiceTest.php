@@ -18,6 +18,7 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Property\Predefined\PredefinedResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\Hydrator\PropertyHydrator;
 use Pimcore\Bundle\StudioBackendBundle\Property\Hydrator\PropertyHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\Repository\PropertyRepositoryInterface;
@@ -109,7 +110,8 @@ final class PropertyServiceTest extends Unit
     {
         return new PropertyHydrator(
             $this->makeEmpty(PredefinedResolverInterface::class),
-            $this->makeEmpty(ReferenceResolverInterface::class)
+            $this->makeEmpty(ReferenceResolverInterface::class),
+            $this->makeEmpty(ElementDataServiceInterface::class)
         );
     }
 
