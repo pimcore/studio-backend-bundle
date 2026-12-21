@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Data Objects] Read-only fields are now ignored on write: updating (`PUT /data-objects/{id}`) or patching a data
+  object no longer changes fields marked as `noteditable` (including `noteditable` fields inside localized fields) or
+  the fields that store the marking of a workflow supporting the class. Change a workflow marking through a workflow
+  transition and other read-only fields through the Pimcore PHP API.
 - [Elements] Security: workflow place permissions (`save`, `delete`, `rename`, `view`, `settings`, `versions`,
   `properties` and `modify`) are now enforced on all Studio API element permission checks, not only `publish` and
   `unpublish`. Requests that the current workflow place denies (for example updating, patching, renaming, moving or
