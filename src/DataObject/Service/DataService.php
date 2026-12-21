@@ -304,7 +304,7 @@ final readonly class DataService implements DataServiceInterface
     ): string {
         if ($fieldDefinition instanceof ImageGalleryDefinition) {
             // check and serialize the same (column locale) value, never re-read it in the adapter
-            return $this->getImageGalleryExportValue($dataObject, $fieldDefinition, $key, $contextData, $user);
+            return $this->getImageGalleryExportValue($dataObject, $fieldDefinition, $key, $contextData);
         }
 
         if ($this->isElementReferenceField($fieldDefinition)) {
@@ -393,8 +393,7 @@ final readonly class DataService implements DataServiceInterface
         Concrete $dataObject,
         ImageGalleryDefinition $fieldDefinition,
         string $key,
-        ?FieldContextData $contextData,
-        ?UserInterface $user
+        ?FieldContextData $contextData
     ): string {
         $gallery = $this->getExportRawValue($dataObject, $fieldDefinition, $key, $contextData);
         if (!$gallery instanceof ImageGalleryData) {
@@ -412,7 +411,7 @@ final readonly class DataService implements DataServiceInterface
             return '';
         }
 
-        $user = $this->getExportUser($user);
+        $user = $this->getExportUser($contextData?->getUser());
         $paths = [];
         foreach ($images as $image) {
             if (!$user instanceof User || !$image->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)) {

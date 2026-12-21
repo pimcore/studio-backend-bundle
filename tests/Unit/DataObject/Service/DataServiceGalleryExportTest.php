@@ -90,8 +90,7 @@ final class DataServiceGalleryExportTest extends Unit
             $object,
             $definition,
             'gallery',
-            new FieldContextData(legacyParameters: ['language' => 'de']),
-            new User()
+            new FieldContextData(legacyParameters: ['language' => 'de'], user: new User())
         );
     }
 
@@ -151,7 +150,7 @@ final class DataServiceGalleryExportTest extends Unit
             $this->createMock(SecurityServiceInterface::class)
         );
 
-        $result = $service->getExportFieldValue($object, $definition, 'reverse', null, new User());
+        $result = $service->getExportFieldValue($object, $definition, 'reverse', new FieldContextData(user: new User()));
 
         $this->assertSame('/objects/visible', $result);
     }
