@@ -63,20 +63,28 @@ final class WorkflowDetailsServiceTest extends Unit
             ]),
         ]);
 
+        $workflowsConfig = [
+            'wf' => ['marking_store' => ['type' => 'single_state', 'arguments' => ['status']]],
+        ];
+
         $this->assertSame(
             ['status'],
-            $this->getWorkflowDetailsService($manager)->getMarkingFieldNames($this->makeEmpty(Concrete::class))
+            $this->getWorkflowDetailsService($manager, $workflowsConfig)
+                ->getMarkingFieldNames($this->makeEmpty(Concrete::class))
         );
     }
 
-    private function getWorkflowDetailsService(?Manager $manager = null): WorkflowDetailsService
-    {
+    private function getWorkflowDetailsService(
+        ?Manager $manager = null,
+        array $workflowsConfig = []
+    ): WorkflowDetailsService {
         return new WorkflowDetailsService(
             $this->makeEmpty(EventDispatcher::class),
             $manager ?? $this->makeEmpty(Manager::class),
             $this->makeEmpty(SecurityServiceInterface::class),
             $this->makeEmpty(ServiceResolverInterface::class),
-            $this->makeEmpty(WorkflowDetailsHydratorInterface::class)
+            $this->makeEmpty(WorkflowDetailsHydratorInterface::class),
+            $workflowsConfig
         );
     }
 }
