@@ -40,6 +40,7 @@ use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject as DataObjectModel;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
+use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField as EncryptedFieldDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\EqualComparisonInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Hotspotimage as HotspotimageDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Image as ImageDefinition;
@@ -49,6 +50,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\ManyToManyRelation;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Relations\AbstractRelations;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\EncryptedField;
 use Pimcore\Model\DataObject\Data\Hotspotimage as HotspotimageData;
 use Pimcore\Model\DataObject\Data\ImageGallery as ImageGalleryData;
 use Pimcore\Model\DataObject\Data\ObjectMetadata;
@@ -297,6 +299,22 @@ final readonly class DataService implements DataServiceInterface
             }
         }
 
+        if ($fieldDefinition instanceof EncryptedFieldDefinition) {
+            // Resolve the delegate here so the explicit export user is kept (the adapter has no user context)
+            $data = $this->getValidFieldValue($dataObject, $key, $contextData);
+            if (!$data instanceof EncryptedField) {
+                return '';
+            }
+
+            return $this->getExportFieldValue(
+                $dataObject,
+                $fieldDefinition->getDelegate(),
+                $data->getPlain(),
+                new FieldContextData(legacyParameters: ['injectedData' => $data]),
+                $user
+            );
+        }
+
         $adapter = $this->dataAdapterService->tryDataAdapter($fieldDefinition->getFieldType());
         if ($adapter instanceof DataExportInterface) {
             return $adapter->getExportData($dataObject, $fieldDefinition, $key, $contextData);
@@ -383,6 +401,11 @@ final readonly class DataService implements DataServiceInterface
         string $key,
         ?FieldContextData $contextData
     ): mixed {
+        $injected = $contextData?->getLegacyParameters()['injectedData'] ?? null;
+        if ($injected instanceof EncryptedField) {
+            return $injected->getPlain();
+        }
+
         $container = $contextData?->getContextObject() ?? $dataObject;
         if (
             !$container instanceof Concrete &&
