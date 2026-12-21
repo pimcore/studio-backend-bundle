@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Elements] Security: workflow place permissions (`save`, `delete`, `rename`, `view`, `settings`, `versions`,
+  `properties` and `modify`) are now enforced on all Studio API element permission checks, not only `publish` and
+  `unpublish`. Requests that the current workflow place denies (for example updating, patching, renaming, moving or
+  locking an element, or reading its versions) now return `403`, like the core `isAllowed()` and the Classic admin UI.
 - [Data Objects] Security: search requests that address a localized field language the user may not view (language
   permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
   and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a
@@ -22,6 +26,10 @@ The following steps are necessary during updating to newer versions.
   - Creating a service user from a user (`POST /service-user/from-user/{id}`) follows the same rule as cloning. Creating
     and updating a service user (`POST /service-user`, `PUT /service-user/{id}`) applies the workspace and restriction
     rules above, including the document types.
+- [Grid Export] Security: CSV and XLSX exports no longer contain the path of related elements the exporting user may
+  not view. For data objects this applies to relation, reverse relation, advanced relation, image, hotspot image and
+  image gallery fields: such targets are left out of the cell. For assets, custom metadata columns of type object,
+  document and asset are exported empty for such targets. Targets the user may view are exported as before.
 - [GDPR] Changed: the GDPR export of Pimcore users (`providerKey=pimcore_users`) does not contain the
   `passwordRecoveryToken` field any more, and `twoFactorAuthentication` only contains `enabled`, `required` and `type`.
   Non-admin users no longer find or export administrators through this provider (the export returns `403`).
