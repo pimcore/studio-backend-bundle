@@ -27,6 +27,14 @@ The following steps are necessary during updating to newer versions.
     caller's rights has to be reduced first.
   - Cloning a user or role (`POST /user/clone/{id}`, `POST /role/clone/{id}`) returns `403` and creates nothing if the
     source holds a permission, role, restriction or workspace right the caller does not hold.
+- [Grid Export] Security: CSV and XLSX exports no longer contain the path of related elements the exporting user may
+  not view. For data objects this applies to relation, reverse relation, advanced relation, image, hotspot image and
+  image gallery fields: such targets are left out of the cell. For assets, custom metadata columns of type object,
+  document and asset are exported empty for such targets. Targets the user may view are exported as before.
+- [Documents] Security: the renderlet endpoint (`GET /documents/renderlet/render`) only renders controllers that can be
+  selected as document controllers (public `*Action` methods of app/bundle controllers outside the `Pimcore`,
+  `Symfony`, `Doctrine` and `Sensio` namespaces, in `Class::method` or `service.id::method` notation). Other
+  controllers, including all Studio API controllers, are rejected with `403`.
 - [Recycle Bin] Security: deleting an element (`DELETE /elements/{elementType}/delete/{id}`, batch delete and the
   recycle-bin step of the delete job) now checks the `delete` permission and the lock before the recycle bin item is
   written; the delete job checks them for every child as well, and a direct delete also checks a veto of the delete

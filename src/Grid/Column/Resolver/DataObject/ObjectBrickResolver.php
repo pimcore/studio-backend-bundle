@@ -185,7 +185,8 @@ final class ObjectBrickResolver implements
                 $element,
                 $fieldDefinition,
                 $objectBrickKey->getField(),
-                $context
+                $context,
+                $user
             );
 
             return $this->getColumnData($column, $value, $fieldDefinition->getFieldType());

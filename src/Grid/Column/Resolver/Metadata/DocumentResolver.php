@@ -25,9 +25,11 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\ColumnDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\Metadata\CoreLocalizedValueTrait;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\Metadata\LocalizedValueTrait;
 use Pimcore\Bundle\StudioBackendBundle\Response\StudioElementInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -51,7 +53,12 @@ final class DocumentResolver implements
     {
         $asset = $this->getCoreLocalizedValue($column, $element);
 
-        if (!$asset instanceof Document) {
+        // GHSA-pg5f-74vr-w237: never export the path of a target the export user may not view
+        if (
+            !$asset instanceof Document ||
+            !$user instanceof User ||
+            !$asset->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
+        ) {
             return $this->getColumnData($column, null, $this->getType());
         }
 
