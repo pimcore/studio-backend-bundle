@@ -19,8 +19,8 @@ services:
   Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RecycleBinServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RecycleBinService
 
-  Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\StoredElementServiceInterface:
-    class: Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\StoredElementService
+  Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RestoreValidatorInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RestoreValidator
 
   #
   # Hydrators

@@ -28,7 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Hydrator\RecycleBinHydratorInt
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Repository\RecycleBinRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\JobServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RecycleBinService;
-use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\StoredElementService;
+use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service\RestoreValidator;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Model\Document\Listing as DocumentListing;
@@ -355,6 +355,8 @@ final class RecycleBinServiceTest extends Unit
         ?SecurityServiceInterface $securityService = null,
         ?ElementServiceInterface $elementService = null,
     ): RecycleBinService {
+        $securityService ??= $this->makeEmpty(SecurityServiceInterface::class);
+
         return new RecycleBinService(
             $this->makeEmpty(EventDispatcherInterface::class),
             $this->makeEmpty(FilterMapperServiceInterface::class),
@@ -363,8 +365,11 @@ final class RecycleBinServiceTest extends Unit
             $this->makeEmpty(RecycleBinHydratorInterface::class),
             $repository ?? $this->makeEmpty(RecycleBinRepositoryInterface::class),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
-            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
-            new StoredElementService($elementService ?? $this->makeEmpty(ElementServiceInterface::class)),
+            $securityService,
+            new RestoreValidator(
+                $elementService ?? $this->makeEmpty(ElementServiceInterface::class),
+                $securityService
+            ),
         );
     }
 }

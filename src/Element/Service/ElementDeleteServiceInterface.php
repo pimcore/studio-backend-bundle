@@ -71,16 +71,6 @@ interface ElementDeleteServiceInterface
     ): void;
 
     /**
-     * The first descendant of the element that the user may not delete (no delete permission, or locked), if any.
-     * Checked before a recycle bin snapshot of the element is written, so a refused child delete leaves none behind.
-     */
-    public function findUndeletableDescendant(
-        ElementInterface $element,
-        string $elementType,
-        UserInterface $user
-    ): ?ElementInterface;
-
-    /**
      * @throws InvalidElementTypeException
      */
     public function getElementDeleteInfo(

@@ -17,7 +17,6 @@ use Exception;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\SynchronousProcessingServiceInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Jobs;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
@@ -32,9 +31,7 @@ use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Repository\RecycleBinRepositor
 use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Schema\RecycleBin;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
-use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin as ElementRecycleBin;
 use Pimcore\Model\Element\Recyclebin\Item;
 use Pimcore\Model\User;
@@ -56,7 +53,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         private RecycleBinRepositoryInterface $recycleBinRepository,
         private SynchronousProcessingServiceInterface $synchronousProcessing,
         private SecurityServiceInterface $securityService,
-        private StoredElementServiceInterface $storedElementService
+        private RestoreValidatorInterface $restoreValidator
     ) {
     }
 
@@ -130,9 +127,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
             throw new NotFoundException('recycle bin item', $id);
         }
 
-        $storedElement = $this->storedElementService->getStoredElement($item);
-        $this->validateParentPermission($storedElement, $user);
-        $this->storedElementService->validateNoLongerExists($id, $item, $storedElement);
+        $this->restoreValidator->validateRestore($id, $item, $user);
 
         try {
             $this->synchronousProcessing->enable();
@@ -165,22 +160,6 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         } catch (Exception $e) {
             throw new EnvironmentException($e->getMessage());
         }
-    }
-
-    /**
-     * The restored element is put back below its parent, so the given user needs publish permission on it.
-     * Checked explicitly, because the core check only runs when a user is logged in (not in background workers).
-     *
-     * @throws ForbiddenException
-     */
-    private function validateParentPermission(ElementInterface $storedElement, UserInterface $user): void
-    {
-        $parent = $storedElement->getParent();
-        if ($parent === null) {
-            return;
-        }
-
-        $this->securityService->hasElementPermission($parent, $user, ElementPermissions::PUBLISH_PERMISSION);
     }
 
     private function getHydratedItem(Item $item): RecycleBin

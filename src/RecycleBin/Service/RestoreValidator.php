@@ -17,7 +17,10 @@ use Error;
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject;
@@ -25,6 +28,7 @@ use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin\Item;
+use Pimcore\Model\UserInterface;
 use Pimcore\Tool\Serialize;
 use Pimcore\Tool\Storage;
 use function sprintf;
@@ -32,17 +36,43 @@ use function sprintf;
 /**
  * @internal
  */
-final readonly class StoredElementService implements StoredElementServiceInterface
+final readonly class RestoreValidator implements RestoreValidatorInterface
 {
     public function __construct(
-        private ElementServiceInterface $elementService
+        private ElementServiceInterface $elementService,
+        private SecurityServiceInterface $securityService
     ) {
     }
 
     /**
      * {@inheritdoc}
      */
-    public function getStoredElement(Item $item): ElementInterface
+    public function validateRestore(int $itemId, Item $item, UserInterface $user): void
+    {
+        $storedElement = $this->getStoredElement($item);
+        $this->validateParentPermission($storedElement, $user);
+        $this->validateNoLongerExists($itemId, $item, $storedElement);
+    }
+
+    /**
+     * Checked explicitly, because the core check only runs when a user is logged in (not in background workers).
+     *
+     * @throws ForbiddenException
+     */
+    private function validateParentPermission(ElementInterface $storedElement, UserInterface $user): void
+    {
+        $parent = $storedElement->getParent();
+        if ($parent === null) {
+            return;
+        }
+
+        $this->securityService->hasElementPermission($parent, $user, ElementPermissions::PUBLISH_PERMISSION);
+    }
+
+    /**
+     * @throws EnvironmentException
+     */
+    private function getStoredElement(Item $item): ElementInterface
     {
         try {
             return $item->getElement();
@@ -74,9 +104,9 @@ final readonly class StoredElementService implements StoredElementServiceInterfa
     }
 
     /**
-     * {@inheritdoc}
+     * @throws EnvironmentException
      */
-    public function validateNoLongerExists(int $itemId, Item $item, ElementInterface $element): void
+    private function validateNoLongerExists(int $itemId, Item $item, ElementInterface $element): void
     {
         $elementId = $element->getId();
         if ($elementId !== null && $this->elementExists($item->getType(), $elementId)) {

@@ -109,51 +109,6 @@ final class ElementDeleteServiceTest extends Unit
         $service->processBatchDelete($element, new User(), 'document');
     }
 
-    /**
-     * @throws Exception
-     */
-    public function testFindUndeletableDescendantReturnsLockedChild(): void
-    {
-        $parent = $this->makeElement(allowed: true, locked: false);
-        $child = $this->makeElement(allowed: true, locked: true);
-        $service = $this->createTreeService([2 => $this->makeElement(allowed: true, locked: false), 3 => $child]);
-
-        $this->assertSame($child, $service->findUndeletableDescendant($parent, 'document', new User()));
-    }
-
-    /**
-     * @throws Exception
-     */
-    public function testFindUndeletableDescendantReturnsNullWhenAllChildrenAreDeletable(): void
-    {
-        $parent = $this->makeElement(allowed: true, locked: false);
-        $service = $this->createTreeService([
-            2 => $this->makeElement(allowed: true, locked: false),
-            3 => $this->makeElement(allowed: true, locked: false),
-        ]);
-
-        $this->assertNull($service->findUndeletableDescendant($parent, 'document', new User()));
-    }
-
-    /**
-     * @param array<int, Document> $children
-     *
-     * @throws Exception
-     */
-    private function createTreeService(array $children): ElementDeleteService
-    {
-        return new ElementDeleteService(
-            $this->makeEmpty(DeleteServiceInterface::class),
-            $this->makeEmpty(ElementSearchServiceInterface::class, ['getElementChildrenIds' => array_keys($children)]),
-            $this->makeEmpty(ElementServiceInterface::class, [
-                'getElementById' => static fn (string $type, int $id): Document => $children[$id],
-            ]),
-            $this->makeEmpty(EventDispatcherInterface::class),
-            $this->makeEmpty(SynchronousProcessingServiceInterface::class),
-            100
-        );
-    }
-
     private function vetoDispatcher(): EventDispatcherInterface
     {
         return $this->makeEmpty(EventDispatcherInterface::class, [
