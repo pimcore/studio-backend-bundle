@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\AutomationAction\AbstractHandler;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Model\AbortActionData;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Config;
+use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\StepConfig;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\Trait\HandlerProgressTrait;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\PublishServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\UserTopicServiceInterface;
@@ -81,9 +82,15 @@ final class RecycleBinHandler extends AbstractHandler
         // A snapshot must only be written for an element the user may actually delete, children included:
         // the later delete step refuses a child without delete permission or a locked one.
         $this->abortIfNotDeletable($element, $subject->getType(), $user);
-        $descendant = $this->elementDeleteService->findUndeletableDescendant($element, $subject->getType(), $user);
-        if ($descendant !== null) {
-            $this->abortIfNotDeletable($descendant, $subject->getType(), $user);
+        $childIds = $this->extractConfigFieldFromJobStepConfig($message, StepConfig::ITEMS_TO_DELETE->value);
+        foreach ($childIds as $childId) {
+            // Loaded like the delete step does, so a child the user may not view aborts here as well.
+            $child = $this->getElementById(
+                new ElementDescriptor($subject->getType(), $childId),
+                $user,
+                $this->elementService
+            );
+            $this->abortIfNotDeletable($child, $subject->getType(), $user);
         }
 
         $this->elementDeleteService->addElementToRecycleBin($element, $user);
@@ -93,6 +100,16 @@ final class RecycleBinHandler extends AbstractHandler
             $this->userTopicService,
             $jobRun,
             $this->getJobStep($message)->getName()
+        );
+    }
+
+    protected function configureStep(): void
+    {
+        // Jobs created before the children were passed to this step have no list.
+        $this->stepConfiguration->setDefault(StepConfig::ITEMS_TO_DELETE->value, []);
+        $this->stepConfiguration->setAllowedTypes(
+            StepConfig::ITEMS_TO_DELETE->value,
+            StepConfig::CONFIG_TYPE_ARRAY->value
         );
     }
 
