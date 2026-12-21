@@ -3,6 +3,9 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
+  the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
+  a recursive clone. Users with the `publish` permission on the target are not affected.
 - [Data Objects] Security: search requests that address a localized field language the user may not view (language
   permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
   and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a
