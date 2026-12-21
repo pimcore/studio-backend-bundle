@@ -9,6 +9,10 @@ The following steps are necessary during updating to newer versions.
 - [Element tree] Security: the element tree endpoints now apply the element permissions consistently. A tree request with a
   PQL filter (`pqlQuery`) only considers elements the user may view. For elements the user may only list, the asset
   metadata and the document title and description are returned empty.
+- [Elements] Security: workflow place permissions (`save`, `delete`, `rename`, `view`, `settings`, `versions`,
+  `properties` and `modify`) are now enforced on all Studio API element permission checks, not only `publish` and
+  `unpublish`. Requests that the current workflow place denies (for example updating, patching, renaming, moving or
+  locking an element, or reading its versions) now return `403`, like the core `isAllowed()` and the Classic admin UI.
 - [GDPR] Security: the GDPR export of Pimcore users (`providerKey=pimcore_users`) no longer contains credential
   material. `passwordRecoveryToken` is removed and `twoFactorAuthentication` only contains `enabled`, `required` and
   `type`. Non-admin users can no longer find or export administrators through this provider (export returns `403`).
