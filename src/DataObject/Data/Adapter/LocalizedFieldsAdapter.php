@@ -328,9 +328,6 @@ final readonly class LocalizedFieldsAdapter implements
     }
 
     /**
-     * @throws Exception
-     */
-    /**
      * Read-only localized children of a field collection item are not written;
      * the stored values of the same collection item (same index and type) are kept.
      */
@@ -379,6 +376,9 @@ final readonly class LocalizedFieldsAdapter implements
         }
     }
 
+    /**
+     * @throws Exception
+     */
     private function getLocalizedField(?FieldContextData $contextData, Concrete $element): Localizedfield
     {
         $contextObject = $contextData?->getContextObject();
