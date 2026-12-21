@@ -36,8 +36,9 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
-use Pimcore\Model\DataObject\ClassDefinition\Layout;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Fieldcollection;
+use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as FieldCollectionData;
 use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
@@ -89,11 +90,12 @@ final readonly class LocalizedFieldsAdapter implements
         // localized fields without any value are sent as null (see resolveLocalizedData()), nothing to set then
         $languageData = $this->getAllowedLanguages($element, $user, $data[$key] ?? []);
         $localizedField = $this->getLocalizedField($contextData, $element);
+        $this->keepReadOnlyFieldCollectionValues($localizedField, $fieldDefinition, $contextData, $element);
 
         foreach ($languageData as $name => $localizedData) {
             foreach ($localizedData as $language => $fieldData) {
                 $childFieldDefinition = $fieldDefinition->getFieldDefinition($name);
-                if ($childFieldDefinition === null) {
+                if ($childFieldDefinition === null || $childFieldDefinition->getNoteditable()) {
                     continue;
                 }
 
@@ -181,7 +183,8 @@ final readonly class LocalizedFieldsAdapter implements
 
         $inheritedData = [];
         $contextObject = $contextData?->getContextObject();
-        $fields = $this->processFieldChildren($fieldDefinition->getChildren());
+        // getChildren() only knows the first localizedfields container, getFieldDefinitions() merges in the others
+        $fields = array_values($fieldDefinition->getFieldDefinitions());
         $resolveInheritedValue = $contextData?->shouldResolveInheritedValue() ?? false;
 
         // the inheritable/inherited flags are structural metadata for every configured language, same as
@@ -359,6 +362,55 @@ final readonly class LocalizedFieldsAdapter implements
     }
 
     /**
+     * Read-only localized children of a field collection item are not written;
+     * the stored values of the same collection item (same index and type) are kept.
+     */
+    private function keepReadOnlyFieldCollectionValues(
+        Localizedfield $localizedField,
+        Localizedfields $fieldDefinition,
+        ?FieldContextData $contextData,
+        Concrete $element
+    ): void {
+        $newItem = $contextData?->getContextObject();
+        if (!$newItem instanceof FieldCollectionData) {
+            return;
+        }
+
+        $existing = $element->getValueForFieldName($newItem->getFieldname());
+        if (!$existing instanceof Fieldcollection) {
+            return;
+        }
+
+        $existingItem = $existing->get($newItem->getIndex());
+        if (!$existingItem instanceof FieldCollectionData || $existingItem->getType() !== $newItem->getType()) {
+            return;
+        }
+
+        $existingLocalized = $existingItem->get(self::LOCALIZED_FIELDS_KEY);
+        if (!$existingLocalized instanceof Localizedfield) {
+            return;
+        }
+
+        $items = $localizedField->getItems();
+        $changed = false;
+        foreach ($existingLocalized->getItems() as $language => $values) {
+            foreach ($values as $name => $value) {
+                $childDefinition = $fieldDefinition->getFieldDefinition((string) $name);
+                if ($childDefinition === null || !$childDefinition->getNoteditable()) {
+                    continue;
+                }
+
+                $items[$language][$name] = $value;
+                $changed = true;
+            }
+        }
+
+        if ($changed) {
+            $localizedField->setItems($items);
+        }
+    }
+
+    /**
      * @throws Exception
      */
     private function getLocalizedField(?FieldContextData $contextData, Concrete $element): Localizedfield
@@ -387,24 +439,5 @@ final readonly class LocalizedFieldsAdapter implements
         }
 
         throw new InvalidArgumentException('Invalid context provided.');
-    }
-
-    private function processFieldChildren(array $children): array
-    {
-        $fields = [];
-
-        foreach ($children as $child) {
-            if (!$child instanceof Layout) {
-                $fields[] = $child;
-
-                continue;
-            }
-
-            foreach ($this->processFieldChildren($child->getChildren()) as $nestedChild) {
-                $fields[] = $nestedChild;
-            }
-        }
-
-        return $fields;
     }
 }

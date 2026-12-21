@@ -48,6 +48,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatchDataKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\PatcherActions;
+use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
@@ -96,6 +97,7 @@ final readonly class PatchService implements PatchServiceInterface
         private SecurityServiceInterface $securityService,
         private CoauthorServiceInterface $coauthorService,
         private ElementPlacementPermissionServiceInterface $placementPermissionService,
+        private ?WorkflowDetailsServiceInterface $workflowDetailsService = null,
     ) {
     }
 
@@ -372,9 +374,14 @@ final readonly class PatchService implements PatchServiceInterface
         bool $applyRemoteChanges
     ): void {
         $class = $element->getClass();
+        $markingFieldNames = $this->workflowDetailsService?->getMarkingFieldNames($element) ?? [];
         foreach ($data as $key => $value) {
             $fieldDefinition = $class->getFieldDefinition($key);
             if ($fieldDefinition === null || !array_key_exists($key, $data)) {
+                continue;
+            }
+
+            if ($this->isReadOnlyField($fieldDefinition, (string)$key, $markingFieldNames)) {
                 continue;
             }
 

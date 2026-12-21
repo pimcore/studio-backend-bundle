@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInte
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -178,6 +179,7 @@ final class DataServiceExplicitUserTest extends Unit
             $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $adapter]),
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
     }
 

@@ -135,7 +135,9 @@ final readonly class EncryptedFieldAdapter implements SetterDataInterface, DataN
                 legacyParameters: [
                     ...($contextData?->getLegacyParameters() ?? []),
                     'injectedData' => $data->getPlain(),
-                ]
+                ],
+                // keep the export user, so the delegate's referenced elements are checked for this user
+                user: $contextData?->getUser()
             )
         );
     }

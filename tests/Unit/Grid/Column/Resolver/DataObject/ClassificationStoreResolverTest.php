@@ -554,6 +554,77 @@ final class ClassificationStoreResolverTest extends Unit
     }
 
     /**
+     * @throws Exception
+     */
+    public function testAQualifiedColumnExportsWithTheExportUser(): void
+    {
+        $this->primeKeyConfig(
+            ['variants' => ['Metric', 'Imperial']],
+            MultiValueServiceResolver::MULTI_VALUE_TYPE
+        );
+        $user = $this->makeEmpty(UserInterface::class);
+        $captured = false;
+        $received = null;
+        $resolver = $this->createResolver(
+            [['v' => '50', 'var' => 'Metric']],
+            $this->createKeyFieldDefinitionResolver(),
+            $this->createContextCapture($captured, $received)
+        );
+
+        $resolver->resolveForExport(
+            $this->createColumn(['groupId' => self::GROUP_ID, 'keyId' => self::KEY_ID, 'variant' => 'Metric']),
+            $this->createElementHolding(null, ['Metric' => [0 => '50']]),
+            $user
+        );
+
+        $this->assertTrue($captured);
+        $this->assertSame($user, $received?->getUser());
+        $this->assertSame('50', $received?->getLegacyParameters()['injectedData'] ?? null);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testAKeyDeclaringNoQualifiersExportsWithTheExportUser(): void
+    {
+        $this->primeKeyConfig(['fieldtype' => 'input']);
+        $user = $this->makeEmpty(UserInterface::class);
+        $captured = false;
+        $received = null;
+        $resolver = $this->createResolver(
+            null,
+            $this->createKeyFieldDefinitionResolver(),
+            $this->createContextCapture($captured, $received)
+        );
+
+        $resolver->resolveForExport(
+            $this->createColumn(['groupId' => self::GROUP_ID, 'keyId' => self::KEY_ID]),
+            $this->createElementWithField(false),
+            $user
+        );
+
+        $this->assertTrue($captured);
+        $this->assertSame($user, $received?->getUser());
+    }
+
+    private function createContextCapture(bool &$captured, ?FieldContextData &$received): DataServiceInterface
+    {
+        return $this->makeEmpty(DataServiceInterface::class, [
+            'getExportFieldValue' => static function (
+                Concrete $element,
+                Data $fieldDefinition,
+                string $key,
+                ?FieldContextData $contextData = null
+            ) use (&$captured, &$received): string {
+                $captured = true;
+                $received = $contextData;
+
+                return '';
+            },
+        ]);
+    }
+
+    /**
      * Every column of one classification store field exports under the field's own key, so the
      * reference each one addresses is what an export consumer has to tell them apart by.
      *
