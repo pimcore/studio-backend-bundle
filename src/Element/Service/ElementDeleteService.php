@@ -132,16 +132,7 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
         ElementInterface $element,
         UserInterface $user
     ): void {
-        $event = $this->getDeleteEvent($element);
-        $this->eventDispatcher->dispatch($event, $event::EVENT_NAME);
-
-        if (!$event->getDeletionAllowed()) {
-            throw new ElementDeletionFailedException(
-                $event->getElement()->getId(),
-                $event->getReason()
-            );
-        }
-
+        $this->assertDeletionAllowedByEvent($element);
         $this->deleteElement($element, $user);
     }
 
@@ -224,14 +215,34 @@ final readonly class ElementDeleteService implements ElementDeleteServiceInterfa
      */
     private function deleteParentElementWithRecycleBin(ElementInterface $element, UserInterface $user): void
     {
+        // A vetoed delete must surface before the snapshot is written.
+        $this->assertDeletionAllowedByEvent($element);
         $bin = $this->saveRecycleBinItem($element, $user);
 
         try {
-            $this->deleteParentElement($element, $user);
+            $this->deleteElement($element, $user);
         } catch (Exception $exception) {
             $bin->delete();
 
             throw $exception;
+        }
+    }
+
+    /**
+     * Dispatches the element's delete event; a subscriber may veto the deletion.
+     *
+     * @throws ElementDeletionFailedException
+     */
+    private function assertDeletionAllowedByEvent(ElementInterface $element): void
+    {
+        $event = $this->getDeleteEvent($element);
+        $this->eventDispatcher->dispatch($event, $event::EVENT_NAME);
+
+        if (!$event->getDeletionAllowed()) {
+            throw new ElementDeletionFailedException(
+                $event->getElement()->getId(),
+                $event->getReason()
+            );
         }
     }
 
