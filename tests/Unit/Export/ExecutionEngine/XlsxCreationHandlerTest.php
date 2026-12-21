@@ -41,6 +41,13 @@ final class XlsxCreationHandlerTest extends Unit
 {
     private const array ROWS = [['row-1'], ['row-2']];
 
+    private const array GRID_STEP_CONFIG = [
+        StepConfig::ELEMENT_CLASS_ID->value => 'CAR',
+        StepConfig::ELEMENT_TYPE->value => 'object',
+        StepConfig::CONFIG_CONFIGURATION->value => [],
+        StepConfig::CONFIG_COLUMNS->value => [],
+    ];
+
     /**
      * @throws Exception
      */
@@ -115,6 +122,57 @@ final class XlsxCreationHandlerTest extends Unit
         $this->assertSame([['context-1'], ['context-2'], ['stored-1'], ['stored-2']], $exportedRows);
     }
 
+    /**
+     * @throws Exception
+     */
+    public function testCreatesTheFileForAStepWithoutElementTypeAndClass(): void
+    {
+        $exportDataStorageService = $this->createMock(ExportDataStorageServiceInterface::class);
+        $exportDataStorageService->method('load')->willReturn(self::ROWS);
+
+        $exportedData = null;
+        $exportService = $this->createMock(ExportServiceInterface::class);
+        $exportService->expects($this->once())->method('createExportFile')->willReturnCallback(
+            static function (int $id, GridExportData $data) use (&$exportedData): void {
+                $exportedData = $data;
+            }
+        );
+
+        // A custom report export has neither an element type nor a class, only the stored rows
+        $this->createHandler(
+            $exportDataStorageService,
+            $exportService,
+            [],
+            [StepConfig::CONFIG_CONFIGURATION->value => []]
+        )(new XlsxCreationMessage(1, 1));
+
+        $this->assertInstanceOf(GridExportData::class, $exportedData);
+        $this->assertSame(self::ROWS, $exportedData->getExportData());
+        $this->assertSame(['type' => null, 'classId' => null], $exportedData->getExportDataInfo());
+        $this->assertFalse($exportedData->isWithHeaders());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testPassesElementTypeAndClassOfAGridExportToTheFile(): void
+    {
+        $exportDataStorageService = $this->createMock(ExportDataStorageServiceInterface::class);
+        $exportDataStorageService->method('load')->willReturn(self::ROWS);
+
+        $exportedInfo = null;
+        $exportService = $this->createMock(ExportServiceInterface::class);
+        $exportService->expects($this->once())->method('createExportFile')->willReturnCallback(
+            static function (int $id, GridExportData $data) use (&$exportedInfo): void {
+                $exportedInfo = $data->getExportDataInfo();
+            }
+        );
+
+        $this->createHandler($exportDataStorageService, $exportService, [])(new XlsxCreationMessage(1, 1));
+
+        $this->assertSame(['type' => 'object', 'classId' => 'CAR'], $exportedInfo);
+    }
+
     public function testAbortsWithoutCreatingAFileIfThereAreNoRows(): void
     {
         $exportDataStorageService = $this->createMock(ExportDataStorageServiceInterface::class);
@@ -162,7 +220,8 @@ final class XlsxCreationHandlerTest extends Unit
     private function createHandler(
         ExportDataStorageServiceInterface $exportDataStorageService,
         ExportServiceInterface $exportService,
-        array $context
+        array $context,
+        array $stepConfig = self::GRID_STEP_CONFIG
     ): XlsxCreationHandler {
         $userResolver = $this->createMock(UserResolverInterface::class);
         $userResolver->method('getById')->willReturn(new User());
@@ -183,22 +242,17 @@ final class XlsxCreationHandlerTest extends Unit
             $userTopicService
         );
         $handler->setJobRunRepository($this->createMock(JobRunRepositoryInterface::class));
-        $handler->setJobRunExtractor($this->createJobRunExtractor($this->createJobRun($context)));
+        $handler->setJobRunExtractor($this->createJobRunExtractor($this->createJobRun($context), $stepConfig));
         $handler->setTranslator($translator);
 
         return $handler;
     }
 
-    private function createJobRunExtractor(JobRun $jobRun): JobRunExtractorInterface
+    private function createJobRunExtractor(JobRun $jobRun, array $stepConfig): JobRunExtractorInterface
     {
         $jobStep = $this->createMock(JobStepInterface::class);
         $jobStep->method('getName')->willReturn('step');
-        $jobStep->method('getConfig')->willReturn([
-            StepConfig::ELEMENT_CLASS_ID->value => 'CAR',
-            StepConfig::ELEMENT_TYPE->value => 'object',
-            StepConfig::CONFIG_CONFIGURATION->value => [],
-            StepConfig::CONFIG_COLUMNS->value => [],
-        ]);
+        $jobStep->method('getConfig')->willReturn($stepConfig);
 
         $extractor = $this->createMock(JobRunExtractorInterface::class);
         $extractor->method('getJobRun')->willReturn($jobRun);
