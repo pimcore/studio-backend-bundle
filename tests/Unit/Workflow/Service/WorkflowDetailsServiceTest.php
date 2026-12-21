@@ -22,10 +22,15 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Hydrator\WorkflowDetailsHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\MappedParameter\WorkflowDetailsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsService;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\Manager;
+use Pimcore\Workflow\WorkflowConfig;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Workflow\Definition;
+use Symfony\Component\Workflow\MarkingStore\MethodMarkingStore;
+use Symfony\Component\Workflow\Workflow;
 
 /**
  * @internal
@@ -67,16 +72,43 @@ final class WorkflowDetailsServiceTest extends Unit
         $service->getElementWorkflows($element, $this->makeEmpty(UserInterface::class));
     }
 
+    public function testMarkingFieldNamesAreResolvedFromRegisteredWorkflow(): void
+    {
+        // The workflow config registered in the manager only carries label, priority and type.
+        $manager = $this->makeEmpty(Manager::class, [
+            'getAllWorkflowsForSubject' => fn () => [
+                new Workflow(new Definition(['a', 'b'], []), new MethodMarkingStore(true, 'status'), null, 'wf'),
+            ],
+            'getWorkflowConfig' => fn () => new WorkflowConfig('wf', [
+                'label' => 'Workflow',
+                'priority' => 0,
+                'type' => 'workflow',
+            ]),
+        ]);
+
+        $workflowsConfig = [
+            'wf' => ['marking_store' => ['type' => 'single_state', 'arguments' => ['status']]],
+        ];
+
+        $this->assertSame(
+            ['status'],
+            $this->getWorkflowDetailsService($manager, $workflowsConfig)
+                ->getMarkingFieldNames($this->makeEmpty(Concrete::class))
+        );
+    }
+
     private function getWorkflowDetailsService(
         ?SecurityServiceInterface $securityService = null,
-        ?Manager $manager = null
+        ?Manager $manager = null,
+        array $workflowsConfig = []
     ): WorkflowDetailsService {
         return new WorkflowDetailsService(
             $this->makeEmpty(EventDispatcher::class),
             $manager ?? $this->makeEmpty(Manager::class),
             $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
             $this->makeEmpty(ServiceResolverInterface::class),
-            $this->makeEmpty(WorkflowDetailsHydratorInterface::class)
+            $this->makeEmpty(WorkflowDetailsHydratorInterface::class),
+            $workflowsConfig
         );
     }
 }

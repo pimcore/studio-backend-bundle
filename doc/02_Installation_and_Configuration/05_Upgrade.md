@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Data Objects] Read-only fields are now ignored on write: updating (`PUT /data-objects/{id}`) or patching a data
+  object no longer changes fields marked as `noteditable` (including `noteditable` fields inside localized fields) or
+  the fields that store the marking of a workflow supporting the class. Change a workflow marking through a workflow
+  transition and other read-only fields through the Pimcore PHP API.
 - [Data Objects] Security: search requests that address a localized field language the user may not view (language
   permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
   and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a
