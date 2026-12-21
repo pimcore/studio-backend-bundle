@@ -20,6 +20,8 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter\SortFilter;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\AssetQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilter as SortFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SortFilterParameterInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 
 /**
  * @internal
@@ -28,7 +30,7 @@ final class SortFilterTest extends Unit
 {
     public function testIfParameterIsNotInstanceOfSortFilterParameterInterface(): void
     {
-        $sortFilter = new SortFilter();
+        $sortFilter = $this->createSortFilter();
         $query = $this->makeEmpty(AssetQueryInterface::class, [
             'orderByField' => Expected::never(),
         ]);
@@ -38,7 +40,7 @@ final class SortFilterTest extends Unit
 
     public function testSortDirectionWithDesc(): void
     {
-        $sortFilter = new SortFilter();
+        $sortFilter = $this->createSortFilter();
         $sortFilterParam = new SortFilterParameter('key', 'desc');
         $parameter = $this->makeEmpty(SortFilterParameterInterface::class, [
             'getSortFilter' => function () use ($sortFilterParam) {
@@ -63,7 +65,7 @@ final class SortFilterTest extends Unit
 
     public function testSortDirectionWithDefaultValue(): void
     {
-        $sortFilter = new SortFilter();
+        $sortFilter = $this->createSortFilter();
         $sortFilterParam = new SortFilterParameter();
         $parameter = $this->makeEmpty(SortFilterParameterInterface::class, [
             'getSortFilter' => function () use ($sortFilterParam) {
@@ -88,7 +90,7 @@ final class SortFilterTest extends Unit
 
     public function testMultipleSortFilters(): void
     {
-        $sortFilter = new SortFilter();
+        $sortFilter = $this->createSortFilter();
         $primarySort = new SortFilterParameter('name', 'asc');
         $secondarySort = new SortFilterParameter('id', 'desc');
         $parameter = $this->makeEmpty(SortFilterParameterInterface::class, [
@@ -122,7 +124,7 @@ final class SortFilterTest extends Unit
 
     public function testSortByClassnameColumnKeyMapsToIndexField(): void
     {
-        $sortFilter = new SortFilter();
+        $sortFilter = $this->createSortFilter();
         $sortFilterParam = new SortFilterParameter('classname', 'asc');
         $parameter = $this->makeEmpty(SortFilterParameterInterface::class, [
             'getSortFilter' => function () use ($sortFilterParam) {
@@ -143,5 +145,13 @@ final class SortFilterTest extends Unit
         ]);
 
         $sortFilter->apply($parameter, $query);
+    }
+
+    private function createSortFilter(): SortFilter
+    {
+        return new SortFilter(
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(LocalizedFieldViewPermissionServiceInterface::class),
+        );
     }
 }

@@ -23,6 +23,8 @@ use Pimcore\Bundle\StudioBackendBundle\Icon\Service\IconServiceInterface;
  */
 final readonly class VideoHydrator implements VideoHydratorInterface
 {
+    use ViewableMetadataTrait;
+
     public function __construct(
         private ElementLockServiceInterface $elementLockService,
         private IconServiceInterface $iconService,
@@ -41,7 +43,7 @@ final readonly class VideoHydrator implements VideoHydratorInterface
             $item->getType(),
             $item->getKey(),
             $item->getMimeType(),
-            !empty($item->getMetaData()),
+            $this->getViewableMetaData($item) !== [],
             $item->isHasWorkflowWithPermissions(),
             $item->getFullPath(),
             $this->permissionsHydrator->hydrate($item->getPermissions()),
@@ -59,7 +61,7 @@ final readonly class VideoHydrator implements VideoHydratorInterface
             ),
             $item->getCreationDate(),
             $item->getModificationDate(),
-            $item->getMetaData(),
+            $this->getViewableMetaData($item),
             $item->getFileSize(),
         );
     }

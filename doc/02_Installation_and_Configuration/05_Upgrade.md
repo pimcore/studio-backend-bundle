@@ -3,6 +3,9 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2025.4.24
+- [Element tree] Security: the element tree endpoints now apply the element permissions consistently. A tree request with a
+  PQL filter (`pqlQuery`) only considers elements the user may view. For elements the user may only list, the asset
+  metadata and the document title and description are returned empty.
 - [GDPR] Security: the GDPR export of Pimcore users (`providerKey=pimcore_users`) no longer contains credential
   material. `passwordRecoveryToken` is removed and `twoFactorAuthentication` only contains `enabled`, `required` and
   `type`. Non-admin users can no longer find or export administrators through this provider (export returns `403`).
@@ -12,6 +15,26 @@ The following steps are necessary during updating to newer versions.
   object no longer changes fields marked as `noteditable` (including `noteditable` fields inside localized fields) or
   the fields that store the marking of a workflow supporting the class. Change a workflow marking through a workflow
   transition and other read-only fields through the Pimcore PHP API.
+- [Data Objects] Security: search requests that address a localized field language the user may not view (language
+  permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
+  and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a
+  language and to column filters with a `locale`. A language is only accepted if the user may view it in every data
+  object workspace they have. Administrators and users without language restrictions are not affected.
+- [Users, Roles] Security: for non-admin users who may manage users (`users` permission), saving and cloning users
+  and roles now also compares workspaces, restrictions and copies with the caller's own rights. Administrators are
+  not affected.
+  - Saving a user or role (`PUT /user/{id}`, `PUT /role/{id}`) returns `403` and changes nothing if a submitted asset,
+    document or data object workspace carries a right the caller does not hold on that element (for data objects
+    including the localized view and edit languages and the custom layouts), or if the class, document type or
+    website translation language restrictions would allow more than the caller is allowed (an empty list means
+    "unrestricted"). The whole submitted set is checked, so a user or role whose workspaces exceed the
+    caller's rights has to be reduced first.
+  - Cloning a user or role (`POST /user/clone/{id}`, `POST /role/clone/{id}`) returns `403` and creates nothing if the
+    source holds a permission, role, restriction or workspace right the caller does not hold.
+- [Documents] Security: the renderlet endpoint (`GET /documents/renderlet/render`) only renders controllers that can be
+  selected as document controllers (public `*Action` methods of app/bundle controllers outside the `Pimcore`,
+  `Symfony`, `Doctrine` and `Sensio` namespaces, in `Class::method` or `service.id::method` notation). Other
+  controllers, including all Studio API controllers, are rejected with `403`.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,

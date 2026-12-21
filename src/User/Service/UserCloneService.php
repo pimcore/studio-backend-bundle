@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\User\Service;
 
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Schema\TreeNode;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -32,7 +33,8 @@ final class UserCloneService implements UserCloneServiceInterface
         private readonly WorkspaceCloneServiceInterface $workspaceCloneService,
         private readonly UserTreeNodeHydratorInterface $userTreeNodeHydrator,
         private readonly EventDispatcherInterface $eventDispatcher,
-        private readonly SecurityServiceInterface $securityService
+        private readonly SecurityServiceInterface $securityService,
+        private readonly UpdateServiceInterface $updateService
     ) {
     }
 
@@ -43,7 +45,7 @@ final class UserCloneService implements UserCloneServiceInterface
     private ?User $userToClone;
 
     /**
-     * @throws DatabaseException|NotFoundException
+     * @throws DatabaseException|ForbiddenException|NotFoundException
      */
     public function cloneUser(int $userId, string $userName): TreeNode
     {
@@ -51,6 +53,9 @@ final class UserCloneService implements UserCloneServiceInterface
         if (!$this->userToClone) {
             throw new NotFoundException('User', $userId);
         }
+
+        // a non-admin may only copy a user that holds nothing beyond their own rights
+        $this->updateService->denyCopyBeyondCallersOwnPrivileges($this->userToClone);
 
         $this->createUser();
         $this->setUserProperties($userName);
