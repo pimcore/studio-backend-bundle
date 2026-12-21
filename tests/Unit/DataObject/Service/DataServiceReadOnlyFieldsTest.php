@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
@@ -68,6 +69,7 @@ final class DataServiceReadOnlyFieldsTest extends Unit
             $adapterService,
             $this->createMock(InheritanceServiceInterface::class),
             $this->createMock(WorkflowDetailsServiceInterface::class),
+            $this->createMock(SecurityServiceInterface::class),
         );
 
         $service->updateEditableData(
