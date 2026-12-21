@@ -17,7 +17,6 @@ use Error;
 use Exception;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\SynchronousProcessingServiceInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -36,10 +35,6 @@ use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
-use Pimcore\Model\Asset;
-use Pimcore\Model\DataObject;
-use Pimcore\Model\DataObject\AbstractObject;
-use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin as ElementRecycleBin;
 use Pimcore\Model\Element\Recyclebin\Item;
@@ -49,7 +44,6 @@ use Pimcore\Tool\Serialize;
 use Pimcore\Tool\Storage;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function count;
-use function sprintf;
 
 /**
  * @internal
@@ -65,7 +59,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         private RecycleBinRepositoryInterface $recycleBinRepository,
         private SynchronousProcessingServiceInterface $synchronousProcessing,
         private SecurityServiceInterface $securityService,
-        private ElementServiceInterface $elementService
+        private StoredElementValidatorInterface $storedElementValidator
     ) {
     }
 
@@ -141,7 +135,7 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
 
         $storedElement = $this->getStoredElement($item);
         $this->validateParentPermission($storedElement, $user);
-        $this->validateStoredElementNoLongerExists($id, $item, $storedElement);
+        $this->storedElementValidator->validateNoLongerExists($id, $item->getType(), $storedElement);
 
         try {
             $this->synchronousProcessing->enable();
@@ -190,60 +184,6 @@ final readonly class RecycleBinService implements RecycleBinServiceInterface
         }
 
         $this->securityService->hasElementPermission($parent, $user, ElementPermissions::PUBLISH_PERMISSION);
-    }
-
-    /**
-     * Core restores the stored elements with their original IDs. If one of them still exists, the restore would
-     * overwrite (and rename) the live element instead of bringing back a deleted one, so it is refused.
-     *
-     * @throws EnvironmentException
-     */
-    private function validateStoredElementNoLongerExists(
-        int $itemId,
-        Item $item,
-        ElementInterface $element
-    ): void {
-        $elementId = $element->getId();
-        if ($elementId !== null && $this->elementExists($item->getType(), $elementId)) {
-            throw new EnvironmentException(
-                sprintf(
-                    'Recycle bin item %s cannot be restored, because element %s still exists',
-                    $itemId,
-                    $elementId
-                ),
-                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value
-            );
-        }
-
-        foreach ($this->getStoredChildren($element) as $child) {
-            $this->validateStoredElementNoLongerExists($itemId, $item, $child);
-        }
-    }
-
-    private function elementExists(string $elementType, int $elementId): bool
-    {
-        try {
-            $this->elementService->getElementById($elementType, $elementId);
-        } catch (NotFoundException) {
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * Same children as restored by the core recycle bin item.
-     *
-     * @return iterable<ElementInterface>
-     */
-    private function getStoredChildren(ElementInterface $element): iterable
-    {
-        return match (true) {
-            $element instanceof AbstractObject => $element->getChildren(DataObject::$types, true),
-            $element instanceof Document => $element->getChildren(true),
-            $element instanceof Asset => $element->getChildren(),
-            default => [],
-        };
     }
 
     /**
