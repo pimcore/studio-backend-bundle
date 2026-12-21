@@ -29,6 +29,8 @@ use function is_array;
  */
 final class SelectFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     public function __construct(
         private readonly ClassificationStoreFilterValueResolverInterface $filterValueResolver,
         private readonly ClassificationStoreSegmentResolverInterface $segmentResolver
@@ -62,10 +64,13 @@ final class SelectFilter implements FilterInterface
                 throw new InvalidArgumentException('Filter value for this filter must be a array');
             }
 
-            $query->classificationStoreFilter(
+            $this->addClassificationStoreFilters(
+                $query,
+                $filterValue,
                 $column->getKeyWithOutLocale(),
                 $group,
-                new MultiSelectFilter($fieldName, $filterValue->getValue(), true),
+                $fieldName,
+                [new MultiSelectFilter($fieldName, $filterValue->getValue(), true)],
                 $locale
             );
         }

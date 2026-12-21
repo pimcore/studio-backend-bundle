@@ -43,6 +43,28 @@ final class SelectFilterTest extends Unit
         $this->assertSame(['a', 'b'], $filter->getValues());
     }
 
+    /**
+     * The same key, asked of every group it is assigned to: the group segment is gone and the key
+     * is addressed by its own segment, which is the one thing a group-less filter still knows.
+     */
+    public function testAGroupSpanningFilterAddressesTheKeyWithoutAGroup(): void
+    {
+        $calls = $this->applyFilter(
+            SelectFilter::class,
+            ColumnType::CLASSIFICATION_STORE_SELECT->value,
+            ['a', 'b'],
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertArrayNotHasKey('group', $calls[0]);
+        self::assertSame(self::FIELD_NAME, $calls[0]['fieldName']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['keySegment']);
+        self::assertSame(self::NON_LOCALIZED_NODE, $calls[0]['locale']);
+        self::assertInstanceOf(MultiSelectFilter::class, $calls[0]['filter']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['filter']->getField());
+    }
+
     public function testNonArrayValueThrows(): void
     {
         $this->expectException(InvalidArgumentException::class);

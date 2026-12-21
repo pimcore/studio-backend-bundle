@@ -29,6 +29,8 @@ use function is_float;
  */
 final class RGBAFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     public function __construct(
         private readonly ClassificationStoreFilterValueResolverInterface $filterValueResolver,
         private readonly ClassificationStoreSegmentResolverInterface $segmentResolver
@@ -67,35 +69,18 @@ final class RGBAFilter implements FilterInterface
                 $value['a'] = 1;
             }
 
-            $query->classificationStoreFilter(
+            $this->addClassificationStoreFilters(
+                $query,
+                $filterValue,
                 $column->getKeyWithOutLocale(),
                 $group,
-                new IntegerFilter($fieldName . '.r', $value['r'], true),
-                $locale
-            );
-
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new IntegerFilter($fieldName . '.g', $value['g'], true),
-                $locale
-            );
-
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new IntegerFilter($fieldName . '.b', $value['b'], true),
-                $locale
-            );
-
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new IntegerFilter(
-                    $fieldName . '.a',
-                    (int)($value['a'] * 255),
-                    true
-                ),
+                $fieldName,
+                [
+                    new IntegerFilter($fieldName . '.r', $value['r'], true),
+                    new IntegerFilter($fieldName . '.g', $value['g'], true),
+                    new IntegerFilter($fieldName . '.b', $value['b'], true),
+                    new IntegerFilter($fieldName . '.a', (int)($value['a'] * 255), true),
+                ],
                 $locale
             );
         }

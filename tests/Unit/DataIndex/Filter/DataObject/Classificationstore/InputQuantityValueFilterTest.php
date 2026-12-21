@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter\DataObj
 use Codeception\Test\Unit;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\FullTextSearch\WildcardSearch;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter\DataObject\Classificationstore\InputQuantityValueFilter;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreGroupScope;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ColumnType;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter\ClassificationStoreFilterTestTrait;
@@ -45,6 +46,34 @@ final class InputQuantityValueFilterTest extends Unit
         $this->assertSame('5', $calls[0]['filter']->getSearchTerm());
         $this->assertSame(self::KEY_SEGMENT . '.unitId', $calls[1]['filter']->getFieldName());
         $this->assertSame('kg', $calls[1]['filter']->getSearchTerm());
+    }
+
+    /**
+     * The same key, asked of every group it is assigned to. The leaf stays on the sub-modifier:
+     * the key node the filter is addressed by is the key itself, never one of its leaves.
+     */
+    public function testTheValueAndTheUnitTravelInOneGroupSpanningCall(): void
+    {
+        $calls = $this->applyFilter(
+            InputQuantityValueFilter::class,
+            ColumnType::CLASSIFICATION_STORE_INPUT_QUANTITY_VALUE->value,
+            ['value' => '5', 'unitId' => 'kg'],
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertArrayNotHasKey('group', $calls[0]);
+        self::assertSame(self::FIELD_NAME, $calls[0]['fieldName']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['keySegment']);
+        self::assertSame(self::NON_LOCALIZED_NODE, $calls[0]['locale']);
+        self::assertSame(ClassificationStoreGroupScope::ANY, $calls[0]['groupScope']);
+        self::assertCount(2, $calls[0]['subModifiers']);
+
+        [$valueCondition, $unitCondition] = $calls[0]['subModifiers'];
+        self::assertInstanceOf(WildcardSearch::class, $valueCondition);
+        self::assertSame(self::KEY_SEGMENT . '.value', $valueCondition->getFieldName());
+        self::assertInstanceOf(WildcardSearch::class, $unitCondition);
+        self::assertSame(self::KEY_SEGMENT . '.unitId', $unitCondition->getFieldName());
     }
 
     public function testAMissingUnitThrows(): void
