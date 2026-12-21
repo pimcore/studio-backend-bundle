@@ -25,9 +25,11 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Folder;
+use Pimcore\Model\Document\Page;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Throwable;
+use function spl_object_id;
 
 /**
  * @internal
@@ -93,6 +95,92 @@ final class CloneServiceTest extends Unit
         }
 
         $this->assertInstanceOf(ForbiddenException::class, $thrown);
+    }
+
+    /**
+     * @dataProvider publishStateProvider
+     *
+     * @throws Exception
+     */
+    public function testCloneDocumentNeverChangesTheLiveSource(bool $canPublish, bool $expectUnpublishedCopy): void
+    {
+        $source = new class() extends Page {
+            /** @var array<int, array{bool, bool}> */
+            public static array $seen = [];
+
+            public static int $originalId = 0;
+
+            public static int $setOnOriginal = 0;
+
+            public bool $flag = true;
+
+            public function isPublished(): bool
+            {
+                return $this->flag;
+            }
+
+            public function setPublished(bool $published): static
+            {
+                if (spl_object_id($this) === self::$originalId) {
+                    self::$setOnOriginal++;
+                }
+                $this->flag = $published;
+
+                return $this;
+            }
+
+            public function getProperties(): array
+            {
+                self::$seen[] = [spl_object_id($this) === self::$originalId, $this->flag];
+
+                return [];
+            }
+        };
+        // preset so core's getEditables() does not need a database/kernel
+        $source->setEditables([]);
+        $source::$seen = [];
+        $source::$setOnOriginal = 0;
+        $source::$originalId = spl_object_id($source);
+
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $type === 'create' || $canPublish,
+        ]);
+        $lookedUpPath = null;
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDocument($source, $parent, new User(), new CloneData());
+        } catch (Throwable) {
+            // core copy cannot finish without a kernel; only the state around it matters
+        }
+
+        foreach ($source::$seen as [$isOriginal, $flag]) {
+            if ($isOriginal) {
+                $this->assertTrue($flag, 'The live source must never appear unpublished');
+            }
+        }
+        $this->assertTrue($source->isPublished(), 'The source must stay published');
+        $this->assertSame(0, $source::$setOnOriginal, 'The live source must not be modified');
+
+        if ($expectUnpublishedCopy) {
+            $copies = array_filter($source::$seen, static fn (array $e): bool => !$e[0]);
+            $this->assertNotEmpty($copies, 'The copy must be handed to the core copy');
+            foreach ($copies as [, $flag]) {
+                $this->assertFalse($flag, 'The copy must be unpublished');
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{bool, bool}>
+     */
+    public function publishStateProvider(): array
+    {
+        return [
+            'user without publish' => [false, true],
+            'user with publish' => [true, false],
+        ];
     }
 
     /**

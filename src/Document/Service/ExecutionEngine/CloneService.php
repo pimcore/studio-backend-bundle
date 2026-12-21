@@ -111,6 +111,16 @@ final readonly class CloneService implements CloneServiceInterface
 
         $this->synchronousProcessingService->enable();
 
+        // A user without publish permission on the target must not create a published copy
+        $unpublishSource = $source->isPublished()
+            && !$parent->isAllowed(ElementPermissions::PUBLISH_PERMISSION, $user);
+
+        if ($unpublishSource) {
+            // do not mutate the (cached) live source object
+            $source = clone $source;
+            $source->setPublished(false);
+        }
+
         try {
             /** @var User $user */
             $coreDocumentService = new DocumentService($user);
