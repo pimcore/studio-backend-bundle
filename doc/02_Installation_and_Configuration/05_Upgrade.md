@@ -3,6 +3,12 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
+  current workflow place, as `GET /data-objects/{id}` does. A permission the place denies (for example `save`,
+  `publish` or `unpublish`) is returned as `false`, so Studio no longer offers save and publish actions or their
+  keyboard shortcuts that the server then rejects with `403`. The same applies to the response of `PUT /documents/{id}`
+  and `PUT /assets/{id}`. Clearing the thumbnails of an asset (`DELETE /assets/{id}/thumbnail/clear`) now also returns
+  `403` when the place denies `publish`.
 - [Data Objects] Read-only fields are now ignored on write: updating (`PUT /data-objects/{id}`) or patching a data
   object no longer changes fields marked as `noteditable` (including `noteditable` fields inside localized fields) or
   the fields that store the marking of a workflow supporting the class. Change a workflow marking through a workflow
