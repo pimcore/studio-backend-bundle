@@ -27,6 +27,10 @@ The following steps are necessary during updating to newer versions.
     caller's rights has to be reduced first.
   - Cloning a user or role (`POST /user/clone/{id}`, `POST /role/clone/{id}`) returns `403` and creates nothing if the
     source holds a permission, role, restriction or workspace right the caller does not hold.
+- [Grid Export] Security: CSV and XLSX exports no longer contain the path of related elements the exporting user may
+  not view. For data objects this applies to relation, reverse relation, advanced relation, image, hotspot image and
+  image gallery fields: such targets are left out of the cell. For assets, custom metadata columns of type object,
+  document and asset are exported empty for such targets. Targets the user may view are exported as before.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,

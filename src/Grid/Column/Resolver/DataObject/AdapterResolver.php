@@ -88,7 +88,13 @@ final class AdapterResolver implements
             legacyParameters: ['language' => $column->getLocale()]
         );
 
-        $value = $this->dataService->getExportFieldValue($element, $fieldDefinition, $column->getKey(), $context);
+        $value = $this->dataService->getExportFieldValue(
+            $element,
+            $fieldDefinition,
+            $column->getKey(),
+            $context,
+            $user
+        );
 
         return $this->getColumnData($column, $value, $fieldDefinition->getFieldType());
     }
