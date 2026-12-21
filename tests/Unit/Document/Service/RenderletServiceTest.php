@@ -17,7 +17,6 @@ use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\Document\MappedParameter\RenderletParameter;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\RenderletService;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Controller\Config\ControllerDataProvider;
@@ -26,11 +25,9 @@ use Pimcore\Localization\LocaleServiceInterface;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\Templating\Renderer\ActionRenderer;
-use PHPUnit\Framework\ExpectationFailedException;
 use ReflectionClass;
 use ReflectionNamedType;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
-use Throwable;
 
 /**
  * @internal
@@ -126,9 +123,8 @@ final class RenderletServiceTest extends Unit
                 new RenderletParameter(1, 'document', $controller),
                 ['controller' => $controller]
             );
-        } catch (Throwable $e) {
-            $this->assertNotInstanceOf(EnvironmentException::class, $e);
-            $this->assertNotInstanceOf(ExpectationFailedException::class, $e);
+        } catch (ForbiddenException) {
+            $this->addToAssertionCount(1);
 
             return;
         }
