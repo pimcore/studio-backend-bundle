@@ -18,13 +18,14 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Property\Predefined\PredefinedResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\Repository\PropertyRepository;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Document;
 use Pimcore\Model\Property;
-use Pimcore\Model\UserInterface;
+use Pimcore\Model\User;
 
 final class PropertyRepositoryTest extends Unit
 {
@@ -42,6 +43,17 @@ final class PropertyRepositoryTest extends Unit
         } finally {
             $this->assertSame([], $document->getProperties());
         }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testUnlistableTargetIsReportedAsNotFound(): void
+    {
+        $document = $this->getHost([]);
+
+        $this->expectException(NotFoundException::class);
+        $this->getRepository(true, false)->updateElementProperties($document, $this->payload('document', 7));
     }
 
     /**
@@ -111,9 +123,18 @@ final class PropertyRepositoryTest extends Unit
         ]];
     }
 
-    private function getTarget(int $id): Document
+    /**
+     * @throws Exception
+     */
+    private function getTarget(int $id, bool $viewable = true, bool $listable = true): Document
     {
-        $target = new Document();
+        $target = $this->make(Document::class, [
+            'isAllowed' => fn (string $type, ?User $user = null): bool => match ($type) {
+                'view' => $viewable,
+                'list' => $listable,
+                default => false,
+            },
+        ]);
         $target->setId($id);
 
         return $target;
@@ -131,18 +152,14 @@ final class PropertyRepositoryTest extends Unit
     /**
      * @throws Exception
      */
-    private function getRepository(bool $deny): PropertyRepository
+    private function getRepository(bool $deny, bool $listable = true): PropertyRepository
     {
+        // the target's own Element::isAllowed() decides, like the property response does
         $security = $this->makeEmpty(SecurityServiceInterface::class, [
-            'getCurrentUser' => $this->makeEmpty(UserInterface::class),
-            'hasElementPermission' => function () use ($deny): void {
-                if ($deny) {
-                    throw new ForbiddenException();
-                }
-            },
+            'getCurrentUser' => new User(),
         ]);
         $resolver = $this->makeEmpty(ServiceResolverInterface::class, [
-            'getElementById' => fn (string $type, int $id) => $this->getTarget($id),
+            'getElementById' => fn (string $type, int $id) => $this->getTarget($id, !$deny, $listable),
         ]);
 
         return new PropertyRepository(

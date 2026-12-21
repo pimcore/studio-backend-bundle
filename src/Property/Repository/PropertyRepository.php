@@ -26,9 +26,9 @@ use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\MappedParameter\PropertiesParameters;
 use Pimcore\Bundle\StudioBackendBundle\Property\Schema\UpdatePredefinedProperty;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
+use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementViewPermissionTrait;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Property;
 use Pimcore\Model\Property\Predefined;
@@ -45,6 +45,7 @@ use function sprintf;
 final readonly class PropertyRepository implements PropertyRepositoryInterface
 {
     use ElementProviderTrait;
+    use ElementViewPermissionTrait;
 
     private const string DATE_TYPE = 'date';
 
@@ -159,8 +160,8 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
             }
 
             $user ??= $this->securityService->getCurrentUser();
-            $target = $this->getElement($this->serviceResolver, $type, (int)$targetId);
-            $this->securityService->hasElementPermission($target, $user, ElementPermissions::VIEW_PERMISSION);
+            // the same check as the element endpoints: unlistable targets are reported as not found
+            $this->assertElementViewPermission($type, (int)$targetId, $user);
         }
     }
 
