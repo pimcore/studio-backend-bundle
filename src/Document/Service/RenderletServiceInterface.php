@@ -18,6 +18,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ReflectionException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 
 interface RenderletServiceInterface
@@ -28,6 +29,7 @@ interface RenderletServiceInterface
      * @throws InvalidElementTypeException
      * @throws UserNotFoundException
      * @throws NotFoundException
+     * @throws ReflectionException
      */
     public function render(RenderletParameter $parameter, array $requestParameters): string;
 }
