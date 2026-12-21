@@ -13,13 +13,18 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Property\Repository;
 
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Property\Predefined\PredefinedResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\MappedParameter\PropertiesParameters;
 use Pimcore\Bundle\StudioBackendBundle\Property\Schema\UpdatePredefinedProperty;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Element\ElementInterface;
@@ -34,10 +39,18 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
 {
     use ElementProviderTrait;
 
+    private const array ELEMENT_PROPERTY_TYPES = [
+        ElementTypes::TYPE_DOCUMENT,
+        ElementTypes::TYPE_ASSET,
+        ElementTypes::TYPE_OBJECT,
+    ];
+
     public function __construct(
         private FilterMapperServiceInterface $filterMapper,
         private PredefinedResolverInterface $predefinedResolver,
-        private ListingFilterInterface $filterService
+        private ListingFilterInterface $filterService,
+        private SecurityServiceInterface $securityService,
+        private ServiceResolverInterface $serviceResolver
     ) {
     }
 
@@ -84,8 +97,13 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
         );
     }
 
+    /**
+     * @throws ForbiddenException|NotFoundException|UserNotFoundException
+     */
     public function updateElementProperties(ElementInterface $element, array $data): void
     {
+        $this->checkPropertyTargetPermissions($element, $data['properties']);
+
         $properties = [];
         foreach ($data['properties'] as $propertyData) {
             $property = new Property();
@@ -96,6 +114,61 @@ final readonly class PropertyRepository implements PropertyRepositoryInterface
             $properties[$propertyData['key']] = $property;
         }
         $element->setProperties($properties);
+    }
+
+    /**
+     * Requires the view permission on every referenced document/asset/object, unless the element
+     * already references that target (unchanged reference).
+     *
+     * @throws ForbiddenException|NotFoundException|UserNotFoundException
+     */
+    private function checkPropertyTargetPermissions(ElementInterface $element, array $propertiesData): void
+    {
+        $currentTargets = null;
+        $user = null;
+        foreach ($propertiesData as $propertyData) {
+            $type = $propertyData['type'] ?? null;
+            $targetId = $propertyData['data'] ?? null;
+            if (!in_array($type, self::ELEMENT_PROPERTY_TYPES, true) || !is_numeric($targetId)) {
+                continue;
+            }
+
+            $currentTargets ??= $this->getCurrentPropertyTargets($element);
+            $targetKey = ($propertyData['key'] ?? '') . '_' . $type . '_' . (int)$targetId;
+            if (in_array($targetKey, $currentTargets, true)) {
+                continue;
+            }
+
+            $user ??= $this->securityService->getCurrentUser();
+            $target = $this->getElement($this->serviceResolver, $type, (int)$targetId);
+            $this->securityService->hasElementPermission($target, $user, ElementPermissions::VIEW_PERMISSION);
+        }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function getCurrentPropertyTargets(ElementInterface $element): array
+    {
+        $targets = [];
+        foreach ($element->getProperties() as $property) {
+            $type = $property->getType();
+            if (!in_array($type, self::ELEMENT_PROPERTY_TYPES, true)) {
+                continue;
+            }
+
+            // read the raw value, Property::getData() would load the element
+            $data = $property->getObjectVars()['data'] ?? null;
+            if ($data instanceof ElementInterface) {
+                $data = $data->getId();
+            }
+
+            if (is_numeric($data)) {
+                $targets[] = $property->getName() . '_' . $type . '_' . (int)$data;
+            }
+        }
+
+        return $targets;
     }
 
     /**
