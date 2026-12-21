@@ -42,7 +42,6 @@ use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData as FieldCollectio
 use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
-use function array_key_exists;
 use function in_array;
 use function sprintf;
 
@@ -361,12 +360,22 @@ final readonly class LocalizedFieldsAdapter implements
             return;
         }
 
+        $items = $localizedField->getItems();
+        $changed = false;
         foreach ($existingLocalized->getItems() as $language => $values) {
-            foreach ($fieldDefinition->getFieldDefinitions() as $name => $childDefinition) {
-                if ($childDefinition->getNoteditable() && array_key_exists($name, $values)) {
-                    $localizedField->setLocalizedValue($name, $values[$name], (string) $language);
+            foreach ($values as $name => $value) {
+                $childDefinition = $fieldDefinition->getFieldDefinition((string) $name);
+                if ($childDefinition === null || !$childDefinition->getNoteditable()) {
+                    continue;
                 }
+
+                $items[$language][$name] = $value;
+                $changed = true;
             }
+        }
+
+        if ($changed) {
+            $localizedField->setItems($items);
         }
     }
 

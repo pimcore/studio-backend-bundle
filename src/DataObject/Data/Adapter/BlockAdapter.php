@@ -215,7 +215,7 @@ final readonly class BlockAdapter implements
         int $index,
         string $elementName
     ): ?BlockElement {
-        $existing = $element->getValueForFieldName($fieldDefinition->getName());
+        $existing = $element->get($fieldDefinition->getName());
         if (!is_array($existing) || !is_array($existing[$index] ?? null)) {
             return null;
         }
