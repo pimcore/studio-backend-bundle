@@ -23,7 +23,7 @@
     "mcp/sdk": "^0.10",
     "nesbot/carbon": "^3.10.0",
     "pimcore/static-resolver-bundle": "^2026.2.0",
-    "pimcore/generic-data-index-bundle": "dev-2026.x",
+    "pimcore/generic-data-index-bundle": "2026.x-dev",
     "pimcore/pimcore": "^2026.4",
     "zircote/swagger-php": "^5.0.2 || ^6.0 || ^7.2",
     "ext-zip": "*",
