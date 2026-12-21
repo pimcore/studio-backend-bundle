@@ -18,6 +18,7 @@ use Exception;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\SynchronousProcessingServiceInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -26,12 +27,17 @@ use Pimcore\Bundle\StudioBackendBundle\RecycleBin\Schema\RelocatedItem;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
+use Pimcore\Model\Asset;
+use Pimcore\Model\DataObject;
+use Pimcore\Model\DataObject\AbstractObject;
+use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin\Item;
 use Pimcore\Model\UserInterface;
 use Pimcore\Tool\Serialize;
 use Pimcore\Tool\Storage;
 use function array_map;
+use function sprintf;
 use function str_contains;
 
 /**
@@ -51,6 +57,7 @@ final readonly class RestoreItemService implements RestoreItemServiceInterface
         private SecurityServiceInterface $securityService,
         private SynchronousProcessingServiceInterface $synchronousProcessing,
         private VersionResolverInterface $versionResolver,
+        private ElementServiceInterface $elementService,
     ) {
     }
 
@@ -67,7 +74,9 @@ final readonly class RestoreItemService implements RestoreItemServiceInterface
         }
 
         $user ??= $this->securityService->getCurrentUser();
-        $this->validateParentPermission($item, $user);
+        $storedElement = $this->getStoredElement($item);
+        $this->validateParentPermission($storedElement, $user);
+        $this->validateNoLongerExists($id, $item, $storedElement);
 
         try {
             $this->synchronousProcessing->enable();
@@ -97,9 +106,9 @@ final readonly class RestoreItemService implements RestoreItemServiceInterface
      *
      * @throws EnvironmentException|ForbiddenException
      */
-    private function validateParentPermission(Item $item, UserInterface $user): void
+    private function validateParentPermission(ElementInterface $storedElement, UserInterface $user): void
     {
-        $parent = $this->getStoredElement($item)->getParent();
+        $parent = $storedElement->getParent();
         if ($parent === null) {
             return;
         }
@@ -139,6 +148,57 @@ final readonly class RestoreItemService implements RestoreItemServiceInterface
         }
 
         return $element;
+    }
+
+    /**
+     * Core restores the stored elements with their original IDs: if one of them still exists, the restore would
+     * overwrite (and rename) the live element instead of bringing back a deleted one, so it is refused.
+     *
+     * @throws EnvironmentException
+     */
+    private function validateNoLongerExists(int $itemId, Item $item, ElementInterface $element): void
+    {
+        $elementId = $element->getId();
+        if ($elementId !== null && $this->elementExists($item->getType(), $elementId)) {
+            throw new EnvironmentException(
+                sprintf(
+                    'Recycle bin item %s cannot be restored, because element %s still exists',
+                    $itemId,
+                    $elementId
+                ),
+                HttpResponseErrorKeys::RECYCLE_BIN_RESTORE->value
+            );
+        }
+
+        foreach ($this->getStoredChildren($element) as $child) {
+            $this->validateNoLongerExists($itemId, $item, $child);
+        }
+    }
+
+    private function elementExists(string $elementType, int $elementId): bool
+    {
+        try {
+            $this->elementService->getElementById($elementType, $elementId);
+        } catch (NotFoundException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Same children as restored by the core recycle bin item.
+     *
+     * @return iterable<ElementInterface>
+     */
+    private function getStoredChildren(ElementInterface $element): iterable
+    {
+        return match (true) {
+            $element instanceof AbstractObject => $element->getChildren(DataObject::$types, true),
+            $element instanceof Document => $element->getChildren(true),
+            $element instanceof Asset => $element->getChildren(),
+            default => [],
+        };
     }
 
     private function getRestoreErrorKey(Exception $exception): HttpResponseErrorKeys
