@@ -92,7 +92,7 @@ final class WorkflowDetailsServiceTest extends Unit
 
         $this->assertSame(
             ['status'],
-            $this->getWorkflowDetailsService($manager, $workflowsConfig)
+            $this->getWorkflowDetailsService(manager: $manager, workflowsConfig: $workflowsConfig)
                 ->getMarkingFieldNames($this->makeEmpty(Concrete::class))
         );
     }

@@ -23,7 +23,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
-use Pimcore\Cache\RuntimeCache;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Fieldcollection;
@@ -44,23 +43,17 @@ final class NoteditableNestedAdaptersTest extends Unit
 {
     private const string KEY = 'noteditableTestCollection';
 
-    protected function _after(): void
-    {
-        RuntimeCache::getInstance()->offsetUnset('fieldcollection_' . self::KEY);
-    }
-
     public function testFieldCollectionIgnoresNoteditableChild(): void
     {
         $definition = new FieldCollectionDefinition();
         $definition->setKey(self::KEY);
         $definition->addFieldDefinition('locked', $this->field(true, 'locked'));
         $definition->addFieldDefinition('free', $this->field(false, 'free'));
-        RuntimeCache::set('fieldcollection_' . self::KEY, $definition);
 
         $adapter = new FieldCollectionsAdapter(
             $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $this->setter()]),
             $this->makeEmpty(DataServiceInterface::class),
-            $this->makeEmpty(FcResolver::class),
+            $this->makeEmpty(FcResolver::class, ['getByKey' => $definition]),
             new Factory(),
         );
 
@@ -85,7 +78,6 @@ final class NoteditableNestedAdaptersTest extends Unit
         $definition->setKey(self::KEY);
         $definition->addFieldDefinition('locked', $this->field(true, 'locked'));
         $definition->addFieldDefinition('free', $this->field(false, 'free'));
-        RuntimeCache::set('fieldcollection_' . self::KEY, $definition);
 
         $existingItem = $this->makeEmpty(CollectionItem::class, [
             'getIndex' => 0,
@@ -100,7 +92,7 @@ final class NoteditableNestedAdaptersTest extends Unit
         $adapter = new FieldCollectionsAdapter(
             $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $this->setter()]),
             $this->makeEmpty(DataServiceInterface::class),
-            $this->makeEmpty(FcResolver::class),
+            $this->makeEmpty(FcResolver::class, ['getByKey' => $definition]),
             new Factory(),
         );
 
