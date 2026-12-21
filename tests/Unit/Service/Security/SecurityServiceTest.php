@@ -155,7 +155,10 @@ final class SecurityServiceTest extends Unit
             $this->mockAuthenticationResolver(true),
             $this->mockTokenStorage(),
             $this->makeEmpty(Manager::class, [
-                'isDeniedInWorkflow' => static fn ($element, $permission) => $permission === 'save',
+                'getDeniedActionsInWorkflow' => static fn ($element, array $permissions) => array_combine(
+                    $permissions,
+                    array_map(static fn (string $permission) => $permission === 'save', $permissions)
+                ),
             ]),
             $this->makeEmpty(PendingSessionCheckerInterface::class, ['isCodePending' => false]),
             new RequestStack()
@@ -193,7 +196,10 @@ final class SecurityServiceTest extends Unit
     private function mockWorkflowManager(bool $isDeniedInWorkflow): Manager
     {
         return $this->makeEmpty(Manager::class, [
-            'isDeniedInWorkflow' => $isDeniedInWorkflow,
+            'getDeniedActionsInWorkflow' => static fn ($element, array $permissions) => array_fill_keys(
+                $permissions,
+                $isDeniedInWorkflow
+            ),
         ]);
     }
 

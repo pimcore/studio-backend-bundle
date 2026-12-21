@@ -96,25 +96,7 @@ final readonly class SecurityService implements SecurityServiceInterface
         UserInterface $user,
         string $permission
     ): void {
-        /** @var User $user
-         *  Because of isAllowed method in the GDI
-         * */
-        if (!$this->elementPermissionService->isAllowed(
-            $permission,
-            $element,
-            $user
-        )) {
-            throw new ForbiddenException(
-                sprintf('You dont have %s permission', $permission)
-            );
-        }
-
-        // Workflow places can deny any element permission (save, rename, settings, ...), like core isAllowed()
-        if ($this->workflowManager->isDeniedInWorkflow($element, $permission)) {
-            throw new ForbiddenException(
-                sprintf('You dont have %s permission', $permission)
-            );
-        }
+        $this->hasElementPermissions($element, $user, [$permission]);
     }
 
     /**
@@ -151,7 +133,25 @@ final readonly class SecurityService implements SecurityServiceInterface
         array $permissions
     ): void {
         foreach ($permissions as $permission) {
-            $this->hasElementPermission($element, $user, $permission);
+            /** @var User $user
+             *  Because of isAllowed method in the GDI
+             * */
+            if (!$this->elementPermissionService->isAllowed($permission, $element, $user)) {
+                throw new ForbiddenException(
+                    sprintf('You dont have %s permission', $permission)
+                );
+            }
+        }
+
+        // Workflow places can deny any element permission (save, rename, settings, ...), like core isAllowed().
+        // Resolved once for all permissions: each resolution scans every workflow and its marking.
+        $denied = $this->workflowManager->getDeniedActionsInWorkflow($element, $permissions);
+        foreach ($permissions as $permission) {
+            if ($denied[$permission] ?? false) {
+                throw new ForbiddenException(
+                    sprintf('You dont have %s permission', $permission)
+                );
+            }
         }
     }
 
