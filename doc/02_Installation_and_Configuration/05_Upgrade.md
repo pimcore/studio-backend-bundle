@@ -27,6 +27,10 @@ The following steps are necessary during updating to newer versions.
     caller's rights has to be reduced first.
   - Cloning a user or role (`POST /user/clone/{id}`, `POST /role/clone/{id}`) returns `403` and creates nothing if the
     source holds a permission, role, restriction or workspace right the caller does not hold.
+- [Documents] Security: the renderlet endpoint (`GET /documents/renderlet/render`) only renders controllers that can be
+  selected as document controllers (public `*Action` methods of app/bundle controllers outside the `Pimcore`,
+  `Symfony`, `Doctrine` and `Sensio` namespaces, in `Class::method` or `service.id::method` notation). Other
+  controllers, including all Studio API controllers, are rejected with `403`.
 
 ## Upgrade to 2025.4.22
 - [Documents, Data Objects] Security: replacing the content of an element (`POST /documents/{sourceId}/replace/{targetId}`,
