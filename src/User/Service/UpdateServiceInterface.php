@@ -51,7 +51,7 @@ interface UpdateServiceInterface
      *
      * @param T $user
      *
-     * @throws NotFoundException
+     * @throws ForbiddenException|NotFoundException
      *
      * @return T
      */
@@ -61,12 +61,44 @@ interface UpdateServiceInterface
     ): UserInterface|UserRoleInterface;
 
     /**
+     * An empty list means "all document types". A non-admin caller may not set more than they are allowed
+     * themselves.
+     *
+     * @param string[] $docTypesToSet
+     *
+     * @throws ForbiddenException
+     */
+    public function updateDocTypes(array $docTypesToSet, UserInterface|UserRoleInterface $user): void;
+
+    /**
+     * Empty lists mean "all languages". A non-admin caller may not set more than they are allowed themselves.
+     *
+     * @param string[] $languagesEditToSet
+     * @param string[] $languagesViewToSet
+     *
+     * @throws ForbiddenException
+     */
+    public function updateWebsiteTranslationLanguages(
+        array $languagesEditToSet,
+        array $languagesViewToSet,
+        UserInterface|UserRoleInterface $user
+    ): void;
+
+    /**
+     * Refuses a non-admin caller to copy a user or role that holds a permission, role, restriction or workspace
+     * right the caller does not hold themselves. Superusers are exempt.
+     *
+     * @throws ForbiddenException
+     */
+    public function denyCopyBeyondCallersOwnPrivileges(UserInterface|UserRoleInterface $source): void;
+
+    /**
      * @template T of UserInterface|UserRoleInterface
      *
      * @param UserWorkspace[] $assetWorkspacesToSet
      * @param T $user
      *
-     * @throws ParseException
+     * @throws ForbiddenException|ParseException
      *
      * @return T
      */
@@ -81,7 +113,7 @@ interface UpdateServiceInterface
      * @param UserDataObjectWorkspace[] $objectWorkspacesToSet
      * @param T $user
      *
-     * @throws ParseException
+     * @throws ForbiddenException|ParseException
      *
      * @return T
      */
@@ -96,7 +128,7 @@ interface UpdateServiceInterface
      * @param UserDocumentWorkspace[] $documentWorkspacesToSet
      * @param T $user
      *
-     * @throws ParseException
+     * @throws ForbiddenException|ParseException
      *
      * @return T
      */

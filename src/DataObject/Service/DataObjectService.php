@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 
 use Exception;
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
@@ -21,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\DataObjectQueryProvide
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQuery;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\QueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Request\DataObjectParameters;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Request\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\SearchIndexFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DataObjectSearchServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Event\PreResponse\DataObjectDetailEvent;
@@ -56,6 +58,7 @@ use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function in_array;
 use function sprintf;
+use function trim;
 
 /**
  * @internal
@@ -139,7 +142,10 @@ final readonly class DataObjectService implements DataObjectServiceInterface
 
         $this->setTreeSorting($parent, $query, $parameters->getPathIncludeParent());
         $this->addVariantsQuery($parent, $query, $parameters->getPathIncludeDescendants());
-        $result = $this->dataObjectSearchService->searchDataObjects($query);
+        $result = $this->dataObjectSearchService->searchDataObjects(
+            $query,
+            $this->getTreePermissionType($parameters)
+        );
         $items = $result->getItems();
 
         foreach ($items as $item) {
@@ -392,5 +398,18 @@ final readonly class DataObjectService implements DataObjectServiceInterface
             new DataObjectDetailEvent($dataObject),
             DataObjectDetailEvent::EVENT_NAME
         );
+    }
+
+    /**
+     * Tree searches with a PQL filter use the view permission, all others the list permission.
+     */
+    private function getTreePermissionType(ElementParameters $parameters): PermissionTypes
+    {
+        $pqlQuery = $parameters->getPqlQuery();
+        if ($pqlQuery !== null && trim($pqlQuery) !== '') {
+            return PermissionTypes::VIEW;
+        }
+
+        return PermissionTypes::LIST;
     }
 }
