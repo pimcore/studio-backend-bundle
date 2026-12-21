@@ -169,12 +169,15 @@ final readonly class FieldCollectionsAdapter implements
 
         foreach ($collectionDef?->getFieldDefinitions() as $elementName => $fd) {
             $adapter = $this->dataAdapterService->tryDataAdapter($fd->getFieldType());
-            if (!$adapter || !is_array($blockElement) || !array_key_exists($elementName, $blockElement)) {
+            if (!$adapter || !is_array($blockElement)) {
                 continue;
             }
             if ($fd->getNoteditable()) {
                 $this->keepExistingValue($element, $fieldDefinition, $contextData, $elementName, $collectionData);
 
+                continue;
+            }
+            if (!array_key_exists($elementName, $blockElement)) {
                 continue;
             }
 
