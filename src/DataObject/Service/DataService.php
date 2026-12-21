@@ -208,18 +208,18 @@ final readonly class DataService implements DataServiceInterface
     ): void {
         try {
             $class = $element->getClass();
+            $markingFieldNames = $this->workflowDetailsService->getMarkingFieldNames($element);
             foreach ($editableData as $key => $value) {
                 $fieldDefinition = $class->getFieldDefinition($key);
-                if ($fieldDefinition === null || !array_key_exists($key, $editableData)) {
+                if ($fieldDefinition === null
+                    || !array_key_exists($key, $editableData)
+                    || $this->isReadOnlyField($fieldDefinition, (string)$key, $markingFieldNames)
+                ) {
                     continue;
                 }
 
                 $adapter = $this->dataAdapterService->tryDataAdapter($fieldDefinition->getFieldtype());
-                if ($adapter === null) {
-                    continue;
-                }
-
-                if (!$applyRemoteChanges && $adapter instanceof RemoteStorageDataInterface) {
+                if ($adapter === null || (!$applyRemoteChanges && $adapter instanceof RemoteStorageDataInterface)) {
                     continue;
                 }
 
