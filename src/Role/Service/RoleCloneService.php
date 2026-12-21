@@ -15,11 +15,13 @@ namespace Pimcore\Bundle\StudioBackendBundle\Role\Service;
 
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Schema\TreeNode;
 use Pimcore\Bundle\StudioBackendBundle\Role\Event\RoleTreeNodeEvent;
 use Pimcore\Bundle\StudioBackendBundle\Role\Hydrator\RoleTreeNodeHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Role\Repository\RoleRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\WorkspaceCloneServiceInterface;
 use Pimcore\Model\User\Role;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -39,16 +41,20 @@ final class RoleCloneService implements RoleCloneServiceInterface
         private readonly RoleRepositoryInterface $roleRepository,
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly WorkspaceCloneServiceInterface $workspaceCloneService,
-        private readonly RoleTreeNodeHydratorInterface $roleTreeNodeHydrator
+        private readonly RoleTreeNodeHydratorInterface $roleTreeNodeHydrator,
+        private readonly UpdateServiceInterface $updateService
     ) {
     }
 
     /**
-     * @throws DatabaseException|NotFoundException
+     * @throws DatabaseException|ForbiddenException|NotFoundException
      */
     public function cloneRole(int $roleId, string $roleName): TreeNode
     {
         $this->roleToClone = $this->roleRepository->getRoleById($roleId);
+
+        // a non-admin may only copy a role that holds nothing beyond their own rights
+        $this->updateService->denyCopyBeyondCallersOwnPrivileges($this->roleToClone);
 
         $this->createRole();
         $this->setRoleProperties($roleName);

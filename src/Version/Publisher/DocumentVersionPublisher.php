@@ -46,8 +46,10 @@ final readonly class DocumentVersionPublisher implements DocumentVersionPublishe
 
         try {
             $versionDocument->setPublished(true);
+            // keep the document where it is now, the version snapshot holds the parent it had when it was saved
+            $versionDocument->setParentId($currentDocument->getParentId());
             $versionDocument->setKey($currentDocument->getKey());
-            $versionDocument->setPath($currentDocument->getPath());
+            $versionDocument->setPath($currentDocument->getRealPath() ?? $currentDocument->getPath());
             $versionDocument->setUserModification($user->getId());
             // the published state is written into the existing version, so the history shows which version went live
             $versionDocument->save($existingVersion !== null ? ['existingVersion' => $existingVersion] : []);

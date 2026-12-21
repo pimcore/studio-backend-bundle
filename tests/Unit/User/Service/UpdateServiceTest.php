@@ -21,8 +21,10 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Role\Repository\RoleRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\PermissionRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Schema\UserWorkspace;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UpdateService;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserPerspectiveServiceInterface;
+use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\User\Permission\Definition;
 use Pimcore\Model\User\Role;
@@ -207,10 +209,84 @@ final class UpdateServiceTest extends Unit
         $this->assertSame(['assets'], $user->getPermissions());
     }
 
+    public function testNonAdminCannotStoreAssetWorkspaceRightTheyLack(): void
+    {
+        $user = $this->createUser([]);
+        $user->setWorkspacesAsset([]);
+        $service = $this->createWorkspaceService(false, true);
+
+        try {
+            $service->updateAssetWorkspaces([$this->createWorkspace()], $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertSame([], $user->getWorkspacesAsset());
+        }
+    }
+
+    public function testNonAdminCanStoreAssetWorkspaceRightsTheyHold(): void
+    {
+        $user = $this->createUser([]);
+        $service = $this->createWorkspaceService(false, false);
+
+        $service->updateAssetWorkspaces([$this->createWorkspace()], $user);
+
+        $this->assertCount(1, $user->getWorkspacesAsset());
+    }
+
+    public function testAdminCanStoreAnyAssetWorkspace(): void
+    {
+        $user = $this->createUser([]);
+        $service = $this->createWorkspaceService(true, true);
+
+        $service->updateAssetWorkspaces([$this->createWorkspace()], $user);
+
+        $this->assertCount(1, $user->getWorkspacesAsset());
+    }
+
+    private function createWorkspace(): UserWorkspace
+    {
+        return new UserWorkspace(
+            cid: 1,
+            cpath: '/',
+            list: true,
+            view: true,
+            publish: true,
+            delete: true,
+            rename: true,
+            create: true,
+            settings: true,
+            versions: true,
+            properties: true,
+        );
+    }
+
+    private function createWorkspaceService(bool $admin, bool $denyElementPermission): UpdateService
+    {
+        $element = $this->makeEmpty(ElementInterface::class, ['getId' => 1]);
+        $currentUser = $this->makeEmpty(UserInterface::class, ['isAdmin' => $admin]);
+
+        return new UpdateService(
+            $this->makeEmpty(PermissionRepositoryInterface::class),
+            $this->makeEmpty(RoleRepositoryInterface::class),
+            $this->makeEmpty(ClassDefinitionRepositoryInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class, ['getElementByPath' => $element]),
+            $this->makeEmpty(UserPerspectiveServiceInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => $currentUser,
+                'hasElementPermission' => static function () use ($denyElementPermission): void {
+                    if ($denyElementPermission) {
+                        throw new ForbiddenException('missing right');
+                    }
+                },
+            ]),
+        );
+    }
+
     private function createUser(array $permissions): User
     {
         $user = new User();
         $user->setName('testuser');
+        $user->setId(7);
         $user->setPermissions($permissions);
 
         return $user;
