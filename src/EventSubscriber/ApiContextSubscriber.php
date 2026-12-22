@@ -47,8 +47,12 @@ final readonly class ApiContextSubscriber implements EventSubscriberInterface
 
     public function onKernelRequest(RequestEvent $event): void
     {
-        $request = $event->getRequest();
-        if (!$event->isMainRequest() || !$this->isStudioBackendPath($request->getPathInfo(), $this->urlPrefix)) {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
+        $path = $this->routedPath($event->getRequest());
+        if (!$this->isStudioBackendPath($path, $this->urlPrefix) && !$this->isMcpPath($path)) {
             return;
         }
 
