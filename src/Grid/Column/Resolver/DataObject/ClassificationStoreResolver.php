@@ -214,7 +214,8 @@ final class ClassificationStoreResolver implements
                 $config,
                 $locale,
                 $fieldDefinition,
-                $legacyParameters
+                $legacyParameters,
+                $user
             )
             : $this->dataService->getExportFieldValue(
                 $element,

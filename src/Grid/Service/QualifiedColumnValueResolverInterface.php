@@ -18,6 +18,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\ClassificationStoreConfig;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\UserInterface;
 
 /**
  * What a Classification Store grid column shows, and exports, for a key that declares qualifiers
@@ -45,6 +46,7 @@ interface QualifiedColumnValueResolverInterface
      * formatted by the key's own field definition.
      *
      * @param array<string, mixed> $legacyParameters
+     * @param UserInterface|null $user the user whose permissions decide which targets are exported
      *
      * @throws Exception
      * @throws InvalidArgumentException
@@ -55,6 +57,7 @@ interface QualifiedColumnValueResolverInterface
         ClassificationStoreConfig $config,
         string $locale,
         Data $fieldDefinition,
-        array $legacyParameters
+        array $legacyParameters,
+        ?UserInterface $user = null
     ): mixed;
 }

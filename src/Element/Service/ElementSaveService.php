@@ -21,6 +21,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
@@ -56,23 +57,32 @@ final readonly class ElementSaveService implements ElementSaveServiceInterface
     /**
      * A save must not make a published element's changes live unless the user may publish it.
      * Without the publish permission the data is stored as a version (draft), like the "Save draft" action does.
-     * Only data objects and page snippets can hold a version; other element types are saved as before.
+     * Only data objects and page snippets can hold a version. Other published documents (e.g. links, hardlinks)
+     * cannot hold a draft, so saving them without the publish permission is refused.
+     * Folders and other element types are saved as before.
      *
-     * @throws Exception
+     * @throws Exception|ForbiddenException
      */
     private function processPlainSave(ElementInterface $element, UserInterface $user): void
     {
-        if (
-            ($element instanceof Concrete || $element instanceof PageSnippet)
-            && $element->isPublished()
-            && !$this->canPublish($element, $user)
-        ) {
-            $this->processVersionTasks($element, $user, ElementSaveTasks::VERSION->value);
+        if ($this->isPublished($element) && !$this->canPublish($element, $user)) {
+            if ($element instanceof Concrete || $element instanceof PageSnippet) {
+                $this->processVersionTasks($element, $user, ElementSaveTasks::VERSION->value);
 
-            return;
+                return;
+            }
+
+            if ($element instanceof Document && !$element instanceof DocumentFolder) {
+                throw new ForbiddenException('Saving this published document requires the publish permission');
+            }
         }
 
         $element->save();
+    }
+
+    private function isPublished(ElementInterface $element): bool
+    {
+        return ($element instanceof Concrete || $element instanceof Document) && $element->isPublished();
     }
 
     private function canPublish(ElementInterface $element, UserInterface $user): bool

@@ -26,11 +26,13 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\ExecutionEngine\Util\EnvironmentVariables;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use ReflectionMethod;
 use ReflectionProperty;
+use Throwable;
 
 /**
  * @internal
@@ -131,6 +133,158 @@ final class CloneServiceTest extends Unit
         } catch (ForbiddenException) {
             $this->assertSame($user, $passedUser);
         }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectIsForbiddenForAClassOutsideTheUserClassList(): void
+    {
+        $user = new User();
+        $user->setClasses(['BODY']);
+        $source = $this->makeEmpty(Concrete::class, ['getClassId' => 'CAR', 'isPublished' => false]);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, ?User $u = null): bool => true,
+        ]);
+        $enabled = false;
+        $processing = $this->makeEmpty(SynchronousProcessingServiceInterface::class, [
+            'enable' => static function () use (&$enabled): void {
+                $enabled = true;
+            },
+        ]);
+        $service = new CloneService(
+            $this->makeEmpty(DataObjectServiceInterface::class),
+            $this->makeEmpty(DataObjectSearchServiceInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $processing
+        );
+
+        try {
+            $service->cloneDataObject($source, $parent, $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($enabled, 'Nothing may be copied');
+        } catch (Throwable) {
+            $this->fail('The copy must be refused before it starts');
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectDoesNotRejectAllowedClassOrFolderSources(): void
+    {
+        $user = new User();
+        $user->setClasses(['BODY']);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, ?User $u = null): bool => true,
+        ]);
+        $sources = [
+            $this->makeEmpty(Concrete::class, ['getClassId' => 'BODY', 'isPublished' => false]),
+            $this->makeEmpty(Folder::class),
+        ];
+
+        foreach ($sources as $source) {
+            $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+            try {
+                $service->cloneDataObject($source, $parent, $user);
+            } catch (ForbiddenException $exception) {
+                $this->fail('Must not be forbidden: ' . $exception->getMessage());
+            } catch (Throwable) {
+                // core copy cannot finish without a kernel
+                DataObject::setDisableDirtyDetection(false);
+            }
+        }
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * @dataProvider publishStateProvider
+     *
+     * @throws Exception
+     */
+    public function testCloneDataObjectNeverChangesTheLiveSource(bool $canPublish, bool $expectUnpublishedCopy): void
+    {
+        $source = new class() extends Concrete {
+            /** @var array<int, array{bool, bool}> */
+            public static array $seen = [];
+
+            public static int $originalId = 0;
+
+            public static int $setOnOriginal = 0;
+
+            public bool $flag = true;
+
+            public function isPublished(): bool
+            {
+                return $this->flag;
+            }
+
+            public function setPublished(bool $published): static
+            {
+                if (spl_object_id($this) === self::$originalId) {
+                    self::$setOnOriginal++;
+                }
+                $this->flag = $published;
+
+                return $this;
+            }
+
+            public function getProperties(): array
+            {
+                self::$seen[] = [spl_object_id($this) === self::$originalId, $this->flag];
+
+                return [];
+            }
+        };
+        $source::$seen = [];
+        $source::$setOnOriginal = 0;
+        $source::$originalId = spl_object_id($source);
+
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, $u = null): bool => $type === 'create' || $canPublish,
+        ]);
+        $lookedUpPath = null;
+        $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
+        try {
+            $service->cloneDataObject($source, $parent, new User());
+        } catch (Throwable) {
+            // core copy cannot finish without a kernel; only the state around it matters
+            DataObject::setDisableDirtyDetection(false);
+        }
+
+        foreach ($source::$seen as [$isOriginal, $flag]) {
+            if ($isOriginal) {
+                $this->assertTrue($flag, 'The live source must never appear unpublished');
+            }
+        }
+        $this->assertTrue($source->isPublished(), 'The source must stay published');
+        $this->assertSame(0, $source::$setOnOriginal, 'The live source must not be modified');
+
+        if ($expectUnpublishedCopy) {
+            $copies = array_filter($source::$seen, static fn (array $e): bool => !$e[0]);
+            $this->assertNotEmpty($copies, 'The copy must be handed to the core copy');
+            foreach ($copies as [, $flag]) {
+                $this->assertFalse($flag, 'The copy must be unpublished');
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{bool, bool}>
+     */
+    public function publishStateProvider(): array
+    {
+        return [
+            'user without publish' => [false, true],
+            'user with publish' => [true, false],
+        ];
     }
 
     /**
