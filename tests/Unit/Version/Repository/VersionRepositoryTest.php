@@ -28,6 +28,10 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
 use ReflectionClass;
+use ReflectionMethod;
+use function array_slice;
+use function file;
+use function implode;
 use function error_reporting;
 use function restore_error_handler;
 use function set_error_handler;
@@ -46,6 +50,22 @@ final class VersionRepositoryTest extends Unit
             $this->makeEmpty(VersionResolverInterface::class),
             $this->mcpCallContext,
         );
+    }
+
+    public function testCleanupConditionKeepsOtherUsersAutoSaveDraftsAndTheCurrentVersion(): void
+    {
+        $method = new ReflectionMethod(VersionRepository::class, 'cleanupVersions');
+        $lines = file((string)$method->getFileName());
+        $body = implode(
+            '',
+            array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1)
+        );
+
+        $this->assertStringContainsString(
+            'cid = ? AND ctype = ? AND date <> ? AND (autoSave=0 OR (autoSave=1 AND userId = ?))',
+            $body
+        );
+        $this->assertMatchesRegularExpression('/\$modificationDate,\s*\$user->getId\(\),\s*\]/', $body);
     }
 
     public function testOutsideMcpTheCoauthorFieldsAreStillAppliedWithADeprecation(): void
