@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Workflow\Service;
 
 use Pimcore\Bundle\StudioBackendBundle\Workflow\MappedParameter\WorkflowDetailsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Schema\WorkflowDetails;
+use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 
@@ -39,4 +40,12 @@ interface WorkflowDetailsServiceInterface
     public function hasElementWorkflowsById(int $elementId, string $elementType, UserInterface $user): bool;
 
     public function hasElementWorkflows(ElementInterface $element): bool;
+
+    /**
+     * Returns the names of the data object fields that store the marking of a workflow supporting the element.
+     * These fields only change through workflow transitions.
+     *
+     * @return string[]
+     */
+    public function getMarkingFieldNames(Concrete $element): array;
 }

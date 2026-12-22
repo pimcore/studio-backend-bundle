@@ -1129,7 +1129,7 @@ service_user_create_summary: Create a service user
 service_user_create_from_user_description: |
   Creates a service user that takes over the permissions, roles, class and document type restrictions and
   workspaces of the user with the given {id}. The user itself is not changed, and admin rights are never taken
-  over. Only an administrator may create a service user from an administrator.
+  over. Requires an administrator.
 service_user_create_from_user_success_response: Client credentials of the new service user. The secret is shown only once.
 service_user_create_from_user_summary: Create a service user from a user
 service_user_deactivate_by_id_description: |
@@ -1155,7 +1155,8 @@ service_user_get_collection_summary: List service users
 service_user_mcp_token_issue_description: |
   Issues an MCP access token for the service user with the given {id}, the interim credential until OAuth
   client_credentials is enabled. The lifetime is 1 to 90 days (default 30). The token is shown only in this
-  response; only its hash is stored. Earlier tokens stay valid until they expire or are revoked.
+  response; only its hash is stored. Earlier tokens stay valid until they expire or are revoked. Requires an
+  administrator.
 service_user_mcp_token_issue_success_response: The MCP access token. It is shown only once.
 service_user_mcp_token_issue_summary: Issue an MCP access token for a service user
 service_user_mcp_token_revoke_description: |
@@ -1164,7 +1165,7 @@ service_user_mcp_token_revoke_success_response: MCP access tokens revoked
 service_user_mcp_token_revoke_summary: Revoke the MCP access tokens of a service user
 service_user_rotate_secret_description: |
   Replaces the client secret of the service user with the given {id}. The previous secret stops working at
-  once. The new secret is shown only in this response.
+  once. The new secret is shown only in this response. Requires an administrator.
 service_user_rotate_secret_success_response: Client credentials with the new secret. The secret is shown only once.
 service_user_rotate_secret_summary: Rotate the client secret of a service user
 service_user_update_by_id_description: |

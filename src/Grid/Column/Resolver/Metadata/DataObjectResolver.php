@@ -26,9 +26,11 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\ColumnDataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\Metadata\CoreLocalizedValueTrait;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\Metadata\LocalizedValueTrait;
 use Pimcore\Bundle\StudioBackendBundle\Response\StudioElementInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\Element\ElementInterface;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -52,7 +54,12 @@ final class DataObjectResolver implements
     {
         $dataObject = $this->getCoreLocalizedValue($column, $element);
 
-        if (!$dataObject instanceof DataObject) {
+        // GHSA-pg5f-74vr-w237: never export the path of a target the export user may not view
+        if (
+            !$dataObject instanceof DataObject ||
+            !$user instanceof User ||
+            !$dataObject->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
+        ) {
             return $this->getColumnData($column, null, $this->getType());
         }
 

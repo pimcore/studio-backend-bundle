@@ -50,7 +50,8 @@ interface AssetServiceInterface
      */
     public function getAsset(
         int $id,
-        bool $getWorkflowAvailable = true
+        bool $getWorkflowAvailable = true,
+        bool $applyWorkflowPermissions = true
     ): Asset|Archive|Audio|Document|AssetFolder|Image|Text|Unknown|Video;
 
     /**

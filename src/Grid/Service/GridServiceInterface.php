@@ -68,6 +68,21 @@ interface GridServiceInterface
     public function getImplicitReadLocale(): ?string;
 
     /**
+     * Whether every language a fallback read of the given locale can reach is viewable for the
+     * given (or current) user: the configured fallback languages of the locale (transitively) and
+     * the default language with its own chain. isLocaleViewableForElement() only checks the locale
+     * itself; when this method returns false, the value must be read with fallback values disabled
+     * so that no text of a non-viewable language is returned. Always true when fallback values are
+     * off, for admins, for users without language restrictions and for non-object elements.
+     */
+    public function areFallbackLanguagesViewableForElement(
+        ElementInterface $element,
+        ?string $locale,
+        ?UserInterface $user = null,
+        bool $isLocalizedField = false,
+    ): bool;
+
+    /**
      * A caller that already holds the core element (one built from another state than the
      * database, say) passes it as $coreElement; for every element type it is then used instead
      * of loading it by id, and columns whose resolver reads core elements take their values from it.

@@ -12,6 +12,76 @@ The following steps are necessary during updating to newer versions.
   as `Group - Key`, so an importer configuration that matches on header text needs remapping. The group part is
   resolved in the export's locale while the key part is the title saved when the column was configured, so the two
   halves can be in different languages. Two groups that share a title still export identical headers for the same key.
+- [Custom Reports] Changed: a report is no longer assumed to use the `sql` adapter while it has no data source yet.
+  With the `sql` adapter disabled (`pimcore_custom_reports.enabled_adapters.sql: false`), `POST
+  /bundle/custom-reports/config/add` answers success for the new, empty report, and `PUT
+  /bundle/custom-reports/config/{name}` looks up the adapter of the data source that is sent instead of the one of the
+  stored report, so a report of another adapter type can be created and saved. A report without any data source can be
+  saved without an adapter. Before, these calls answered `404` `Adapter with type: sql not found`.
+- [Custom Reports] Changed: opening or listing a stored report whose adapter is not available (e.g. a `sql` report
+  while the `sql` adapter is disabled) answers success; the columns are returned without the adapter's metadata (order,
+  filter and label restrictions). Before, the call answered `404`. Running such a report (data, chart, export) still
+  answers `404` until the adapter is enabled again.
+
+## Upgrade to 2026.4.1
+- [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
+  current workflow place, as `GET /data-objects/{id}` does. A permission the place denies (for example `save`,
+  `publish` or `unpublish`) is returned as `false`, so Studio no longer offers save and publish actions or their
+  keyboard shortcuts that the server then rejects with `403`. The same applies to the response of `PUT /documents/{id}`
+  and `PUT /assets/{id}`. Clearing the thumbnails of an asset (`DELETE /assets/{id}/thumbnail/clear`) now also returns
+  `403` when the place denies `publish`.
+- [Workflows] Fixed: when an element is in several workflows whose current places disagree on a permission, the
+  `permissions` of the grid and of the detail responses now follow the workflow with the higher priority, as the
+  write endpoints already do. Before, the workflow with the lower priority won.
+- [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
+  the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
+  a recursive clone. Users with the `publish` permission on the target are not affected.
+- [Data Objects] Read-only fields are now ignored on write: updating (`PUT /data-objects/{id}`) or patching a data
+  object no longer changes fields marked as `noteditable` (including `noteditable` fields inside localized fields) or
+  the fields that store the marking of a workflow supporting the class. Change a workflow marking through a workflow
+  transition and other read-only fields through the Pimcore PHP API.
+- [Elements] Security: workflow place permissions (`save`, `delete`, `rename`, `view`, `settings`, `versions`,
+  `properties` and `modify`) are now enforced on all Studio API element permission checks, not only `publish` and
+  `unpublish`. Requests that the current workflow place denies (for example updating, patching, renaming, moving or
+  locking an element, or reading its versions) now return `403`, like the core `isAllowed()` and the Classic admin UI.
+- [Data Objects] Security: search requests that address a localized field language the user may not view (language
+  permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
+  and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a
+  language and to column filters with a `locale`. A language is only accepted if the user may view it in every data
+  object workspace they have. Administrators and users without language restrictions are not affected.
+- [Users, Roles] Security: for non-admin users who may manage users (`users` permission), saving and cloning users
+  and roles now also compares workspaces, restrictions and copies with the caller's own rights. Administrators are
+  not affected.
+  - Saving a user or role (`PUT /user/{id}`, `PUT /role/{id}`) returns `403` and changes nothing if a submitted asset,
+    document or data object workspace carries a right the caller does not hold on that element (for data objects
+    including the localized view and edit languages and the custom layouts), or if the class, document type or
+    website translation language restrictions would allow more than the caller is allowed (an empty list means
+    "unrestricted"). The whole submitted set is checked, so a user or role whose workspaces exceed the
+    caller's rights has to be reduced first.
+  - Cloning a user or role (`POST /user/clone/{id}`, `POST /role/clone/{id}`) returns `403` and creates nothing if the
+    source holds a permission, role, restriction or workspace right the caller does not hold.
+  - Creating a service user from a user (`POST /service-user/from-user/{id}`) follows the same rule as cloning. Creating
+    and updating a service user (`POST /service-user`, `PUT /service-user/{id}`) applies the workspace and restriction
+    rules above, including the document types.
+- [Grid Export] Security: CSV and XLSX exports no longer contain the path of related elements the exporting user may
+  not view. For data objects this applies to relation, reverse relation, advanced relation, image, hotspot image and
+  image gallery fields: such targets are left out of the cell. For assets, custom metadata columns of type object,
+  document and asset are exported empty for such targets. Targets the user may view are exported as before.
+- [GDPR] Changed: the GDPR export of Pimcore users (`providerKey=pimcore_users`) does not contain the
+  `passwordRecoveryToken` field any more, and `twoFactorAuthentication` only contains `enabled`, `required` and `type`.
+  Non-admin users no longer find or export administrators through this provider (the export returns `403`).
+- [Documents] Security: the renderlet endpoint (`GET /documents/renderlet/render`) only renders controllers that can be
+  selected as document controllers (public `*Action` methods of app/bundle controllers outside the `Pimcore`,
+  `Symfony`, `Doctrine` and `Sensio` namespaces, in `Class::method` or `service.id::method` notation). Other
+  controllers, including all Studio API controllers, are rejected with `403`.
+- [Recycle Bin] Security: deleting an element (`DELETE /elements/{elementType}/delete/{id}`, batch delete and the
+  recycle-bin step of the delete job) now checks the `delete` permission and the lock before the recycle bin item is
+  written; the delete job checks them for every child as well, and a direct delete also checks a veto of the delete
+  event first. A delete refused by these checks no longer leaves a recycle bin item behind.
+- [Recycle Bin] Security: restoring a recycle bin item (`POST /recycle-bin/restore`, also as a job) is now refused with
+  the error key `error_recycle_bin_restore` if the stored element, or one of its stored children, still exists.
+  Before, the restore overwrote the live element and renamed it to `<key>_restore`. Recycle bin items of elements that
+  were never deleted can no longer be restored and can be deleted from the recycle bin.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,

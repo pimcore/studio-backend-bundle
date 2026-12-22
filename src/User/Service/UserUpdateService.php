@@ -74,6 +74,14 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
             $this->denyForNonAdminUnlessOwnAccount($user, 'Only admin can change the email of another user');
         }
 
+        // clearing the requirement removes the enforced second factor: admin only, also for the own account
+        $isTwoFactorRequired = (bool) $user->getTwoFactorAuthentication('required');
+        if ($updateUserParameter->isTwoFactorAuthenticationRequired() !== $isTwoFactorRequired &&
+            !$this->securityService->getCurrentUser()->isAdmin()
+        ) {
+            throw new ForbiddenException('Only admin can change the two-factor authentication requirement');
+        }
+
         $user->setEmail($updateUserParameter->getEmail());
         $user->setFirstName($updateUserParameter->getFirstName());
         $user->setLastName($updateUserParameter->getLastName());
@@ -86,9 +94,12 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
         $user->setTwoFactorAuthentication('required', $updateUserParameter->isTwoFactorAuthenticationRequired());
         $user->setWelcomescreen($updateUserParameter->isWelcomescreen());
         $user->setContentLanguages($updateUserParameter->getContentLanguages());
-        $user->setWebsiteTranslationLanguagesEdit($updateUserParameter->getWebsiteTranslationLanguagesEdit());
-        $user->setWebsiteTranslationLanguagesView($updateUserParameter->getWebsiteTranslationLanguagesView());
-        $user->setDocTypes($updateUserParameter->getDocTypes());
+        $this->updateService->updateWebsiteTranslationLanguages(
+            $updateUserParameter->getWebsiteTranslationLanguagesEdit(),
+            $updateUserParameter->getWebsiteTranslationLanguagesView(),
+            $user
+        );
+        $this->updateService->updateDocTypes($updateUserParameter->getDocTypes(), $user);
         $user->setKeyBindings(
             $this->getKeyBindingsString($updateUserParameter->getKeyBindings())
         );
