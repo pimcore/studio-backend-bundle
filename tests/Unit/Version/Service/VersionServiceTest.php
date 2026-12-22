@@ -15,7 +15,9 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Version\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
+use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Version\Hydrator\VersionHydratorInterface;
@@ -335,5 +337,54 @@ final class VersionServiceTest extends Unit
         $currentElement->method('getModificationDate')->willReturn(self::ELEMENT_MODIFICATION_DATE);
 
         return $currentElement;
+    }
+
+    public function testCleanupVersionsRequiresVersionsPermission(): void
+    {
+        $user = $this->createMock(UserInterface::class);
+        $element = $this->createCurrentElement();
+        $parameters = new ElementParameters('object', self::ELEMENT_ID);
+
+        $repository = $this->createMock(VersionRepositoryInterface::class);
+        $repository->expects($this->never())->method('cleanupVersions');
+
+        $serviceResolver = $this->createMock(ServiceResolverInterface::class);
+        $serviceResolver->method('getElementById')->willReturn($element);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('hasElementPermission')->willReturnCallback(
+            static function ($element, $user, string $permission): void {
+                if ($permission === ElementPermissions::VERSIONS_PERMISSION) {
+                    throw new ForbiddenException();
+                }
+            }
+        );
+
+        $service = $this->createService($repository, $serviceResolver, $securityService, null);
+
+        $this->expectException(ForbiddenException::class);
+        $service->cleanupVersions($parameters, $user);
+    }
+
+    public function testCleanupVersionsPassesUserToRepository(): void
+    {
+        $user = $this->createMock(UserInterface::class);
+        $element = $this->createCurrentElement();
+        $parameters = new ElementParameters('object', self::ELEMENT_ID);
+
+        $repository = $this->createMock(VersionRepositoryInterface::class);
+        $repository->expects($this->once())
+            ->method('cleanupVersions')
+            ->with($parameters, self::ELEMENT_MODIFICATION_DATE, $user)
+            ->willReturn([7, 8]);
+
+        $serviceResolver = $this->createMock(ServiceResolverInterface::class);
+        $serviceResolver->method('getElementById')->willReturn($element);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+
+        $service = $this->createService($repository, $serviceResolver, $securityService, null);
+
+        $this->assertSame([7, 8], $service->cleanupVersions($parameters, $user));
     }
 }
