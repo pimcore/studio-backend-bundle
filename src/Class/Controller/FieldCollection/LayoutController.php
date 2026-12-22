@@ -69,6 +69,7 @@ final class LayoutController extends AbstractApiController
         content: new CollectionJson(new GenericCollection(LayoutDefinition::class))
     )]
     #[DefaultResponses([
+        HttpResponseCodes::UNAUTHORIZED,
         HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::NOT_FOUND,
         HttpResponseCodes::UNPROCESSABLE_CONTENT,
