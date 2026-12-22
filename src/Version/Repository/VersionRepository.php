@@ -170,7 +170,7 @@ final readonly class VersionRepository implements VersionRepositoryInterface
                 continue;
             }
 
-            if ($version->getDate() === $modificationDate) {
+            if ($modificationDate !== null && $version->getDate() >= $modificationDate) {
                 continue;
             }
 
