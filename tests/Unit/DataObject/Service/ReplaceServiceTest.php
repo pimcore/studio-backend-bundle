@@ -185,6 +185,84 @@ final class ReplaceServiceTest extends Unit
         $this->assertSame(0, $record['getCalls']);
     }
 
+    public function testPropertiesDeniedKeepsTargetProperties(): void
+    {
+        $targetProps = ['target-prop'];
+        $record = $this->runReplace($targetProps, ['properties']);
+
+        $this->assertSame([$targetProps], $record['set']);
+        $this->assertNotSame($record['sourceId'], $record['receivers'][0]);
+    }
+
+    public function testPropertiesAllowedDoesNotOverrideSourceProperties(): void
+    {
+        $record = $this->runReplace(['target-prop'], []);
+
+        $this->assertSame([], $record['set']);
+    }
+
+    /**
+     * @param array<int, mixed> $targetProps
+     * @param string[] $denied
+     */
+    private function runReplace(array $targetProps, array $denied): ArrayObject
+    {
+        $record = new ArrayObject(['set' => [], 'receivers' => [], 'sourceId' => 0]);
+
+        $source = new class($record) extends Concrete {
+            public function __construct(private readonly ArrayObject $record)
+            {
+            }
+
+            public function getLatestVersion(...$arguments): mixed
+            {
+                return null;
+            }
+
+            public function setScheduledTasks(array $scheduledTasks): static
+            {
+                return $this;
+            }
+
+            public function setProperties(?array $properties): static
+            {
+                $set = $this->record['set'];
+                $set[] = $properties;
+                $this->record['set'] = $set;
+                $receivers = $this->record['receivers'];
+                $receivers[] = spl_object_id($this);
+                $this->record['receivers'] = $receivers;
+
+                return $this;
+            }
+        };
+        $record['sourceId'] = spl_object_id($source);
+
+        $target = $this->createMock(Concrete::class);
+        $target->method('isPublished')->willReturn(false);
+        $target->method('getProperties')->willReturn($targetProps);
+
+        $objectService = $this->createMock(DataObjectServiceInterface::class);
+        $objectService->method('getDataObjectElement')
+            ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $securityService->method('hasElementPermission')
+            ->willReturnCallback(static function ($element, $user, string $permission) use ($denied): void {
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException();
+                }
+            });
+
+        try {
+            (new ReplaceService($objectService, $securityService))->replaceContents(1, 2);
+        } catch (Throwable) {
+            // the core copy needs a booted kernel; only what happened before it matters here
+        }
+
+        return $record;
+    }
+
     public function testFullyPermittedReplaceReachesCopyStep(): void
     {
         $this->target->method('isPublished')->willReturn(true);
