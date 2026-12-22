@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Model\Document\Editable\Input;
 use Pimcore\Model\Document\Link;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\User;
@@ -205,12 +206,27 @@ final class ReplaceServiceTest extends Unit
         }
     }
 
+    public function testSourceCopyDoesNotShareEditablesWithLiveSource(): void
+    {
+        $target = $this->createMock(Page::class);
+        $rec = $this->newRecord();
+        $source = $this->recordingPage($rec);
+        $editable = new Input();
+        $editable->setName('headline');
+        $source->setEditables(['headline' => $editable]);
+
+        $record = $this->runReplace($source, $target, ['properties'], $rec);
+
+        $this->assertNotSame([], $record['editableIds']);
+        $this->assertNotContains(spl_object_id($editable), $record['editableIds']);
+    }
+
     private function newRecord(): ArrayObject
     {
         return new ArrayObject([
             'sourceId' => 0, 'receivers' => [], 'setProperties' => [], 'setTemplate' => [],
             'setController' => [], 'setTitle' => [], 'setDescription' => [], 'setInternalType' => [],
-            'setInternal' => [], 'setDirect' => [], 'setLinktype' => [],
+            'setInternal' => [], 'setDirect' => [], 'setLinktype' => [], 'editableIds' => [],
         ]);
     }
 
@@ -228,6 +244,12 @@ final class ReplaceServiceTest extends Unit
 
             public function setProperties(?array $properties): static
             {
+                $ids = [];
+                foreach ($this->editables ?? [] as $editable) {
+                    $ids[] = spl_object_id($editable);
+                }
+                $this->record['editableIds'] = $ids;
+
                 return $this->rec('setProperties', $properties);
             }
 
