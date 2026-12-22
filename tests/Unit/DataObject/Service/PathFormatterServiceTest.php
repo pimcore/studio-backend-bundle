@@ -123,6 +123,27 @@ final class PathFormatterServiceTest extends Unit
         $this->assertCount(2, $result);
     }
 
+    public function testTargetsWithoutModulePermissionAreExcluded(): void
+    {
+        $source = $this->makeEmpty(Concrete::class);
+        $object = $this->makeEmpty(Concrete::class);
+        $asset = $this->makeEmpty(ElementInterface::class);
+        $service = $this->createService(
+            $source,
+            ['object' => [10 => $object], 'asset' => [20 => $asset]],
+            [],
+            [$asset]
+        );
+
+        $result = $service->formatPath($this->parameter([
+            'obj' => ['id' => 10, 'type' => 'object'],
+            'ast' => ['id' => 20, 'type' => 'asset'],
+        ]));
+
+        $this->assertSame(['obj'], array_keys($this->received));
+        $this->assertCount(1, $result);
+    }
+
     private function parameter(array $targets): PathFormatterParameter
     {
         return new PathFormatterParameter(self::SOURCE_ID, $targets, 'relation');
@@ -132,8 +153,12 @@ final class PathFormatterServiceTest extends Unit
      * @param array<string, array<int, ElementInterface>> $elements
      * @param array<ElementInterface> $denied
      */
-    private function createService(?Concrete $source, array $elements, array $denied): PathFormatterService
-    {
+    private function createService(
+        ?Concrete $source,
+        array $elements,
+        array $denied,
+        array $moduleDenied = []
+    ): PathFormatterService {
         $this->received = [];
         $this->formatterCalls = 0;
 
@@ -144,6 +169,11 @@ final class PathFormatterServiceTest extends Unit
         $user = $this->makeEmpty(UserInterface::class);
         $security = $this->makeEmpty(SecurityServiceInterface::class, [
             'getCurrentUser' => $user,
+            'hasElementModulePermission' => static function (ElementInterface $element) use ($moduleDenied): void {
+                if (in_array($element, $moduleDenied, true)) {
+                    throw new ForbiddenException();
+                }
+            },
             'hasElementPermission' => static function (ElementInterface $element) use ($denied): void {
                 if (in_array($element, $denied, true)) {
                     throw new ForbiddenException();
