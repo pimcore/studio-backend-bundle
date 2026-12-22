@@ -15,7 +15,6 @@ namespace Pimcore\Bundle\StudioBackendBundle\Class\Service\FieldCollection;
 
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\FieldCollection\DefinitionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Event\FieldCollection\ConfigLayoutDefinitionEvent;
@@ -25,8 +24,10 @@ use Pimcore\Bundle\StudioBackendBundle\Class\Hydrator\FieldCollection\LayoutDefi
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\FieldCollectionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ConfigLayoutDefinition;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\FieldCollection\LayoutDefinition;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Fieldcollections;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
 use Pimcore\Model\DataObject\ClassDefinitionInterface;
@@ -40,7 +41,8 @@ use function sprintf;
 final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
 {
     public function __construct(
-        private readonly DataObjectResolverInterface $dataObjectResolver,
+        private readonly DataObjectServiceInterface $dataObjectService,
+        private readonly SecurityServiceInterface $securityService,
         private readonly DataObjectServiceResolverInterface $dataObjectServiceResolver,
         private readonly ClassDefinitionResolverInterface $classDefinitionResolver,
         private readonly DefinitionResolverInterface $definitionResolver,
@@ -51,14 +53,15 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
     ) {
     }
 
-    private array $fieldCollectionTypes = [];
-
     /**
      * {@inheritdoc}
      */
     public function getLayoutDefinitionsForObject(int $dataObjectId): array
     {
-        $dataObject = $this->dataObjectResolver->getById($dataObjectId);
+        $dataObject = $this->dataObjectService->getDataObjectElement(
+            $this->securityService->getCurrentUser(),
+            $dataObjectId
+        );
 
         if (!$dataObject instanceof Concrete) {
             throw new InvalidElementTypeException(
@@ -66,12 +69,13 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
             );
         }
 
-        $this->collectFieldCollectionTypes(
-            $this->classDefinitionResolver->getById($dataObject->getClassId())
-        );
+        $classDefinition = $this->classDefinitionResolver->getById($dataObject->getClassId());
+        if (!$classDefinition instanceof ClassDefinitionInterface) {
+            throw new NotFoundException(type: 'class for data object', id: $dataObjectId);
+        }
 
         $layoutDefinitions = [];
-        foreach ($this->fieldCollectionTypes as $fieldCollectionType) {
+        foreach ($this->collectFieldCollectionTypes($classDefinition) as $fieldCollectionType) {
             $layoutDefinitions[] = $this->getLayoutDefinitionByType($fieldCollectionType, $dataObject);
         }
 
@@ -122,12 +126,18 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
         return $layoutDefinition;
     }
 
-    private function collectFieldCollectionTypes(ClassDefinitionInterface $classDefinition): void
+    /**
+     * @return string[]
+     */
+    private function collectFieldCollectionTypes(ClassDefinitionInterface $classDefinition): array
     {
+        $fieldCollectionTypes = [];
         foreach ($classDefinition->getFieldDefinitions() as $fieldDefinition) {
             if ($fieldDefinition instanceof Fieldcollections) {
-                $this->fieldCollectionTypes = [...$this->fieldCollectionTypes, ...$fieldDefinition->getAllowedTypes()];
+                $fieldCollectionTypes = [...$fieldCollectionTypes, ...$fieldDefinition->getAllowedTypes()];
             }
         }
+
+        return $fieldCollectionTypes;
     }
 }
