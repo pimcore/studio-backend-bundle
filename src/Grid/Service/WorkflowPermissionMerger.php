@@ -19,15 +19,25 @@ use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\Permissions;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Workflow\Manager;
-use Symfony\Component\Workflow\Exception\LogicException;
-use function array_merge;
-use function count;
+use function in_array;
 
 /**
  * @internal
  */
 final readonly class WorkflowPermissionMerger implements WorkflowPermissionMergerInterface
 {
+    private const array WORKFLOW_PERMISSION_TYPES = [
+        'save',
+        'publish',
+        'unpublish',
+        'delete',
+        'view',
+        'rename',
+        'settings',
+        'versions',
+        'properties',
+    ];
+
     public function __construct(
         private Manager $workflowManager
     ) {
@@ -35,24 +45,25 @@ final readonly class WorkflowPermissionMerger implements WorkflowPermissionMerge
 
     public function mergeWorkflowPermissions(Permissions $permissions, ElementInterface $element): Permissions
     {
-        $workflowPermissions = $this->getWorkflowUserPermissions($element);
+        // the rule the write endpoints enforce, evaluated once for all permission types
+        $denied = $this->workflowManager->getDeniedActionsInWorkflow($element, self::WORKFLOW_PERMISSION_TYPES);
 
-        if (count($workflowPermissions) === 0) {
+        if (!in_array(true, $denied, true)) {
             return $permissions;
         }
 
-        $view = $permissions->isView() && !$this->isDenied($workflowPermissions, 'view');
-        $publish = $permissions->isPublish() && !$this->isDenied($workflowPermissions, 'publish');
-        $delete = $permissions->isDelete() && !$this->isDenied($workflowPermissions, 'delete');
-        $rename = $permissions->isRename() && !$this->isDenied($workflowPermissions, 'rename');
-        $settings = $permissions->isSettings() && !$this->isDenied($workflowPermissions, 'settings');
-        $versions = $permissions->isVersions() && !$this->isDenied($workflowPermissions, 'versions');
-        $properties = $permissions->isProperties() && !$this->isDenied($workflowPermissions, 'properties');
+        $view = $permissions->isView() && !$denied['view'];
+        $publish = $permissions->isPublish() && !$denied['publish'];
+        $delete = $permissions->isDelete() && !$denied['delete'];
+        $rename = $permissions->isRename() && !$denied['rename'];
+        $settings = $permissions->isSettings() && !$denied['settings'];
+        $versions = $permissions->isVersions() && !$denied['versions'];
+        $properties = $permissions->isProperties() && !$denied['properties'];
 
         return match (true) {
             $permissions instanceof DataObjectPermissions => new DataObjectPermissions(
-                save: $permissions->isSave() && !$this->isDenied($workflowPermissions, 'save'),
-                unpublish: $permissions->isUnpublish() && !$this->isDenied($workflowPermissions, 'unpublish'),
+                save: $permissions->isSave() && !$denied['save'],
+                unpublish: $permissions->isUnpublish() && !$denied['unpublish'],
                 localizedEdit: $permissions->getLocalizedEdit(),
                 localizedView: $permissions->getLocalizedView(),
                 list: $permissions->isList(),
@@ -66,8 +77,8 @@ final readonly class WorkflowPermissionMerger implements WorkflowPermissionMerge
                 properties: $properties,
             ),
             $permissions instanceof DocumentPermissions => new DocumentPermissions(
-                save: $permissions->isSave() && !$this->isDenied($workflowPermissions, 'save'),
-                unpublish: $permissions->isUnpublish() && !$this->isDenied($workflowPermissions, 'unpublish'),
+                save: $permissions->isSave() && !$denied['save'],
+                unpublish: $permissions->isUnpublish() && !$denied['unpublish'],
                 list: $permissions->isList(),
                 view: $view,
                 publish: $publish,
@@ -101,55 +112,5 @@ final readonly class WorkflowPermissionMerger implements WorkflowPermissionMerge
                 properties: $properties,
             ),
         };
-    }
-
-    /**
-     * Evaluates the element's workflow state once and returns the merged place permission map.
-     *
-     * Mirrors the merge semantics of the private \Pimcore\Workflow\Manager::getWorkflowUserPermissions()
-     * (which backs Manager::isDeniedInWorkflow()) so a grid row triggers a single workflow evaluation
-     * instead of one per permission type.
-     *
-     * @return array<string, mixed>
-     */
-    private function getWorkflowUserPermissions(ElementInterface $element): array
-    {
-        $userPermissions = [];
-        foreach ($this->workflowManager->getAllWorkflows() as $workflowName) {
-            $workflow = $this->workflowManager->getWorkflowIfExists($element, $workflowName);
-
-            if ($workflow === null) {
-                continue;
-            }
-
-            try {
-                $marking = $workflow->getMarking($element);
-            } catch (LogicException) {
-                continue;
-            }
-
-            if (count($marking->getPlaces()) === 0) {
-                continue;
-            }
-
-            foreach ($this->workflowManager->getOrderedPlaceConfigs($workflow, $marking) as $placeConfig) {
-                if (count($placeConfig->getPermissions($workflow, $element)) > 0) {
-                    $userPermissions = array_merge(
-                        $userPermissions,
-                        $placeConfig->getUserPermissions($workflow, $element)
-                    );
-                }
-            }
-        }
-
-        return $userPermissions;
-    }
-
-    /**
-     * @param array<string, mixed> $workflowPermissions
-     */
-    private function isDenied(array $workflowPermissions, string $permissionType): bool
-    {
-        return ($workflowPermissions[$permissionType] ?? null) === false;
     }
 }

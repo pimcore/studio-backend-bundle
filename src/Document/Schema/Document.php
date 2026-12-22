@@ -67,7 +67,7 @@ class Document extends Element implements
         #[Property(description: 'Workflow permissions', type: 'bool', example: false)]
         private readonly bool $hasWorkflowWithPermissions,
         #[Property(ref: DocumentPermissions::class)]
-        private readonly DocumentPermissions $permissions,
+        private DocumentPermissions $permissions,
         int $id,
         int $parentId,
         string $path,
@@ -141,6 +141,11 @@ class Document extends Element implements
     public function getPermissions(): DocumentPermissions
     {
         return $this->permissions;
+    }
+
+    public function setPermissions(DocumentPermissions $permissions): void
+    {
+        $this->permissions = $permissions;
     }
 
     public function getIsSite(): bool

@@ -22,6 +22,8 @@ use Pimcore\Workflow\Manager;
 use Pimcore\Workflow\Place\PlaceConfig;
 use Symfony\Component\Workflow\Marking;
 use Symfony\Component\Workflow\WorkflowInterface;
+use function array_keys;
+use function array_search;
 use function sprintf;
 
 /**
@@ -36,7 +38,7 @@ final class WorkflowPermissionMergerTest extends Unit
     public function testWorkflowDenialRestrictsUserPermissions(): void
     {
         $merger = new WorkflowPermissionMerger(
-            $this->createManagerDenying(['delete' => false, 'save' => false])
+            $this->createManager(['test_workflow' => ['delete' => false, 'save' => false]], true)
         );
 
         $merged = $merger->mergeWorkflowPermissions(
@@ -73,7 +75,7 @@ final class WorkflowPermissionMergerTest extends Unit
     public function testUserDenialIsPreservedWhenWorkflowAllows(): void
     {
         $merger = new WorkflowPermissionMerger(
-            $this->createManagerDenying([])
+            $this->createManager([], true)
         );
 
         $merged = $merger->mergeWorkflowPermissions(
@@ -97,41 +99,52 @@ final class WorkflowPermissionMergerTest extends Unit
     }
 
     /**
-     * Drift detector: the merger mirrors the private core aggregation behind
-     * Manager::isDeniedInWorkflow(). This test runs the REAL isDeniedInWorkflow() (only the
-     * fixture collaborators getAllWorkflows/getWorkflowIfExists/getOrderedPlaceConfigs are
-     * stubbed) against the merger on identical workflow data and asserts both agree on every
-     * permission flag. If core changes its aggregation semantics, this fails instead of the
-     * grid silently disagreeing with enforcement.
+     * Enforcement lets the higher-priority workflow win when two workflows of one element disagree
+     * on a permission. Manager::getAllWorkflows() lists the higher-priority workflow first.
+     */
+    public function testHigherPriorityWorkflowWinsWhenTwoWorkflowsDisagree(): void
+    {
+        $manager = $this->createManager([
+            'high_priority' => ['publish' => false, 'delete' => true],
+            'low_priority' => ['publish' => true, 'delete' => false, 'rename' => false],
+        ]);
+        $element = $this->createMock(ElementInterface::class);
+
+        $merged = (new WorkflowPermissionMerger($manager))->mergeWorkflowPermissions(
+            $this->createAllowedAssetPermissions(),
+            $element
+        );
+
+        $this->assertFalse($merged->isPublish(), 'The higher-priority workflow denies publish');
+        $this->assertTrue($merged->isDelete(), 'The higher-priority workflow allows delete');
+        $this->assertFalse($merged->isRename(), 'Only the lower-priority workflow decides on rename');
+
+        // the write endpoints enforce exactly this
+        $this->assertSame(
+            ['publish' => true, 'delete' => false, 'rename' => true],
+            $manager->getDeniedActionsInWorkflow($element, ['publish', 'delete', 'rename'])
+        );
+    }
+
+    /**
+     * The reported permissions must be the enforced ones: every flag is compared with the answer of
+     * Manager::isDeniedInWorkflow() on identical workflow data.
      */
     public function testMergerAgreesWithCoreIsDeniedInWorkflowForEveryFlag(): void
     {
-        $placePermissions = [
-            'save' => false,
-            'unpublish' => false,
-            'delete' => false,
-            'rename' => false,
-            'properties' => false,
-            'view' => true,
-            'publish' => true,
-            'settings' => true,
-            'versions' => true,
-        ];
-
-        $workflow = $this->createMock(WorkflowInterface::class);
-        $workflow->method('getMarking')->willReturn(new Marking(['test_place' => 1]));
-
-        $placeConfig = $this->createMock(PlaceConfig::class);
-        $placeConfig->method('getPermissions')->willReturn($placePermissions);
-        $placeConfig->method('getUserPermissions')->willReturn($placePermissions);
-
-        $manager = $this->getMockBuilder(Manager::class)
-            ->disableOriginalConstructor()
-            ->onlyMethods(['getAllWorkflows', 'getWorkflowIfExists', 'getOrderedPlaceConfigs'])
-            ->getMock();
-        $manager->method('getAllWorkflows')->willReturn(['test_workflow']);
-        $manager->method('getWorkflowIfExists')->willReturn($workflow);
-        $manager->method('getOrderedPlaceConfigs')->willReturn([$placeConfig]);
+        $manager = $this->createManager([
+            'test_workflow' => [
+                'save' => false,
+                'unpublish' => false,
+                'delete' => false,
+                'rename' => false,
+                'properties' => false,
+                'view' => true,
+                'publish' => true,
+                'settings' => true,
+                'versions' => true,
+            ],
+        ]);
 
         $element = $this->createMock(ElementInterface::class);
 
@@ -175,32 +188,57 @@ final class WorkflowPermissionMergerTest extends Unit
         }
     }
 
-    /**
-     * Builds a Manager whose single workflow place returns the given permission map. The map is
-     * merged exactly once per element (asserted via the expectation on getAllWorkflows()).
-     *
-     * @param array<string, bool> $placePermissions
-     */
-    private function createManagerDenying(array $placePermissions): Manager
+    private function createAllowedAssetPermissions(): AssetPermissions
     {
-        $manager = $this->createMock(Manager::class);
-        $manager->expects($this->once())->method('getAllWorkflows')->willReturn(
-            $placePermissions === [] ? [] : ['test_workflow']
+        return new AssetPermissions(
+            list: true,
+            view: true,
+            publish: true,
+            delete: true,
+            rename: true,
+            create: true,
+            settings: true,
+            versions: true,
+            properties: true,
         );
+    }
 
-        if ($placePermissions === []) {
-            return $manager;
+    /**
+     * Builds the real Manager with stubbed workflows, in the given priority order (highest first).
+     * Each workflow has one current place with the given permission map.
+     *
+     * @param array<string, array<string, bool>> $placePermissionsByWorkflow
+     */
+    private function createManager(array $placePermissionsByWorkflow, bool $expectSingleEvaluation = false): Manager
+    {
+        $workflows = [];
+        $placeConfigs = [];
+        foreach ($placePermissionsByWorkflow as $workflowName => $placePermissions) {
+            $workflow = $this->createMock(WorkflowInterface::class);
+            $workflow->method('getMarking')->willReturn(new Marking(['test_place' => 1]));
+            $workflows[$workflowName] = $workflow;
+
+            $placeConfig = $this->createMock(PlaceConfig::class);
+            $placeConfig->method('getPermissions')->willReturn($placePermissions);
+            $placeConfig->method('getUserPermissions')->willReturn($placePermissions);
+            $placeConfigs[$workflowName] = $placeConfig;
         }
 
-        $workflow = $this->createMock(WorkflowInterface::class);
-        $workflow->method('getMarking')->willReturn(new Marking(['test_place' => 1]));
-
-        $placeConfig = $this->createMock(PlaceConfig::class);
-        $placeConfig->method('getPermissions')->willReturn($placePermissions);
-        $placeConfig->method('getUserPermissions')->willReturn($placePermissions);
-
-        $manager->method('getWorkflowIfExists')->willReturn($workflow);
-        $manager->method('getOrderedPlaceConfigs')->willReturn([$placeConfig]);
+        $manager = $this->getMockBuilder(Manager::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getAllWorkflows', 'getWorkflowIfExists', 'getOrderedPlaceConfigs'])
+            ->getMock();
+        $manager->expects($expectSingleEvaluation ? $this->once() : $this->any())
+            ->method('getAllWorkflows')
+            ->willReturn(array_keys($workflows));
+        $manager->method('getWorkflowIfExists')->willReturnCallback(
+            static fn (object $subject, string $workflowName): WorkflowInterface => $workflows[$workflowName]
+        );
+        $manager->method('getOrderedPlaceConfigs')->willReturnCallback(
+            static fn (WorkflowInterface $workflow): array => [
+                $placeConfigs[array_search($workflow, $workflows, true)],
+            ]
+        );
 
         return $manager;
     }

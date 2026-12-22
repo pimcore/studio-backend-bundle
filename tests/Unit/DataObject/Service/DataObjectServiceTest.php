@@ -118,7 +118,10 @@ final class DataObjectServiceTest extends Unit
     public function testPermissionsAreKeptWhenNoWorkflowWithPermissionsApplies(): void
     {
         $detail = $this->createDetail(hasWorkflowWithPermissions: false);
-        $manager = $this->createMock(Manager::class);
+        $manager = $this->createPartialMock(
+            Manager::class,
+            ['getAllWorkflows', 'getWorkflowIfExists', 'getOrderedPlaceConfigs']
+        );
         $manager->expects($this->never())->method('getAllWorkflows');
 
         $service = $this->createService($this->createSearchService($detail), $manager);
@@ -463,7 +466,10 @@ final class DataObjectServiceTest extends Unit
 
     private function createManagerNeverEvaluated(): Manager
     {
-        $manager = $this->createMock(Manager::class);
+        $manager = $this->createPartialMock(
+            Manager::class,
+            ['getAllWorkflows', 'getWorkflowIfExists', 'getOrderedPlaceConfigs']
+        );
         $manager->expects($this->never())->method('getAllWorkflows');
 
         return $manager;
@@ -476,7 +482,10 @@ final class DataObjectServiceTest extends Unit
      */
     private function createManagerDenying(array $placePermissions): Manager
     {
-        $manager = $this->createMock(Manager::class);
+        $manager = $this->createPartialMock(
+            Manager::class,
+            ['getAllWorkflows', 'getWorkflowIfExists', 'getOrderedPlaceConfigs']
+        );
         $manager->method('getAllWorkflows')->willReturn(['test_workflow']);
 
         $workflow = $this->createMock(WorkflowInterface::class);

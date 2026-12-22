@@ -77,6 +77,7 @@ final class DocumentResolver implements
         try {
             $relatedDocument = $this->documentService->getDocument(
                 reset($document['document']),
+                false,
                 false
             );
         } catch (ForbiddenException|NotFoundException) {

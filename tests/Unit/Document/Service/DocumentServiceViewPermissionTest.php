@@ -20,6 +20,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverI
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\DocumentQueryProviderInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DocumentSearchServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Document;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentDetail;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\CreateServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface;
@@ -27,12 +28,14 @@ use Pimcore\Bundle\StudioBackendBundle\Document\Service\DocumentService;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMergerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowStateServiceInterface;
 use Pimcore\Model\Document\Folder as CoreFolder;
 use Pimcore\Model\User;
 use ReflectionClass;
+use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -91,7 +94,11 @@ final class DocumentServiceViewPermissionTest extends Unit
 
     private function createElement(): DocumentDetail
     {
-        return (new ReflectionClass(DocumentDetail::class))->newInstanceWithoutConstructor();
+        $element = (new ReflectionClass(DocumentDetail::class))->newInstanceWithoutConstructor();
+        // read by the service to decide whether the workflow place permissions have to be applied
+        (new ReflectionProperty(Document::class, 'hasWorkflowWithPermissions'))->setValue($element, false);
+
+        return $element;
     }
 
     private function createService(bool $view, StubMarshaler $dispatch, ?DocumentDetail $element = null, bool $list = true): DocumentService
@@ -123,6 +130,9 @@ final class DocumentServiceViewPermissionTest extends Unit
             $this->makeEmpty(SecurityServiceInterface::class, ['getCurrentUser' => $this->user]),
             $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $coreElement]),
             $this->makeEmpty(WorkflowStateServiceInterface::class),
+            $this->makeEmpty(WorkflowPermissionMergerInterface::class, [
+                'mergeWorkflowPermissions' => Expected::never(),
+            ]),
         );
     }
 }

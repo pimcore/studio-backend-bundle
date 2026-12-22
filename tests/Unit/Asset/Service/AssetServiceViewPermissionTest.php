@@ -18,6 +18,7 @@ use Codeception\Stub\StubMarshaler;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\Asset;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\Type\AssetFolder;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\AssetService;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\AssetQueryProviderInterface;
@@ -25,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\AssetSearchServiceInter
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMergerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
@@ -32,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowStateServiceInte
 use Pimcore\Model\Asset\Folder as CoreFolder;
 use Pimcore\Model\User;
 use ReflectionClass;
+use ReflectionProperty;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -90,7 +93,11 @@ final class AssetServiceViewPermissionTest extends Unit
 
     private function createElement(): AssetFolder
     {
-        return (new ReflectionClass(AssetFolder::class))->newInstanceWithoutConstructor();
+        $element = (new ReflectionClass(AssetFolder::class))->newInstanceWithoutConstructor();
+        // read by the service to decide whether the workflow place permissions have to be applied
+        (new ReflectionProperty(Asset::class, 'hasWorkflowWithPermissions'))->setValue($element, false);
+
+        return $element;
     }
 
     private function createService(bool $view, StubMarshaler $dispatch, ?AssetFolder $element = null, bool $list = true): AssetService
@@ -121,6 +128,9 @@ final class AssetServiceViewPermissionTest extends Unit
             $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $coreElement]),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class, ['hasElementWorkflowsById' => Expected::never()]),
             $this->makeEmpty(WorkflowStateServiceInterface::class),
+            $this->makeEmpty(WorkflowPermissionMergerInterface::class, [
+                'mergeWorkflowPermissions' => Expected::never(),
+            ]),
         );
     }
 }
