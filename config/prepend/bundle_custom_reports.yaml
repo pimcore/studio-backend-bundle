@@ -39,6 +39,9 @@ services:
   Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Service\XlsxServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Service\XlsxService
 
+  Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Service\ExportJobServiceInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Service\ExportJobService
+
   Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Service\CustomReportConfigServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Bundle\CustomReport\Service\CustomReportConfigService
 
