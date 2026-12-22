@@ -114,7 +114,11 @@ final readonly class DataObjectService implements DataObjectServiceInterface
         }
 
         $class = $this->getValidClass($this->classDefinitionResolver, $parameters->getClassId());
-        $object = $this->getValidObjectByClass($parameters->getType(), $class->getName());
+        if (!$user->isAllowed($class->getId(), 'class')) {
+            throw new ForbiddenException(sprintf('Missing permission to use class %s', $class->getName()));
+        }
+
+        $object =$this->getValidObjectByClass($parameters->getType(), $class->getName());
 
         return $this->createNewObject(
             $parent->getId(),
