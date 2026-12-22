@@ -92,6 +92,79 @@ final class CloneServiceTest extends Unit
     }
 
     /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectRefusesAConcreteOfADisallowedClass(): void
+    {
+        $user = (new User())->setClasses(['OTHER']);
+        $source = $this->createMock(Concrete::class);
+        $source->method('getClassId')->willReturn('CL');
+        $parent = $this->makeEmpty(Folder::class, ['getId' => 5, 'isAllowed' => true]);
+        $sync = $this->createMock(SynchronousProcessingServiceInterface::class);
+        $sync->expects($this->never())->method('enable');
+
+        $this->expectException(ForbiddenException::class);
+        $this->buildService($sync)->cloneDataObject($source, $parent, $user);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectPassesTheClassCheckForAnAllowedClass(): void
+    {
+        $user = (new User())->setClasses(['CL']);
+        $source = $this->createMock(Concrete::class);
+        $source->method('getClassId')->willReturn('CL');
+        $parent = $this->makeEmpty(Folder::class, ['getId' => 5, 'isAllowed' => true]);
+        $sync = $this->createMock(SynchronousProcessingServiceInterface::class);
+        $sync->expects($this->once())->method('enable');
+
+        try {
+            $this->buildService($sync)->cloneDataObject($source, $parent, $user);
+        } catch (ForbiddenException) {
+            $this->fail('An allowed class must not be refused');
+        } catch (Throwable) {
+            // core copy cannot finish without a kernel
+            DataObject::setDisableDirtyDetection(false);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectDoesNotCheckTheClassForAFolder(): void
+    {
+        $user = (new User())->setClasses(['OTHER']);
+        $source = $this->makeEmpty(Folder::class, ['getId' => 3]);
+        $parent = $this->makeEmpty(Folder::class, ['getId' => 5, 'isAllowed' => true]);
+        $sync = $this->createMock(SynchronousProcessingServiceInterface::class);
+        $sync->expects($this->once())->method('enable');
+
+        try {
+            $this->buildService($sync)->cloneDataObject($source, $parent, $user);
+        } catch (ForbiddenException) {
+            $this->fail('A folder must not be refused');
+        } catch (Throwable) {
+            // core copy cannot finish without a kernel
+            DataObject::setDisableDirtyDetection(false);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function buildService(SynchronousProcessingServiceInterface $sync): CloneService
+    {
+        return new CloneService(
+            $this->makeEmpty(DataObjectServiceInterface::class),
+            $this->makeEmpty(DataObjectSearchServiceInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $sync
+        );
+    }
+
+    /**
      * @dataProvider publishStateProvider
      *
      * @throws Exception
