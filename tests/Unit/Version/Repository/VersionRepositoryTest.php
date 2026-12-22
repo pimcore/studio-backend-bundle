@@ -82,12 +82,12 @@ final class VersionRepositoryTest extends Unit
         $this->assertSame(self::USER_ID, $listing->getConditionVariables()[3]);
     }
 
-    public function testCleanupVersionsKeepsVersionsNewerThanModificationDate(): void
+    public function testCleanupVersionsDeletesOwnVersionsNewerThanModificationDate(): void
     {
         $this->bootEventDispatcher();
         $older = $this->createVersion(3, false, self::USER_ID, self::MODIFICATION_DATE - 20, true);
-        $newer = $this->createVersion(5, false, self::USER_ID, self::MODIFICATION_DATE + 50, false);
-        $newerOwnAutosave = $this->createVersion(6, true, self::USER_ID, self::MODIFICATION_DATE + 60, false);
+        $newer = $this->createVersion(5, false, self::USER_ID, self::MODIFICATION_DATE + 50, true);
+        $newerOwnAutosave = $this->createVersion(6, true, self::USER_ID, self::MODIFICATION_DATE + 60, true);
 
         $listing = new class () extends VersionListing {
             public function quoteIdentifier(string $value): string
@@ -113,7 +113,7 @@ final class VersionRepositoryTest extends Unit
             $user
         );
 
-        $this->assertSame([3], $deleted);
+        $this->assertSame([3, 5, 6], $deleted);
     }
 
     private function createVersion(int $id, bool $autoSave, int $userId, int $date, bool $expectDelete): Version
