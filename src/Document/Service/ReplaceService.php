@@ -147,7 +147,7 @@ final class ReplaceService implements ReplaceServiceInterface
     }
 
     /**
-     * Never returns the (cached) live source object, so it is not changed.
+     * Never returns the (cached) live source object, so it is not changed. Uses a deep copy so editables are not shared.
      */
     private function getSourceCopy(Document $source): Document
     {
@@ -162,7 +162,10 @@ final class ReplaceService implements ReplaceServiceInterface
             }
         }
 
-        return clone $source;
+        /** @var Document $copy */
+        $copy = DocumentService::cloneMe($source);
+
+        return $copy;
     }
 
     /**
