@@ -61,8 +61,6 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
     ) {
     }
 
-    private array $fieldCollectionTypes = [];
-
     /**
      * {@inheritdoc}
      */
@@ -81,12 +79,13 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
             );
         }
 
-        $this->collectFieldCollectionTypes(
-            $this->classDefinitionResolver->getById($dataObject->getClassId())
-        );
+        $classDefinition = $this->classDefinitionResolver->getById($dataObject->getClassId());
+        if (!$classDefinition instanceof ClassDefinitionInterface) {
+            throw new NotFoundException(type: 'class for data object', id: $dataObjectId);
+        }
 
         $layoutDefinitions = [];
-        foreach ($this->fieldCollectionTypes as $fieldCollectionType) {
+        foreach ($this->collectFieldCollectionTypes($classDefinition) as $fieldCollectionType) {
             $layoutDefinitions[] = $this->getLayoutDefinitionByType($fieldCollectionType, $dataObject);
         }
 
@@ -138,12 +137,18 @@ final class LayoutDefinitionService implements LayoutDefinitionServiceInterface
         return $layoutDefinition;
     }
 
-    private function collectFieldCollectionTypes(ClassDefinitionInterface $classDefinition): void
+    /**
+     * @return string[]
+     */
+    private function collectFieldCollectionTypes(ClassDefinitionInterface $classDefinition): array
     {
+        $fieldCollectionTypes = [];
         foreach ($classDefinition->getFieldDefinitions() as $fieldDefinition) {
             if ($fieldDefinition instanceof Fieldcollections) {
-                $this->fieldCollectionTypes = [...$this->fieldCollectionTypes, ...$fieldDefinition->getAllowedTypes()];
+                $fieldCollectionTypes = [...$fieldCollectionTypes, ...$fieldDefinition->getAllowedTypes()];
             }
         }
+
+        return $fieldCollectionTypes;
     }
 }
