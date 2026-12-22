@@ -162,6 +162,12 @@ final class ReplaceService implements ReplaceServiceInterface
             }
         }
 
+        // cloneMe() clears the ID and DAO, so lazy-loaded data has to be loaded beforehand
+        $source->getProperties();
+        if ($source instanceof PageSnippet) {
+            $source->getEditables();
+        }
+
         /** @var Document $copy */
         $copy = DocumentService::cloneMe($source);
 
