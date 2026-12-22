@@ -30,6 +30,7 @@ use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\Document;
+use Pimcore\Model\Document\Folder as DocumentFolder;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\EventSubscriber\ChangePublishedStateSubscriber;
@@ -272,6 +273,10 @@ final class WorkflowActionService implements WorkflowActionServiceInterface
     {
         if ($element instanceof Asset) {
             return [ElementPermissions::PUBLISH_PERMISSION];
+        }
+
+        if ($element instanceof Folder || $element instanceof DocumentFolder) {
+            return [ElementPermissions::SAVE_PERMISSION];
         }
 
         if (($element instanceof Concrete || $element instanceof Document) && $element->isPublished()) {
