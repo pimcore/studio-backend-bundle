@@ -29,7 +29,6 @@ use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Pimcore\Resolver\ResolverInterface;
 use RuntimeException;
-use Throwable;
 use function in_array;
 
 /**
@@ -262,7 +261,7 @@ final class ReplaceServiceTest extends Unit
             ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
 
         $securityService = $this->createMock(SecurityServiceInterface::class);
-        $securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $securityService->method('getCurrentUser')->willReturn(new User());
         $securityService->method('hasElementPermission')->willReturnCallback(
             static function ($element, $user, string $permission) use ($denied): void {
                 if (in_array($permission, $denied, true)) {
@@ -280,7 +279,7 @@ final class ReplaceServiceTest extends Unit
 
         try {
             $service->replaceContents(1, 2);
-        } catch (Throwable) {
+        } catch (ElementSavingFailedException) {
             // the core copy needs a booted kernel; only what happened before it matters here
         }
 
@@ -368,7 +367,7 @@ final class ReplaceServiceTest extends Unit
             ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
 
         $securityService = $this->createMock(SecurityServiceInterface::class);
-        $securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $securityService->method('getCurrentUser')->willReturn(new User());
         $securityService->method('hasElementPermission')->willReturnCallback(
             static function ($element, $user, string $permission) use ($denied): void {
                 if (in_array($permission, $denied, true)) {
@@ -386,7 +385,7 @@ final class ReplaceServiceTest extends Unit
 
         try {
             $service->replaceContents(1, 2);
-        } catch (Throwable) {
+        } catch (ElementSavingFailedException) {
             // the core copy needs a booted kernel; only what happened before it matters here
         }
 
