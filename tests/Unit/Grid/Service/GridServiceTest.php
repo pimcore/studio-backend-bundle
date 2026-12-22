@@ -1021,6 +1021,90 @@ final class GridServiceTest extends Unit
         self::assertSame([false, true, true], $outcomes);
     }
 
+    /**
+     * The fallback check follows the language the cell is read for: a column of a localized key with an
+     * empty locale is read for the implicit read locale, so the fallback chain of that locale decides,
+     * not the chain of the default language alone.
+     */
+    public function testAClassificationStoreColumnWithAnEmptyLocaleChecksTheFallbackChainOfTheImplicitLocale(): void
+    {
+        $field = new ClassificationstoreField();
+        $field->setName('cs');
+        $classDefinition = new ClassDefinition();
+        $classDefinition->addFieldDefinition('cs', $field);
+        $element = $this->makeEmpty(Concrete::class, ['getClass' => $classDefinition, 'getClassId' => 'cs-class']);
+        $keyLocalization = new InMemoryKeyLocalizationResolver();
+        $keyLocalization->flagKeyId(1, true);
+        $column = new Column(
+            key: 'cs',
+            locale: '',
+            type: 'dataobject.classificationstore',
+            group: null,
+            config: ['keyId' => 1]
+        );
+
+        $state = new ArrayObject(['fallback' => true, 'seen' => null]);
+        $resolver = new class ($state) implements ColumnResolverInterface, CoreElementColumnResolverInterface {
+            public function __construct(private ArrayObject $state)
+            {
+            }
+
+            public function getType(): string
+            {
+                return 'dataobject.classificationstore';
+            }
+
+            public function supportedElementTypes(): array
+            {
+                return [ElementTypes::TYPE_OBJECT];
+            }
+
+            public function resolveForCoreElement(Column $column, ElementInterface $element): ColumnData
+            {
+                $this->state['seen'] = $this->state['fallback'];
+
+                return new ColumnData(key: 'cs', locale: $column->getLocale(), value: 'text', fieldType: 'input');
+            }
+        };
+
+        $service = $this->createService(
+            serviceResolver: $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $element]),
+            columnResolverLoader: $this->makeEmpty(ColumnResolverLoaderInterface::class, [
+                'loadColumnResolvers' => ['dataobject.classificationstore' => $resolver],
+            ]),
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'getLanguagePermissions' => ['en' => 1, 'de' => 1],
+            ]),
+            securityService: $this->makeEmpty(SecurityServiceInterface::class),
+            localizedFieldResolver: $this->makeEmpty(LocalizedFieldResolverInterface::class, [
+                'doGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'getGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'setGetFallbackValues' => static function (bool $value) use ($state): void {
+                    $state['fallback'] = $value;
+                },
+            ]),
+            toolResolver: $this->makeEmpty(ToolResolverInterface::class, [
+                'isValidLanguage' => true,
+                'getDefaultLanguage' => 'en',
+            ]),
+            localeService: $this->makeEmpty(LocaleServiceInterface::class, ['getLocale' => 'de']),
+            keyLocalizationResolver: $keyLocalization,
+            fallbackChain: ['de' => 'fr'],
+        );
+
+        $service->getGridDataForElement(
+            new ColumnCollection([$column]),
+            null,
+            ElementTypes::TYPE_OBJECT,
+            1,
+            false,
+            $this->buildUser(isAdmin: false),
+        );
+
+        self::assertFalse($state['seen'], 'fallback values must be off: de falls back to fr, which is not viewable');
+        self::assertTrue($state['fallback'], 'the fallback flag must be restored');
+    }
+
     private function createRecordingResolver(): ColumnResolverInterface&CoreElementColumnResolverInterface
     {
         return new class implements ColumnResolverInterface, CoreElementColumnResolverInterface {

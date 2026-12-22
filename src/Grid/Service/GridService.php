@@ -652,7 +652,7 @@ final class GridService implements GridServiceInterface
         if ($databaseElement !== null
             && !$this->areFallbackLanguagesViewableForElement(
                 $databaseElement,
-                $column->getLocale(),
+                $gateLocale,
                 $user,
                 $isLocalizedField
             )
