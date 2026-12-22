@@ -200,6 +200,37 @@ final class MailServiceTest extends Unit
     /**
      * @throws Exception
      */
+    public function testInvitationMailDisablesLoggingBeforeSending(): void
+    {
+        $calls = [];
+        $mail = $this->createMock(Mail::class);
+        $mail->method('disableLogging')->willReturnCallback(
+            static function () use (&$calls, $mail): Mail {
+                $calls[] = 'disableLogging';
+
+                return $mail;
+            }
+        );
+        $mail->method('sendWithoutRendering')->willReturnCallback(
+            static function () use (&$calls, $mail): Mail {
+                $calls[] = 'sendWithoutRendering';
+
+                return $mail;
+            }
+        );
+
+        $this->getSendingService($mail)->sendInvitationMail($this->createUser(), self::TEMPLATE_URL);
+
+        $this->assertSame(
+            ['disableLogging', 'sendWithoutRendering'],
+            $calls,
+            'The invitation mail holds a login token and must not be written to the e-mail log.'
+        );
+    }
+
+    /**
+     * @throws Exception
+     */
     public function testInvitationMailNamesItsOwnOperationWhenSendingFails(): void
     {
         $cause = new RuntimeException('Route "secret-value-read-from-the-system" not found');
