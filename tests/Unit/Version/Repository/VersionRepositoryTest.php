@@ -14,22 +14,22 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Version\Repository;
 
 use Codeception\Test\Unit;
+use Pimcore;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Version\Repository\VersionRepository;
 use Pimcore\Model\UserInterface;
-use Pimcore\Model\Version\Dao as VersionDao;
-use Pimcore\Model\Version\Listing\Dao as VersionListingDao;
+use Pimcore\Model\Version;
 use Pimcore\Model\Version\Adapter\VersionStorageAdapterInterface;
-use Pimcore;
+use Pimcore\Model\Version\Dao as VersionDao;
+use Pimcore\Model\Version\Listing as VersionListing;
+use Pimcore\Model\Version\Listing\Dao as VersionListingDao;
 use ReflectionClass;
 use ReflectionProperty;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpKernel\KernelInterface;
-use Pimcore\Model\Version;
-use Pimcore\Model\Version\Listing as VersionListing;
 
 /**
  * @internal
@@ -53,7 +53,7 @@ final class VersionRepositoryTest extends Unit
         $current = $this->createVersion(4, false, self::USER_ID, self::MODIFICATION_DATE, false);
 
         // quoting an identifier needs a database connection, which the Unit suite does not have
-        $listing = new class () extends VersionListing {
+        $listing = new class() extends VersionListing {
             public function quoteIdentifier(string $value): string
             {
                 return '`' . $value . '`';
@@ -89,7 +89,7 @@ final class VersionRepositoryTest extends Unit
         $newer = $this->createVersion(5, false, self::USER_ID, self::MODIFICATION_DATE + 50, true);
         $newerOwnAutosave = $this->createVersion(6, true, self::USER_ID, self::MODIFICATION_DATE + 60, true);
 
-        $listing = new class () extends VersionListing {
+        $listing = new class() extends VersionListing {
             public function quoteIdentifier(string $value): string
             {
                 return '`' . $value . '`';
