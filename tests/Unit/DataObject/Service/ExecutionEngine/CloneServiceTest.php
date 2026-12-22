@@ -189,6 +189,7 @@ final class CloneServiceTest extends Unit
 
         foreach ($sources as $source) {
             $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+
             try {
                 $service->cloneDataObject($source, $parent, $user);
             } catch (ForbiddenException $exception) {
