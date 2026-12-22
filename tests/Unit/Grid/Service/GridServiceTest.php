@@ -79,9 +79,8 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\SystemSettingsConfig;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
-use ReflectionClass;
 use RuntimeException;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function array_map;
 use function count;
 
@@ -708,7 +707,7 @@ final class GridServiceTest extends Unit
         bool $throwInResolver = false,
     ): array {
         $state = new ArrayObject(['fallback' => true, 'seen' => null]);
-        $resolver = new class ($state, $throwInResolver) implements
+        $resolver = new class($state, $throwInResolver) implements
             ColumnResolverInterface,
             CoreElementColumnResolverInterface {
             public bool $wasCalled = false;
@@ -767,6 +766,7 @@ final class GridServiceTest extends Unit
         );
 
         $data = null;
+
         try {
             $data = $service->getGridDataForElement(
                 new ColumnCollection([$column]),
@@ -1044,7 +1044,7 @@ final class GridServiceTest extends Unit
         );
 
         $state = new ArrayObject(['fallback' => true, 'seen' => null]);
-        $resolver = new class ($state) implements ColumnResolverInterface, CoreElementColumnResolverInterface {
+        $resolver = new class($state) implements ColumnResolverInterface, CoreElementColumnResolverInterface {
             public function __construct(private ArrayObject $state)
             {
             }

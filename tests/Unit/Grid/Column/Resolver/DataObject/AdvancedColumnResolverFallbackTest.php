@@ -64,6 +64,7 @@ final class AdvancedColumnResolverFallbackTest extends Unit
         $resolver = $this->buildResolver($state, $subResolver, false);
 
         $thrown = false;
+
         try {
             $resolver->resolveForCoreElement($this->column(['field' => 'title']), $this->element());
         } catch (Exception) {
@@ -110,6 +111,7 @@ final class AdvancedColumnResolverFallbackTest extends Unit
         $resolver = $this->buildResolver($state, $this->subResolver($state), false);
 
         $thrown = false;
+
         try {
             $resolver->resolveForCoreElement(
                 $this->column(['relation' => 'supplier', 'field' => 'name']),
