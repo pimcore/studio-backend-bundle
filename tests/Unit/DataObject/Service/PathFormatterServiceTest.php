@@ -34,6 +34,7 @@ use Pimcore\Model\UserInterface;
 use ReflectionClass;
 use ReflectionParameter;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use function in_array;
 
 /**
  * @internal
@@ -53,6 +54,7 @@ final class PathFormatterServiceTest extends Unit
         $service = $this->createService($source, [], [$source]);
 
         $this->expectException(ForbiddenException::class);
+
         try {
             $service->formatPath($this->parameter(['a' => ['id' => 2, 'type' => 'object']]));
         } finally {
