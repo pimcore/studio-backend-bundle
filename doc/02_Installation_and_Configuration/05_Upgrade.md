@@ -3,6 +3,9 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2025.4.24
+- [Export] Security: the grid CSV and XLSX export now escapes header and cell values that start with `=`, `+`, `-` or
+  `@` by prefixing them with a single quote (`'`), so spreadsheet programs do not evaluate them as formulas. This also
+  applies to negative numbers given as strings. XLSX exports no longer pre-calculate formulas.
 - [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
   the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
   a recursive clone. Users with the `publish` permission on the target are not affected.

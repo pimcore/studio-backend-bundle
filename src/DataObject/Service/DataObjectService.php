@@ -101,12 +101,16 @@ final readonly class DataObjectService implements DataObjectServiceInterface
     ): int {
         $user = $this->securityService->getCurrentUser();
         $parent = $this->getValidParent($user, $parentId);
+        $class = $this->getValidClass($this->classDefinitionResolver, $parameters->getClassId());
+        if (!$user->isAllowed($class->getId(), 'class')) {
+            throw new ForbiddenException(sprintf('Missing permission to use class %s', $class->getName()));
+        }
+
         $fullPath = $this->getElementFullPath($parent->getFullPath(), $parameters->getKey());
         if ($this->dataObjectServiceResolver->pathExists($fullPath)) {
             throw new ElementExistsException(error: $fullPath);
         }
 
-        $class = $this->getValidClass($this->classDefinitionResolver, $parameters->getClassId());
         $object = $this->getValidObjectByClass($parameters->getType(), $class->getName());
 
         return $this->createNewObject(

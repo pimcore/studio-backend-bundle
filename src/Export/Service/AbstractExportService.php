@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Export\Service;
 
 use League\Flysystem\FilesystemException;
 use League\Flysystem\FilesystemOperator;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Export\Model\GridExportData;
@@ -35,6 +36,7 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
         private ColumnConfigurationServiceInterface $columnConfigurationService,
         private StorageServiceInterface $storageService,
         private GridServiceInterface $gridService,
+        private ServiceResolverInterface $elementServiceResolver,
         private string $defaultDelimiter,
     ) {
     }
@@ -64,7 +66,13 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
             );
         }
 
-        $this->generateExportFile($id, $storage, $headers, $gridExportData->getExportData(), $delimiter);
+        $this->generateExportFile(
+            $id,
+            $storage,
+            $this->escapeRecord($headers),
+            $gridExportData->getExportData(),
+            $delimiter
+        );
     }
 
     /**
@@ -144,6 +152,18 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
             1,
             $user
         );
+    }
+
+    /**
+     * Prefixes values starting with formula trigger characters to prevent formula injection.
+     */
+    protected function escapeRecord(array $record): array
+    {
+        if ($record === []) {
+            return [];
+        }
+
+        return $this->elementServiceResolver->escapeCsvRecord($record);
     }
 
     private function getAssetColumnConfigurations(): array
