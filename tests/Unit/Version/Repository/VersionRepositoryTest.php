@@ -159,8 +159,6 @@ final class VersionRepositoryTest extends Unit
 
     protected function _after(): void
     {
-        if ($this->previousKernel !== null) {
-            (new ReflectionProperty(Pimcore::class, 'kernel'))->setValue(null, $this->previousKernel);
-        }
+        (new ReflectionProperty(Pimcore::class, 'kernel'))->setValue(null, $this->previousKernel);
     }
 }
