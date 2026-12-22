@@ -149,7 +149,7 @@ final readonly class TagTransferService implements TagTransferServiceInterface
         } catch (Exception $e) {
             throw new ElementSavingFailedException(
                 null,
-                sprintf('Tag import stopped after %d new tag(s): %s', $created, $e->getMessage()),
+                sprintf('Tag import stopped after %d new tag(s): the tag "%s" could not be saved', $created, $name),
                 $this->databaseCause($e)
             );
         }

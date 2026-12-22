@@ -1282,6 +1282,7 @@ tag_import_tree_description: |
   Import tags from a JSON file created by the tag export. Adds the tags of the file that are missing under the same
   parent; tags that exist already are kept as they are and nothing is deleted, so importing the same file again
   changes nothing. Names are compared as stored: case-sensitive, trailing spaces ignored.
+  A tag whose parent no longer exists is exported as a root tag, so importing it creates a new root tag.
   The whole file is checked before the first tag is saved; a refused file changes nothing. Files larger than 10 MB,
   with more than 10000 tags or with tags nested deeper than 18 levels are refused.
 tag_import_tree_success_response: Number of tags created and of tags that existed already

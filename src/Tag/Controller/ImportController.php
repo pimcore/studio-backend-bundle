@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\DefaultRespons
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\SuccessResponse;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Config\Tags;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Schema\TagImportResult;
+use Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagFileCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagTransferServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
@@ -79,6 +80,11 @@ final class ImportController extends AbstractApiController
     ])]
     public function importTags(#[MapUploadedFile] UploadedFile $file): JsonResponse
     {
+        // Checked here as well as in the codec, so that a file that is too large is never read into memory.
+        if ($file->getSize() > TagFileCodecInterface::MAX_FILE_SIZE) {
+            throw new MaxFileSizeExceededException(TagFileCodecInterface::MAX_FILE_SIZE);
+        }
+
         return $this->jsonResponse($this->tagTransferService->importTags($file->getContent()));
     }
 }

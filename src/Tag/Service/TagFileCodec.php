@@ -44,8 +44,6 @@ final readonly class TagFileCodec implements TagFileCodecInterface
 
     private const int VERSION = 1;
 
-    private const int MAX_FILE_SIZE = 10 * 1024 * 1024;
-
     private const int MAX_TAGS = 10000;
 
     /**

@@ -14,14 +14,18 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Tag\Controller;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\MaxFileSizeExceededException;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Controller\ExportController;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Controller\ImportController;
+use Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagTransferServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
 use ReflectionAttribute;
 use ReflectionException;
 use ReflectionMethod;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
+use Symfony\Component\Serializer\SerializerInterface;
 
 /**
  * Export and import of the tag tree need the same permission as editing tags.
@@ -78,5 +82,18 @@ final class TagTransferControllerTest extends Unit
         $this->assertSame($path, $route->getPath());
         $this->assertSame([$method], $route->getMethods());
         $this->assertGreaterThan(0, (int) $route->getPriority());
+    }
+
+    public function testRefusesTooLargeFileBeforeReadingIt(): void
+    {
+        $file = $this->createMock(UploadedFile::class);
+        $file->method('getSize')->willReturn(10 * 1024 * 1024 + 1);
+        $file->expects($this->never())->method('getContent');
+        $service = $this->createMock(TagTransferServiceInterface::class);
+        $service->expects($this->never())->method('importTags');
+
+        $this->expectException(MaxFileSizeExceededException::class);
+
+        (new ImportController($this->createMock(SerializerInterface::class), $service))->importTags($file);
     }
 }

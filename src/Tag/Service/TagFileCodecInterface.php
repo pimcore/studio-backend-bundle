@@ -25,6 +25,11 @@ use Pimcore\Bundle\StudioBackendBundle\Tag\Model\TagTreeNode;
 interface TagFileCodecInterface
 {
     /**
+     * Bytes.
+     */
+    public const int MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+    /**
      * @param array<int, TagTreeNode> $tags
      *
      * @throws InvalidArgumentException

@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\Tag\Repository\TagRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagFileCodec;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Service\TagTransferService;
 use Pimcore\Model\Element\Tag;
+use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function json_decode;
@@ -228,6 +229,25 @@ final class TagTransferServiceTest extends Unit
         $this->expectExceptionMessage('after 1 new tag(s)');
 
         $service->importTags($this->file([['name' => 'Colors', 'children' => [['name' => 'red']]], ['name' => 'X']]));
+    }
+
+    public function testFailedSaveNamesTheTagButNotTheDatabaseMessage(): void
+    {
+        $databaseError = new PDOException('SQLSTATE[22001]: INSERT INTO tags (name) VALUES (?)');
+        $repository = $this->createMock(TagRepositoryInterface::class);
+        $repository->method('getTagRecords')->willReturn([]);
+        $repository->method('addTag')->willThrowException($databaseError);
+        $service = new TagTransferService($repository, new TagFileCodec(), $this->eventDispatcher);
+
+        try {
+            $service->importTags($this->file([['name' => 'Colors']]));
+            $this->fail('The failed save must stop the import.');
+        } catch (ElementSavingFailedException $e) {
+            $this->assertStringContainsString('after 0 new tag(s)', $e->getMessage());
+            $this->assertStringContainsString('"Colors"', $e->getMessage());
+            $this->assertStringNotContainsString('SQLSTATE', $e->getMessage());
+            $this->assertSame($databaseError, $e->getPrevious());
+        }
     }
 
     public function testImportResultPassesThroughItsPreResponseEvent(): void
