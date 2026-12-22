@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Workflow\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserServiceInterface;
@@ -95,7 +96,8 @@ final class WorkflowSubmittableTransitionsTest extends Unit
             $security,
             $this->makeEmpty(ServiceProviderInterface::class),
             $this->makeEmpty(ServiceResolverInterface::class),
-            $this->makeEmpty(UserServiceInterface::class)
+            $this->makeEmpty(UserServiceInterface::class),
+            $this->makeEmpty(DataServiceInterface::class)
         );
 
         $workflow = $this->makeEmpty(WorkflowInterface::class, [

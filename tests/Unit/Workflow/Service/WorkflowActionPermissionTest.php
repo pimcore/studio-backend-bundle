@@ -15,7 +15,9 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Workflow\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionNotAllowedException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\ActionSubmitter\GlobalActionSubmitter;
@@ -142,8 +144,8 @@ final class WorkflowActionPermissionTest extends Unit
                 $this->makeEmpty(WorkflowInterface::class),
                 new SubmitAction('global', 1, 'data-object', 'wf', 'act')
             );
-            $this->fail('Expected ForbiddenException');
-        } catch (ForbiddenException) {
+            $this->fail('Expected WorkflowActionNotAllowedException');
+        } catch (WorkflowActionNotAllowedException) {
             $this->assertSame(0, $applied);
         }
     }
@@ -179,8 +181,11 @@ final class WorkflowActionPermissionTest extends Unit
 
     private function service(Manager $manager, bool $published, array $granted): WorkflowActionService
     {
-        $element = new Concrete();
-        $element->setPublished($published);
+        // getLatestVersion() is a magic method of data objects (forwarded to the DAO via __call)
+        $element = $this->makeEmpty(Concrete::class, [
+            'isPublished' => $published,
+            '__call' => static fn (): mixed => null,
+        ]);
 
         $security = $this->makeEmpty(SecurityServiceInterface::class, [
             'hasElementPermission' => function (
@@ -215,7 +220,8 @@ final class WorkflowActionPermissionTest extends Unit
             $security,
             $locator,
             $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $element]),
-            $this->makeEmpty(UserServiceInterface::class)
+            $this->makeEmpty(UserServiceInterface::class),
+            $this->makeEmpty(DataServiceInterface::class)
         );
     }
 }
