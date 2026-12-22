@@ -82,6 +82,40 @@ final class VersionRepositoryTest extends Unit
         $this->assertSame(self::USER_ID, $listing->getConditionVariables()[3]);
     }
 
+    public function testCleanupVersionsKeepsVersionsNewerThanModificationDate(): void
+    {
+        $this->bootEventDispatcher();
+        $older = $this->createVersion(3, false, self::USER_ID, self::MODIFICATION_DATE - 20, true);
+        $newer = $this->createVersion(5, false, self::USER_ID, self::MODIFICATION_DATE + 50, false);
+        $newerOwnAutosave = $this->createVersion(6, true, self::USER_ID, self::MODIFICATION_DATE + 60, false);
+
+        $listing = new class () extends VersionListing {
+            public function quoteIdentifier(string $value): string
+            {
+                return '`' . $value . '`';
+            }
+        };
+        $dao = $this->createMock(VersionListingDao::class);
+        $dao->method('load')->willReturn([$older, $newer, $newerOwnAutosave]);
+        $listing->setDao($dao);
+        $user = $this->createMock(UserInterface::class);
+        $user->method('getId')->willReturn(self::USER_ID);
+
+        $repository = new VersionRepository(
+            $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(VersionResolverInterface::class),
+            static fn (): VersionListing => $listing
+        );
+
+        $deleted = $repository->cleanupVersions(
+            new ElementParameters('object', 5),
+            self::MODIFICATION_DATE,
+            $user
+        );
+
+        $this->assertSame([3], $deleted);
+    }
+
     private function createVersion(int $id, bool $autoSave, int $userId, int $date, bool $expectDelete): Version
     {
         // Version's constructor pulls its services from the container, so build it without it
