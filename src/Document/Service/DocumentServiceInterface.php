@@ -49,7 +49,11 @@ interface DocumentServiceInterface
     /**
      * @throws SearchException|ForbiddenException|NotFoundException|UserNotFoundException
      */
-    public function getDocument(int $id, bool $getDetailData = true): DocumentDetail;
+    public function getDocument(
+        int $id,
+        bool $getDetailData = true,
+        bool $applyWorkflowPermissions = true
+    ): DocumentDetail;
 
     /**
      * @throws SearchException|ForbiddenException|NotFoundException

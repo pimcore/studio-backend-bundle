@@ -116,13 +116,18 @@ final readonly class DocumentService implements DocumentServiceInterface
     /**
      * {@inheritdoc}
      */
-    public function getDocument(int $id, bool $getDetailData = true): DocumentDetail
-    {
+    public function getDocument(
+        int $id,
+        bool $getDetailData = true,
+        bool $applyWorkflowPermissions = true
+    ): DocumentDetail {
         $user = $this->securityService->getCurrentUser();
         $this->assertElementViewPermission(ElementTypes::TYPE_DOCUMENT, $id, $user);
         $document = $this->documentSearchService->getDocumentById($id, $user);
 
-        $this->applyWorkflowPermissions($document);
+        if ($applyWorkflowPermissions) {
+            $this->applyWorkflowPermissions($document);
+        }
 
         if ($getDetailData) {
             $this->getDocumentDetailData($document);

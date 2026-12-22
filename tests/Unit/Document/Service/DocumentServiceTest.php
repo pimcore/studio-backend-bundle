@@ -159,6 +159,19 @@ final class DocumentServiceTest extends Unit
     }
 
     /**
+     * Callers that do not read the permissions, like the grid metadata columns, skip the workflow evaluation.
+     */
+    public function testWorkflowIsNotEvaluatedWhenTheCallerOptsOut(): void
+    {
+        $service = $this->createService(
+            $this->createSearchService($this->createDetail(hasWorkflowWithPermissions: true)),
+            $this->createManagerNeverEvaluated()
+        );
+
+        $this->assertTrue($service->getDocument(self::DOCUMENT_ID, false, false)->getPermissions()->isSave());
+    }
+
+    /**
      * The by-user detail lookup applies the same restriction when it is made for the current request user.
      */
     public function testDetailForUserPermissionsAreRestrictedByTheWorkflowPlace(): void
@@ -279,7 +292,10 @@ final class DocumentServiceTest extends Unit
 
     private function createManagerNeverEvaluated(): Manager
     {
-        $manager = $this->createMock(Manager::class);
+        $manager = $this->createPartialMock(
+            Manager::class,
+            ['getAllWorkflows', 'getWorkflowIfExists', 'getOrderedPlaceConfigs']
+        );
         $manager->expects($this->never())->method('getAllWorkflows');
 
         return $manager;
@@ -292,7 +308,10 @@ final class DocumentServiceTest extends Unit
      */
     private function createManagerDenying(array $placePermissions): Manager
     {
-        $manager = $this->createMock(Manager::class);
+        $manager = $this->createPartialMock(
+            Manager::class,
+            ['getAllWorkflows', 'getWorkflowIfExists', 'getOrderedPlaceConfigs']
+        );
         $manager->method('getAllWorkflows')->willReturn(['test_workflow']);
 
         $workflow = $this->createMock(WorkflowInterface::class);

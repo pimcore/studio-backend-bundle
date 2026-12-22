@@ -9,6 +9,9 @@ The following steps are necessary during updating to newer versions.
   keyboard shortcuts that the server then rejects with `403`. The same applies to the response of `PUT /documents/{id}`
   and `PUT /assets/{id}`. Clearing the thumbnails of an asset (`DELETE /assets/{id}/thumbnail/clear`) now also returns
   `403` when the place denies `publish`.
+- [Workflows] Fixed: when an element is in several workflows whose current places disagree on a permission, the
+  `permissions` of the grid and of the detail responses now follow the workflow with the higher priority, as the
+  write endpoints already do. Before, the workflow with the lower priority won.
 - [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
   the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
   a recursive clone. Users with the `publish` permission on the target are not affected.

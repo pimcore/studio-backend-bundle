@@ -113,14 +113,17 @@ final readonly class AssetService implements AssetServiceInterface
      */
     public function getAsset(
         int $id,
-        bool $getWorkflowAvailable = true
+        bool $getWorkflowAvailable = true,
+        bool $applyWorkflowPermissions = true
     ): Asset|Archive|Audio|Document|AssetFolder|Image|Text|Unknown|Video {
 
         $user = $this->securityService->getCurrentUser();
         $this->assertElementViewPermission(ElementTypes::TYPE_ASSET, $id, $user);
         $asset = $this->assetSearchService->getAssetById($id, $user);
 
-        $this->applyWorkflowPermissions($asset);
+        if ($applyWorkflowPermissions) {
+            $this->applyWorkflowPermissions($asset);
+        }
 
         if ($getWorkflowAvailable) {
             $asset->setHasWorkflowAvailable($this->workflowDetailsService->hasElementWorkflowsById(
