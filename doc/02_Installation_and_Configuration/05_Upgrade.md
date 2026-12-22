@@ -3,6 +3,8 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2025.4.24
+- [Users] Security: the password reset mail is no longer written to the e-mail log (`email_log`), because its body
+  contains the temporary login link.
 - [Export] Security: the grid CSV and XLSX export now escapes header and cell values that start with `=`, `+`, `-` or
   `@` by prefixing them with a single quote (`'`), so spreadsheet programs do not evaluate them as formulas. This also
   applies to negative numbers given as strings. XLSX exports no longer pre-calculate formulas.
