@@ -27,6 +27,7 @@ use Pimcore\Workflow\Manager;
 use Symfony\Component\Workflow\Registry;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
+use function in_array;
 
 /**
  * @internal

@@ -42,6 +42,7 @@ use Symfony\Component\Workflow\Registry;
 use Symfony\Component\Workflow\Transition as SymfonyTransition;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
+use function sprintf;
 
 /**
  * @internal

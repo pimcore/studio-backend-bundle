@@ -33,6 +33,7 @@ use Symfony\Component\Workflow\Marking;
 use Symfony\Component\Workflow\Registry;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
+use function in_array;
 
 /**
  * @internal
@@ -49,6 +50,7 @@ final class WorkflowActionPermissionTest extends Unit
     public function testNoChangeTransitionOnUnpublishedWithoutSaveIsRefused(): void
     {
         $this->expectException(ForbiddenException::class);
+
         try {
             $this->submitTransition('no_change', false, ['view']);
         } finally {
@@ -65,6 +67,7 @@ final class WorkflowActionPermissionTest extends Unit
     public function testNoChangeTransitionOnPublishedWithSaveOnlyIsRefused(): void
     {
         $this->expectException(ForbiddenException::class);
+
         try {
             $this->submitTransition('no_change', true, ['view', 'save']);
         } finally {
@@ -75,6 +78,7 @@ final class WorkflowActionPermissionTest extends Unit
     public function testForcePublishedWithSaveOnlyIsRefused(): void
     {
         $this->expectException(ForbiddenException::class);
+
         try {
             $this->submitTransition('force_published', false, ['view', 'save']);
         } finally {
@@ -91,6 +95,7 @@ final class WorkflowActionPermissionTest extends Unit
     public function testForceUnpublishedWithoutUnpublishIsRefused(): void
     {
         $this->expectException(ForbiddenException::class);
+
         try {
             $this->submitTransition('force_unpublished', true, ['view', 'save', 'publish']);
         } finally {
@@ -107,6 +112,7 @@ final class WorkflowActionPermissionTest extends Unit
     public function testSaveGlobalActionWithoutSaveIsRefused(): void
     {
         $this->expectException(ForbiddenException::class);
+
         try {
             $this->submitGlobal(true, false, ['view']);
         } finally {
@@ -131,11 +137,13 @@ final class WorkflowActionPermissionTest extends Unit
             'getGlobalAction' => $globalAction,
             'applyGlobalAction' => function () use (&$applied) {
                 $applied++;
+
                 return new Marking();
             },
         ]);
 
         $submitter = new GlobalActionSubmitter($manager);
+
         try {
             $submitter->submit(
                 new Concrete(),
