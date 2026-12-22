@@ -221,12 +221,26 @@ final class ReplaceServiceTest extends Unit
         $this->assertNotContains(spl_object_id($editable), $record['editableIds']);
     }
 
+    public function testLiveSourceFieldsAreLoadedBeforeCloning(): void
+    {
+        $target = $this->createMock(Page::class);
+        $rec = $this->newRecord();
+        $source = $this->recordingPage($rec);
+
+        $record = $this->runReplace($source, $target, [], $rec);
+
+        // cloneMe() clears the copy's id, so lazy properties/editables must be loaded on the live source first
+        $this->assertContains($record['sourceId'], $record['propertiesLoadedOn']);
+        $this->assertContains($record['sourceId'], $record['editablesLoadedOn']);
+    }
+
     private function newRecord(): ArrayObject
     {
         return new ArrayObject([
             'sourceId' => 0, 'receivers' => [], 'setProperties' => [], 'setTemplate' => [],
             'setController' => [], 'setTitle' => [], 'setDescription' => [], 'setInternalType' => [],
             'setInternal' => [], 'setDirect' => [], 'setLinktype' => [], 'editableIds' => [],
+            'propertiesLoadedOn' => [], 'editablesLoadedOn' => [],
         ]);
     }
 
@@ -240,6 +254,20 @@ final class ReplaceServiceTest extends Unit
             public function getLatestVersion(...$arguments): mixed
             {
                 return null;
+            }
+
+            public function getProperties(): array
+            {
+                $this->record['propertiesLoadedOn'] = [...$this->record['propertiesLoadedOn'], spl_object_id($this)];
+
+                return $this->properties ?? [];
+            }
+
+            public function getEditables(): array
+            {
+                $this->record['editablesLoadedOn'] = [...$this->record['editablesLoadedOn'], spl_object_id($this)];
+
+                return $this->editables ?? [];
             }
 
             public function setProperties(?array $properties): static
