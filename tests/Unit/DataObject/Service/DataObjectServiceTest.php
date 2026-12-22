@@ -28,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementSaveServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMerger;
 use Pimcore\Bundle\StudioBackendBundle\Response\ElementIcon;
@@ -45,6 +46,7 @@ use Pimcore\Workflow\Place\PlaceConfig;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Workflow\Marking;
 use Symfony\Component\Workflow\WorkflowInterface;
+use Throwable;
 
 /**
  * @internal
@@ -225,6 +227,110 @@ final class DataObjectServiceTest extends Unit
         }
     }
 
+    public function testAddIsForbiddenForAClassOutsideTheUserClassList(): void
+    {
+        $user = $this->createUser(self::CURRENT_USER_ID);
+        $user->setClasses(['BODY']);
+        $factory = $this->createFactory();
+        $elementSaveService = $this->createMock(ElementSaveServiceInterface::class);
+        $elementSaveService->expects($this->never())->method('save');
+
+        $service = $this->createAddService($user, $factory, $elementSaveService);
+
+        $this->expectException(ForbiddenException::class);
+        $service->addDataObject(1, new DataObjectAddParameters('car', 'CAR', 'object'));
+    }
+
+    public function testAddClassCheckPrecedesTheExistingPathLookup(): void
+    {
+        $user = $this->createUser(self::CURRENT_USER_ID);
+        $user->setClasses(['BODY']);
+        $resolver = $this->createMock(DataObjectServiceResolverInterface::class);
+        $resolver->method('pathExists')->willReturn(true);
+        $elementSaveService = $this->createMock(ElementSaveServiceInterface::class);
+        $elementSaveService->expects($this->never())->method('save');
+
+        $service = $this->createAddService($user, $this->createFactory(), $elementSaveService, $resolver);
+
+        $this->expectException(ForbiddenException::class);
+        $service->addDataObject(1, new DataObjectAddParameters('car', 'CAR', 'object'));
+    }
+
+    /**
+     * @dataProvider allowedClassLists
+     *
+     * @param string[] $classes
+     */
+    public function testAddReachesTheSaveStepForAnAllowedClass(array $classes): void
+    {
+        $user = $this->createUser(self::CURRENT_USER_ID);
+        $user->setClasses($classes);
+        $elementSaveService = $this->createMock(ElementSaveServiceInterface::class);
+        $elementSaveService->expects($this->once())->method('save');
+
+        $service = $this->createAddService(
+            $user,
+            $this->createFactory(),
+            $elementSaveService
+        );
+
+        try {
+            $service->addDataObject(1, new DataObjectAddParameters('car', 'CAR', 'object'));
+        } catch (ForbiddenException $exception) {
+            $this->fail('Class must be allowed: ' . $exception->getMessage());
+        } catch (Throwable) {
+            // only the step up to the save call matters here
+        }
+    }
+
+    /**
+     * @return array<string, array{string[]}>
+     */
+    public function allowedClassLists(): array
+    {
+        return [
+            'list includes the class' => [['BODY', 'CAR']],
+            'empty list' => [[]],
+        ];
+    }
+
+    private function createFactory(): FactoryInterface
+    {
+        $factory = $this->createMock(FactoryInterface::class);
+        $factory->method('build')->willReturn($this->createMock(Concrete::class));
+
+        return $factory;
+    }
+
+    private function createAddService(
+        User $user,
+        FactoryInterface $factory,
+        ElementSaveServiceInterface $elementSaveService,
+        ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
+    ): DataObjectService {
+        $parent = $this->createMock(Folder::class);
+        $parent->method('getId')->willReturn(1);
+        $serviceResolver = $this->createMock(ServiceResolverInterface::class);
+        $serviceResolver->method('getElementById')->willReturn($parent);
+
+        $class = new ClassDefinition();
+        $class->setId('CAR');
+        $class->setName('Car');
+        $classDefinitionResolver = $this->createMock(ClassDefinitionResolverInterface::class);
+        $classDefinitionResolver->method('getById')->willReturn($class);
+
+        return $this->createService(
+            $this->createMock(DataObjectSearchServiceInterface::class),
+            $this->createManagerNeverEvaluated(),
+            $serviceResolver,
+            classDefinitionResolver: $classDefinitionResolver,
+            factory: $factory,
+            elementSaveService: $elementSaveService,
+            currentUser: $user,
+            dataObjectServiceResolver: $dataObjectServiceResolver,
+        );
+    }
+
     private function createService(
         DataObjectSearchServiceInterface $searchService,
         Manager $manager,
@@ -233,6 +339,8 @@ final class DataObjectServiceTest extends Unit
         ?ClassDefinitionResolverInterface $classDefinitionResolver = null,
         ?FactoryInterface $factory = null,
         ?ElementSaveServiceInterface $elementSaveService = null,
+        ?User $currentUser = null,
+        ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
     ): DataObjectService {
         if ($serviceResolver === null) {
             $serviceResolver = $this->createMock(ServiceResolverInterface::class);
@@ -243,14 +351,14 @@ final class DataObjectServiceTest extends Unit
 
         $securityService = $this->createMock(SecurityServiceInterface::class);
         $securityService->method('isLoggedIn')->willReturn($loggedIn);
-        $securityService->method('getCurrentUser')->willReturn($this->createUser(self::CURRENT_USER_ID));
+        $securityService->method('getCurrentUser')->willReturn($currentUser ?? $this->createUser(self::CURRENT_USER_ID));
 
         return new DataObjectService(
             $classDefinitionResolver ?? $this->createMock(ClassDefinitionResolverInterface::class),
             $this->createMock(DataServiceInterface::class),
             $this->createMock(DataObjectQueryProviderInterface::class),
             $searchService,
-            $this->createMock(DataObjectServiceResolverInterface::class),
+            $dataObjectServiceResolver ?? $this->createMock(DataObjectServiceResolverInterface::class),
             $factory ?? $this->createMock(FactoryInterface::class),
             $this->createMock(FilterServiceProviderInterface::class),
             $this->createMock(EventDispatcherInterface::class),

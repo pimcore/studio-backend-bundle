@@ -136,6 +136,72 @@ final class CloneServiceTest extends Unit
     }
 
     /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectIsForbiddenForAClassOutsideTheUserClassList(): void
+    {
+        $user = new User();
+        $user->setClasses(['BODY']);
+        $source = $this->makeEmpty(Concrete::class, ['getClassId' => 'CAR', 'isPublished' => false]);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, ?User $u = null): bool => true,
+        ]);
+        $enabled = false;
+        $processing = $this->makeEmpty(SynchronousProcessingServiceInterface::class, [
+            'enable' => static function () use (&$enabled): void {
+                $enabled = true;
+            },
+        ]);
+        $service = new CloneService(
+            $this->makeEmpty(DataObjectServiceInterface::class),
+            $this->makeEmpty(DataObjectSearchServiceInterface::class),
+            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $processing
+        );
+
+        try {
+            $service->cloneDataObject($source, $parent, $user);
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertFalse($enabled, 'Nothing may be copied');
+        } catch (Throwable) {
+            $this->fail('The copy must be refused before it starts');
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCloneDataObjectDoesNotRejectAllowedClassOrFolderSources(): void
+    {
+        $user = new User();
+        $user->setClasses(['BODY']);
+        $parent = $this->makeEmpty(Folder::class, [
+            'getId' => 5,
+            'isAllowed' => static fn (string $type, ?User $u = null): bool => true,
+        ]);
+        $sources = [
+            $this->makeEmpty(Concrete::class, ['getClassId' => 'BODY', 'isPublished' => false]),
+            $this->makeEmpty(Folder::class),
+        ];
+
+        foreach ($sources as $source) {
+            $service = $this->getCloneService('/a', '/b', $lookedUpPath);
+            try {
+                $service->cloneDataObject($source, $parent, $user);
+            } catch (ForbiddenException $exception) {
+                $this->fail('Must not be forbidden: ' . $exception->getMessage());
+            } catch (Throwable) {
+                // core copy cannot finish without a kernel
+                DataObject::setDisableDirtyDetection(false);
+            }
+        }
+        $this->addToAssertionCount(1);
+    }
+
+    /**
      * @dataProvider publishStateProvider
      *
      * @throws Exception
