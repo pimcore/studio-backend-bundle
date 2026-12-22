@@ -23,6 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedExceptio
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Model\Document\Link;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
@@ -255,6 +256,112 @@ final class ReplaceServiceTest extends Unit
         $target->method('getController')->willReturn('TgtController::run');
         $target->method('getTitle')->willReturn('tgt title');
         $target->method('getDescription')->willReturn('tgt description');
+
+        $documentService = $this->createMock(DocumentServiceInterface::class);
+        $documentService->method('getDocumentElement')
+            ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $securityService->method('hasElementPermission')->willReturnCallback(
+            static function ($element, $user, string $permission) use ($denied): void {
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException();
+                }
+            }
+        );
+
+        $service = new ReplaceService(
+            $documentService,
+            $this->createMock(ResolverInterface::class),
+            $securityService,
+            $this->createMock(RuntimeCacheResolverInterface::class),
+        );
+
+        try {
+            $service->replaceContents(1, 2);
+        } catch (Throwable) {
+            // the core copy needs a booted kernel; only what happened before it matters here
+        }
+
+        return $record;
+    }
+
+    public function testDeniedSettingsKeepTargetLinkValuesOnSourceCopy(): void
+    {
+        $record = $this->replaceLinkWithRecordingSource(['settings']);
+
+        $this->assertSame(['internal'], $record['internalType']);
+        $this->assertSame([42], $record['internal']);
+        $this->assertSame(['1'], $record['direct']);
+        $this->assertSame(['direct'], $record['linktype']);
+        $this->assertCount(1, $record['receivers']);
+    }
+
+    public function testGrantedSettingsDoNotTouchLinkValuesOnSourceCopy(): void
+    {
+        $record = $this->replaceLinkWithRecordingSource([]);
+
+        $this->assertSame([], $record['internalType']);
+        $this->assertSame([], $record['internal']);
+        $this->assertSame([], $record['direct']);
+        $this->assertSame([], $record['linktype']);
+    }
+
+    /**
+     * @param string[] $denied
+     */
+    private function replaceLinkWithRecordingSource(array $denied): ArrayObject
+    {
+        $record = new ArrayObject([
+            'internalType' => [], 'internal' => [], 'direct' => [], 'linktype' => [], 'receivers' => [],
+        ]);
+
+        $source = new class($record) extends Link {
+            public function __construct(private readonly ArrayObject $record)
+            {
+            }
+
+            public function setInternalType(?string $type): static
+            {
+                return $this->log('internalType', $type);
+            }
+
+            public function setInternal(?int $internal): static
+            {
+                return $this->log('internal', $internal);
+            }
+
+            public function setDirect(string $direct): static
+            {
+                return $this->log('direct', $direct);
+            }
+
+            public function setLinktype(string $linktype): static
+            {
+                return $this->log('linktype', $linktype);
+            }
+
+            private function log(string $key, mixed $value): static
+            {
+                $list = $this->record[$key];
+                $list[] = $value;
+                $this->record[$key] = $list;
+                $receivers = $this->record['receivers'];
+                $receivers[] = spl_object_id($this);
+                $this->record['receivers'] = array_values(array_unique($receivers));
+
+                return $this;
+            }
+        };
+
+        $target = $this->createMock(Link::class);
+        $target->method('isPublished')->willReturn(false);
+        $target->method('getProperties')->willReturn([]);
+        $target->method('getInternalType')->willReturn('internal');
+        $target->method('getInternal')->willReturn(42);
+        $target->method('getDirect')->willReturn('1');
+        $target->method('getLinktype')->willReturn('direct');
 
         $documentService = $this->createMock(DocumentServiceInterface::class);
         $documentService->method('getDocumentElement')
