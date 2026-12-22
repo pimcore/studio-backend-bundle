@@ -19,6 +19,7 @@ use Error;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\Mcp\Context\McpCallContext;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
@@ -27,6 +28,9 @@ use Pimcore\Bundle\StudioBackendBundle\Version\Repository\VersionRepository;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version;
+use Pimcore\Model\Version\Adapter\VersionStorageAdapterInterface;
+use Pimcore\Model\Version\Dao as VersionDao;
+use Pimcore\Model\Version\Listing as VersionListing;
 use ReflectionClass;
 use function error_reporting;
 use function restore_error_handler;
@@ -198,6 +202,105 @@ final class VersionRepositoryTest extends Unit
         return $version->setData($element);
     }
 
+
+    public function testCleanupDeletesOnlyOwnAutoSavesAndOlderVersionsAndNeverTheModificationDateVersion(): void
+    {
+        $modificationDate = 1700000000;
+        $userId = 7;
+        $deletedIds = [];
+        $ownAutoSave = $this->cleanupVersion(11, $modificationDate + 100, true, $userId, $deletedIds);
+        $foreignAutoSave = $this->cleanupVersion(12, $modificationDate + 50, true, 99, $deletedIds);
+        $older = $this->cleanupVersion(13, $modificationDate - 100, false, 99, $deletedIds);
+        $atModificationDate = $this->cleanupVersion(14, $modificationDate, false, $userId, $deletedIds);
+
+        $listing = new class ([$ownAutoSave, $foreignAutoSave, $older, $atModificationDate]) extends VersionListing {
+            public string $capturedCondition = '';
+
+            public array $capturedParams = [];
+
+            public function __construct(private readonly array $versions)
+            {
+            }
+
+            public function setCondition(string $condition, float|array|bool|int|string|null $conditionVariables = null): static
+            {
+                $this->capturedCondition = $condition;
+                $this->capturedParams = (array) $conditionVariables;
+
+                return $this;
+            }
+
+            public function setOrderKey(array|string $orderKey, bool $quote = true): static
+            {
+                return $this;
+            }
+
+            public function setOrder(array|string $order): static
+            {
+                return $this;
+            }
+
+            public function __call($method, $args): mixed
+            {
+                return $this->versions;
+            }
+        };
+
+        $repository = new VersionRepository(
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(VersionResolverInterface::class),
+            $this->mcpCallContext,
+            static fn (): VersionListing => $listing,
+        );
+        $user = $this->createMock(UserInterface::class);
+        $user->method('getId')->willReturn($userId);
+
+        $result = $repository->cleanupVersions(new ElementParameters('object', 5), $modificationDate, $user);
+
+        $this->assertSame([11, 13], $result);
+        $this->assertSame([11, 13], $deletedIds);
+        $this->assertStringContainsString('autoSave = 1 AND userId = ?', $listing->capturedCondition);
+        $this->assertSame([5, 'object', $modificationDate, $userId], $listing->capturedParams);
+    }
+
+    /**
+     * Version is final: build a real one without the kernel and record delete() through its storage adapter.
+     *
+     * @param list<int> $deletedIds
+     */
+    private function cleanupVersion(
+        int $id,
+        int $date,
+        bool $autoSave,
+        int $userId,
+        array &$deletedIds
+    ): Version {
+        /** @var Version $version */
+        $version = (new ReflectionClass(Version::class))->newInstanceWithoutConstructor();
+        $version->setId($id)->setDate($date)->setAutoSave($autoSave);
+
+        $adapter = $this->createMock(VersionStorageAdapterInterface::class);
+        $adapter->method('delete')->willReturnCallback(
+            static function () use ($id, &$deletedIds): void {
+                $deletedIds[] = $id;
+            }
+        );
+        $dao = $this->createMock(VersionDao::class);
+        $dao->method('isBinaryHashInUse')->willReturn(false);
+
+        $reflection = new ReflectionClass(Version::class);
+        // setUserId() would load the user from the database, so write the property directly
+        $reflection->getProperty('userId')->setValue($version, $userId);
+        $reflection->getProperty('storageAdapter')->setValue($version, $adapter);
+        // Skip the event dispatcher (needs the kernel container) by marking the delete events as dispatching
+        $reflection->getProperty('activeDispatchingEvents')->setValue($version, [
+            'pimcore.version.preDelete' => true,
+            'pimcore.version.postDelete' => true,
+        ]);
+        $version->setDao($dao);
+
+        return $version;
+    }
     /**
      * @param list<string> $messages
      */
