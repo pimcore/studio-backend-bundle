@@ -17,6 +17,14 @@
 # `dev-<branch> as 2026.4.x-dev` and `2026.x-dev`, and no false positive on
 # roave. Written in python3 rather than jq because python3 is what was used to
 # test it — the thing proven is the thing that runs.
+#
+# AMENDED 2026-12-22, on the maintainer's decision. `2026.x-dev` was caught
+# deliberately above and should not have been: requiring a sibling's release
+# line is how an epic depends on functionality that is not released yet. It is
+# renamed with the branch (2027.x-dev) and pinned by maintenance to the next
+# release before anything is tagged, so the tag this guard protects is still
+# protected -- just not by this check, and not months early. Re-proven on the
+# same cases plus `2027.x-dev`.
 name: No dev constraints
 
 on:
@@ -40,8 +48,16 @@ jobs:
           import json, re, sys
           c = json.load(open("composer.json"))
           req = {**(c.get("require") or {}), **(c.get("require-dev") or {})}
+          # A dev constraint on a RELEASE LINE (`2026.x-dev`, `2026.4.x-dev`) is
+          # how this epic requires functionality that is not released yet. It
+          # travels with the branch rename and maintenance pins it to the next
+          # release before tagging, so it is not the thing this guard is for.
+          # What must never reach a version branch is a pin to a branch that
+          # will not exist again -- `dev-feature-*`, `dev-main` -- including one
+          # hidden behind an alias.
           bad = {k: v for k, v in req.items()
-                 if k.startswith("pimcore/") and re.search(r"dev-|-dev", v)}
+                 if k.startswith("pimcore/") and re.search(r"dev-|-dev", v)
+                 and not re.fullmatch(r"\d+\.(?:x|\d+\.x)-dev", v.strip())}
           for k, v in sorted(bad.items()):
               print(f"::error::{k} is constrained to {v!r} — a dev constraint "
                     f"cannot reach a release. Restore the real constraint before merging.")
