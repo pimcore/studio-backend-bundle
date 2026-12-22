@@ -35,6 +35,7 @@ use Pimcore\Model\UserInterface;
 use ReflectionClass;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use function in_array;
 
 final class PathFormatterServiceTest extends Unit
 {
