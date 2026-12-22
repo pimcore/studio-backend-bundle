@@ -601,8 +601,10 @@ final class GridServiceTest extends Unit
                 false,
                 $user,
             );
-        } catch (RuntimeException) {
-            // expected when the resolver throws
+        } catch (RuntimeException $exception) {
+            if (!$throwInResolver) {
+                throw $exception;
+            }
         }
 
         return [$data === null ? null : $data['columns'][0]->getValue(), $state, $resolver];
