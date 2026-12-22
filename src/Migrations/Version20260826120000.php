@@ -31,6 +31,8 @@ use Pimcore\Cache;
  */
 final class Version20260826120000 extends AbstractMigration
 {
+    private const string WHERE_KEY = '` WHERE `key` = ?';
+
     public function getDescription(): string
     {
         return 'Add the "' . UserPermissions::MCP_SERVERS->value . '" user permission definition';
@@ -43,7 +45,7 @@ final class Version20260826120000 extends AbstractMigration
         // Idempotent: a fresh install adds this via the installer, and forward-merges across release
         // lines can replay the change, so only insert when the row is absent.
         $exists = $this->connection->fetchOne(
-            'SELECT `key` FROM `' . $table . '` WHERE `key` = ?',
+            'SELECT `key` FROM `' . $table . self::WHERE_KEY,
             [UserPermissions::MCP_SERVERS->value]
         );
 
@@ -62,7 +64,7 @@ final class Version20260826120000 extends AbstractMigration
         $table = UserPermissions::DEFINITIONS_TABLE->value;
 
         $exists = $this->connection->fetchOne(
-            'SELECT `key` FROM `' . $table . '` WHERE `key` = ?',
+            'SELECT `key` FROM `' . $table . self::WHERE_KEY,
             [UserPermissions::MCP_SERVERS->value]
         );
 
@@ -71,7 +73,7 @@ final class Version20260826120000 extends AbstractMigration
         }
 
         $this->addSql(
-            'DELETE FROM `' . $table . '` WHERE `key` = ?',
+            'DELETE FROM `' . $table . self::WHERE_KEY,
             [UserPermissions::MCP_SERVERS->value]
         );
     }

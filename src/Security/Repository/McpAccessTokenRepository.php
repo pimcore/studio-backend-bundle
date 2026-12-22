@@ -24,6 +24,8 @@ use function array_values;
  */
 final readonly class McpAccessTokenRepository implements McpAccessTokenRepositoryInterface
 {
+    private const string DELETE_TOKENS = 'DELETE FROM ' . McpAccessToken::class . ' t WHERE ';
+
     public function __construct(private EntityManagerInterface $entityManager)
     {
     }
@@ -48,14 +50,14 @@ final readonly class McpAccessTokenRepository implements McpAccessTokenRepositor
     public function deleteByReference(string $reference): void
     {
         $this->entityManager->createQuery(
-            'DELETE FROM ' . McpAccessToken::class . ' t WHERE t.reference = :reference'
+            self::DELETE_TOKENS . 't.reference = :reference'
         )->setParameter('reference', $reference)->execute();
     }
 
     public function deleteByUserId(int $userId): void
     {
         $this->entityManager->createQuery(
-            'DELETE FROM ' . McpAccessToken::class . ' t WHERE t.userId = :userId'
+            self::DELETE_TOKENS . 't.userId = :userId'
         )->setParameter('userId', $userId)->execute();
     }
 
@@ -88,7 +90,7 @@ final readonly class McpAccessTokenRepository implements McpAccessTokenRepositor
     public function deleteExpired(int $now): int
     {
         return (int) $this->entityManager->createQuery(
-            'DELETE FROM ' . McpAccessToken::class . ' t WHERE t.expiresAt < :now'
+            self::DELETE_TOKENS . 't.expiresAt < :now'
         )->setParameter('now', $now)->execute();
     }
 }

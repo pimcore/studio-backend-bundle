@@ -98,19 +98,8 @@ final class FieldDefinitionCollector implements
         bool $localized
     ): void {
         foreach ($definitions as $definition) {
-            if ($definition instanceof Layout && $definition->getTitle() && $searchForGroup) {
-                $this->groupDefinitions(
-                    $definition->getChildren(),
-                    false,
-                    $definition->getTitle(),
-                    $localized
-                );
-
-                continue;
-            }
-
             if ($definition instanceof Layout) {
-                $this->groupDefinitions($definition->getChildren(), $searchForGroup, $defaultGroup, $localized);
+                $this->groupLayout($definition, $searchForGroup, $defaultGroup, $localized);
 
                 continue;
             }
@@ -121,31 +110,51 @@ final class FieldDefinitionCollector implements
                 continue;
             }
 
-            // When definition is an instance of ObjectBrick, there is an ObjectbricksCollector.
-            // We also skip all field types in skipFieldTypes
-            if (!$definition instanceof Data || $definition instanceof Objectbricks ||
-                in_array($definition->getFieldType(), $this->skipFieldTypes, true)
-            ) {
+            if (!$definition instanceof Data || !$this->isColumnField($definition)) {
                 continue;
             }
 
-            if ($definition->getInvisible()) {
-                continue;
-            }
-
-            // the keys of a store decide their own languages, so the field's flag alone is not the answer
-            $isLocalized = $localized
-                || ($definition instanceof Classificationstore
-                    && $this->keyLocalizationResolver->hasLocalizedKey($definition));
-
-            if ($isLocalized) {
-                $this->groupedDefinitions[] = new ColumnFieldDefinition($definition, [$defaultGroup], true);
-
-                continue;
-            }
-
-            $this->groupedDefinitions[] = new ColumnFieldDefinition($definition, [$defaultGroup], false);
+            $this->groupedDefinitions[] = new ColumnFieldDefinition(
+                $definition,
+                [$defaultGroup],
+                $this->isLocalizedField($definition, $localized)
+            );
         }
+    }
+
+    /**
+     * The first titled layout below the root names the group of everything inside it.
+     */
+    private function groupLayout(Layout $layout, bool $searchForGroup, string $defaultGroup, bool $localized): void
+    {
+        if ($searchForGroup && $layout->getTitle()) {
+            $this->groupDefinitions($layout->getChildren(), false, $layout->getTitle(), $localized);
+
+            return;
+        }
+
+        $this->groupDefinitions($layout->getChildren(), $searchForGroup, $defaultGroup, $localized);
+    }
+
+    /**
+     * Object bricks have their own collector (ObjectbricksCollector); skipped field types and
+     * invisible fields get no column.
+     */
+    private function isColumnField(Data $definition): bool
+    {
+        return !$definition instanceof Objectbricks
+            && !in_array($definition->getFieldType(), $this->skipFieldTypes, true)
+            && !$definition->getInvisible();
+    }
+
+    /**
+     * The keys of a store decide their own languages, so the field's flag alone is not the answer.
+     */
+    private function isLocalizedField(Data $definition, bool $localized): bool
+    {
+        return $localized
+            || ($definition instanceof Classificationstore
+                && $this->keyLocalizationResolver->hasLocalizedKey($definition));
     }
 
     /**

@@ -40,6 +40,8 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
 
     private const string NOT_WRITEABLE_EXCEPTION_MESSAGE = 'Custom Layout';
 
+    private const string BRICK_SEPARATOR = '.brick.';
+
     public function __construct(
         private ClassDefinitionServiceResolverInterface $classDefinitionServiceResolver,
         private CustomLayoutResolverInterface $customLayoutResolver,
@@ -53,7 +55,7 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
         $customLayoutListing->setFilter(
             fn (CustomLayout $layout) =>
                 in_array($layout->getClassId(), $dataObjectClassIds, true) &&
-                !str_contains($layout->getId(), '.brick.')
+                !str_contains($layout->getId(), self::BRICK_SEPARATOR)
         );
 
         return $customLayoutListing->load();
@@ -63,7 +65,7 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
     {
         $customLayoutListing = new Listing();
         $customLayoutListing->setFilter(
-            fn (CustomLayout $layout) => !str_contains($layout->getId(), '.brick.')
+            fn (CustomLayout $layout) => !str_contains($layout->getId(), self::BRICK_SEPARATOR)
         );
 
         $customLayoutListing->setOrder(function (CustomLayout $a, CustomLayout $b) {
@@ -208,7 +210,7 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
 
     public function createBrickCustomLayout(string $compositeId, CustomLayout $baseLayout): CustomLayout
     {
-        $parts = explode('.brick.', $compositeId);
+        $parts = explode(self::BRICK_SEPARATOR, $compositeId);
         $brickKey = $parts[1] ?? $compositeId;
 
         try {
@@ -230,7 +232,7 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
 
     public function getBrickLayoutsByBaseId(string $baseLayoutId): array
     {
-        $prefix = $baseLayoutId . '.brick.';
+        $prefix = $baseLayoutId . self::BRICK_SEPARATOR;
         $listing = new Listing();
         $listing->setFilter(
             fn (CustomLayout $layout) => str_starts_with($layout->getId(), $prefix)

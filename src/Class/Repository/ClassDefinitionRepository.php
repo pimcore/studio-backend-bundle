@@ -367,14 +367,14 @@ readonly class ClassDefinitionRepository implements ClassDefinitionRepositoryInt
             }
 
             if (preg_match("/\.grid\./i", $key)) {
-                $sanitizeKey = preg_replace("/propertyVisibility\.grid\./i", '', $key);
+                $sanitizeKey = str_ireplace('propertyVisibility.grid.', '', $key);
                 $propertyVisibility['grid'][$sanitizeKey] = (bool)$value;
 
                 continue;
             }
 
             if (preg_match("/\.search\./i", $key)) {
-                $sanitizeKey = preg_replace("/propertyVisibility\.search\./i", '', $key);
+                $sanitizeKey = str_ireplace('propertyVisibility.search.', '', $key);
                 $propertyVisibility['search'][$sanitizeKey] = (bool) $value;
             }
         }

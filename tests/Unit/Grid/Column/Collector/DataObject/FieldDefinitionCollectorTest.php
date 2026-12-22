@@ -23,6 +23,9 @@ use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\ClassificationStore\Service\In
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore as ClassificationstoreField;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Objectbricks;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Textarea;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
 use Pimcore\Model\UserInterface;
 use Psr\Log\LoggerInterface;
@@ -88,6 +91,84 @@ final class FieldDefinitionCollectorTest extends Unit
 
         $collector->setClassId('car');
         $this->assertSame(['name', 'series'], $this->keys($collector->getColumnConfigurations([])));
+    }
+
+    /**
+     * Grouping: the first titled layout below the root names the group of everything inside it
+     * (titled layouts nested deeper do not), untitled layouts keep the current group, localized
+     * fields are flagged, and object bricks, skipped field types and invisible fields get no column.
+     */
+    public function testGroupsByTheFirstTitledLayoutAndSkipsHiddenFields(): void
+    {
+        $inner = new Panel();
+        $inner->setTitle('Inner');
+        $inner->setChildren([$this->input('deep')]);
+
+        $untitled = new Panel();
+        $untitled->setChildren([$this->input('nested')]);
+
+        $localized = new Localizedfields();
+        $localized->setChildren([$this->input('title')]);
+
+        $hidden = $this->input('hidden');
+        $hidden->setInvisible(true);
+
+        $bricks = new Objectbricks();
+        $bricks->setName('bricks');
+
+        $skipped = new Textarea();
+        $skipped->setName('notes');
+
+        $basics = new Panel();
+        $basics->setTitle('Basics');
+        $basics->setChildren([$this->input('name'), $inner, $untitled, $localized, $hidden, $bricks, $skipped]);
+
+        $root = new Panel();
+        $root->setChildren([$basics, $this->input('loose')]);
+
+        $classDefinitionService = $this->createMock(ClassDefinitionServiceInterface::class);
+        $classDefinitionService->method('getFilteredLayoutDefinitions')->willReturn($root);
+        $classDefinitionService->method('getClassDefinition')->willReturnCallback(static function (): ClassDefinition {
+            $classDefinition = new ClassDefinition();
+            $classDefinition->setName('car');
+
+            return $classDefinition;
+        });
+
+        $seen = [];
+        $columnConfigurationService = $this->createMock(ColumnConfigurationServiceInterface::class);
+        $columnConfigurationService->method('buildDataObjectAdapterColumnConfiguration')
+            ->willReturnCallback(
+                static function (ColumnFieldDefinition $definition) use (&$seen): ColumnConfiguration {
+                    $name = $definition->getFieldDefinition()->getName();
+                    $seen[$name] = [$definition->getGroup(), $definition->isLocalized()];
+
+                    return new ColumnConfiguration(
+                        $name, $definition->getGroup(), false, false, false, false,
+                        $definition->isLocalized(), null, 'dataobject.adapter', 'input', []
+                    );
+                }
+            );
+
+        $collector = new FieldDefinitionCollector(
+            $classDefinitionService,
+            $columnConfigurationService,
+            $this->createMock(LoggerInterface::class),
+            new InMemoryKeyLocalizationResolver(),
+            ['textarea']
+        );
+        $collector->setFolderId(1);
+        $collector->setUser($this->createMock(UserInterface::class));
+        $collector->setClassId('car');
+
+        $this->assertSame(['name', 'deep', 'nested', 'title', 'loose'], $this->keys($collector->getColumnConfigurations([])));
+        $this->assertSame([
+            'name' => [['Basics'], false],
+            'deep' => [['Basics'], false],
+            'nested' => [['Basics'], false],
+            'title' => [['Basics'], true],
+            'loose' => [['car'], false],
+        ], $seen);
     }
 
     /**
@@ -161,6 +242,14 @@ final class FieldDefinitionCollectorTest extends Unit
         $columns = $collector->getColumnConfigurations([]);
 
         return [$flags[0], $columns[0]->isLocalizable()];
+    }
+
+    private function input(string $name): Input
+    {
+        $field = new Input();
+        $field->setName($name);
+
+        return $field;
     }
 
     /**
