@@ -37,6 +37,19 @@ tests, and documentation across file boundaries.
 
 ### Behaviour and API compatibility
 
+- For live copies, trace shared mutable children through target writes and
+  lazy reads after identity changes. Check whether getters replace unset
+  settings with defaults on save. Report only observable source mutation
+  or a change to data the operation promises to preserve.
+- When a guard spans nested reads, compare each read's source and effective
+  locale with the guard's inputs. Show a permitted or forbidden result that
+  changes, including when a locale is implicit.
+- For discovery or queries inside repeated calls, trace a real caller and
+  account for batching, caching and permission order. Distinguish extra
+  calls from measured latency.
+- When a development branch replaces a released dependency, check whether
+  the required APIs exist in the supported release. Identify an affected
+  release path before treating an integration constraint as a blocker.
 - When a write restriction changes, trace update and patch through each
   affected nested adapter. For replacement objects, check what happens to
   existing protected values when submitted unchanged, changed or omitted.
@@ -108,6 +121,18 @@ tests, and documentation across file boundaries.
 
 ### Regression tests
 
+- Check direct calls in ported tests against target signatures, including
+  defaults, variadic arguments and helpers. Identify the assertion a
+  mismatch invalidates.
+- For separately guarded paths, check restoration after failure. Verify
+  that an unrelated exception cannot satisfy a rejection or partial-state
+  assertion and that teardown restores global services even if initially null.
+- Check whether a routed action could use the wrong permission and still
+  pass all tests. Accept equivalent coverage at another layer.
+- For filtered exports, test representative retained and excluded values.
+  Require an exact key set only for a fixed contract. When spreadsheet
+  values or types must survive serialization, check representative cells
+  after reading the file back unless equivalent coverage exists.
 - Check that the regression test would fail on the previous implementation.
   Inspect the Codeception suite, fixtures, and required services, including
   database setup for tests that persist data. Use the narrowest layer that
@@ -148,6 +173,17 @@ tests, and documentation across file boundaries.
 
 ### Security-sensitive changes
 
+- For delegated privileges, compare the effective grants the caller may
+  assign with those actually saved or copied. Include scoped lists, retained
+  roles and the meaning of empty values before reporting excess access or
+  a false denial.
+- Check field paths against the producer's key format. Test a restricted
+  segment and a supported field or nested attribute with the same spelling.
+- If authorization follows a lookup, compare denied responses for existing
+  and absent targets. Flag only disclosure or a documented contract break.
+- Trace the export user and locale through changed adapters and delegates.
+  Verify that the checked value is the one serialized. Show a concrete
+  caller and differing inputs before reporting a mismatch.
 - Consult the [Studio Backend threat model](doc/security/threat-model.md) for the trust
   boundaries affected by the diff. Verify the controls and configuration
   against the reviewed branch.
