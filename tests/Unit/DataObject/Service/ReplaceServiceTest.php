@@ -23,9 +23,8 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Schedule\Task;
-use Pimcore\Model\UserInterface;
+use Pimcore\Model\User;
 use RuntimeException;
-use Throwable;
 use function in_array;
 
 /**
@@ -62,7 +61,7 @@ final class ReplaceServiceTest extends Unit
             ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
 
         $this->securityService = $this->createMock(SecurityServiceInterface::class);
-        $this->securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $this->securityService->method('getCurrentUser')->willReturn(new User());
         $this->securityService->method('hasElementPermission')
             ->willReturnCallback(function ($element, $user, string $permission): void {
                 if ($element !== $this->target) {
@@ -177,7 +176,7 @@ final class ReplaceServiceTest extends Unit
 
         try {
             $service->replaceContents(1, 2);
-        } catch (Throwable) {
+        } catch (ElementSavingFailedException) {
             // the core copy needs a booted kernel; only what happened before it matters here
         }
 
@@ -244,7 +243,7 @@ final class ReplaceServiceTest extends Unit
             ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
 
         $securityService = $this->createMock(SecurityServiceInterface::class);
-        $securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $securityService->method('getCurrentUser')->willReturn(new User());
         $securityService->method('hasElementPermission')->willReturnCallback(
             static function ($element, $user, string $permission) use ($denied): void {
                 if (in_array($permission, $denied, true)) {
@@ -255,7 +254,7 @@ final class ReplaceServiceTest extends Unit
 
         try {
             (new ReplaceService($objectService, $securityService))->replaceContents(1, 2);
-        } catch (Throwable) {
+        } catch (ElementSavingFailedException) {
             // the core copy needs a booted kernel; only what happened before it matters here
         }
 
