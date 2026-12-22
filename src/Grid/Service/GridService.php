@@ -161,6 +161,10 @@ final class GridService implements GridServiceInterface
             return true;
         }
 
+        if ($locale === null && !$isLocalizedField) {
+            return true;
+        }
+
         $user ??= $this->securityService->getCurrentUser();
 
         /** @var User $user */
@@ -174,7 +178,7 @@ final class GridService implements GridServiceInterface
             return true;
         }
 
-        if ($locale === null && $isLocalizedField) {
+        if ($locale === null) {
             $locale = $this->getImplicitReadLocale();
         }
 
