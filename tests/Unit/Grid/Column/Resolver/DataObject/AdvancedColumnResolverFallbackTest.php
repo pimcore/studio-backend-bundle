@@ -24,9 +24,8 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Schema\Column;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Schema\ColumnData;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\GridServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\TransformerLoaderInterface;
-use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedColumnSourceFieldContextInterface;
 use Pimcore\Model\DataObject\Concrete;
-use Pimcore\Model\UserInterface;
 
 /**
  * @internal
@@ -193,8 +192,6 @@ final class AdvancedColumnResolverFallbackTest extends Unit
         CoreElementColumnResolverInterface $subResolver,
         bool $chainViewable,
     ): AdvancedColumnResolver {
-        $user = $this->makeEmpty(UserInterface::class);
-
         return new AdvancedColumnResolver(
             $this->makeEmpty(TransformerLoaderInterface::class, ['loadTransformers' => []]),
             $this->makeEmpty(GridServiceInterface::class, [
@@ -215,7 +212,7 @@ final class AdvancedColumnResolverFallbackTest extends Unit
                     $state['flag'] = $value;
                 },
             ]),
-            $this->makeEmpty(SecurityServiceInterface::class, ['getCurrentUser' => $user]),
+            $this->makeEmpty(AdvancedColumnSourceFieldContextInterface::class),
         );
     }
 }
