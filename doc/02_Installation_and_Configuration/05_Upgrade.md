@@ -61,6 +61,9 @@ The following steps are necessary during updating to newer versions.
   the error key `error_recycle_bin_restore` if the stored element, or one of its stored children, still exists.
   Before, the restore overwrote the live element and renamed it to `<key>_restore`. Recycle bin items of elements that
   were never deleted can no longer be restored and can be deleted from the recycle bin.
+- [Users] Security: the user invitation mail is no longer written to the e-mail log, because its link contains a login
+  token. It can no longer be read or resent from the e-mail log. We recommend deleting existing e-mail log entries with
+  the subject `Pimcore login invitation for <main domain>`, as they may contain login links.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
