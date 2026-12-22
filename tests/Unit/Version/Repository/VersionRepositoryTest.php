@@ -203,7 +203,6 @@ final class VersionRepositoryTest extends Unit
         return $version->setData($element);
     }
 
-
     public function testCleanupDeletesOnlyOwnAutoSavesAndOlderVersionsAndNeverTheModificationDateVersion(): void
     {
         $modificationDate = 1700000000;
@@ -214,7 +213,7 @@ final class VersionRepositoryTest extends Unit
         $older = $this->cleanupVersion(13, $modificationDate - 100, false, 99, $deletedIds);
         $atModificationDate = $this->cleanupVersion(14, $modificationDate, false, $userId, $deletedIds);
 
-        $listing = new class ([$ownAutoSave, $foreignAutoSave, $older, $atModificationDate]) extends VersionListing {
+        $listing = new class([$ownAutoSave, $foreignAutoSave, $older, $atModificationDate]) extends VersionListing {
             public string $capturedCondition = '';
 
             public array $capturedParams = [];
@@ -309,6 +308,7 @@ final class VersionRepositoryTest extends Unit
 
         return $version;
     }
+
     /**
      * @param list<string> $messages
      */
