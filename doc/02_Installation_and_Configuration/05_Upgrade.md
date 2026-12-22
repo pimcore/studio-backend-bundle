@@ -3,6 +3,10 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2027.1.0
+- [Tags] Added: the whole tag tree can be exported as a JSON file (`GET /pimcore-studio/api/tags/export`) and imported
+  again on the same or another instance (`POST /pimcore-studio/api/tags/import`), both with the `tags_configuration`
+  permission. The file holds tag names and their nesting only, no IDs and no element assignments. An import adds the
+  missing tags and keeps existing ones; it deletes nothing.
 - [Custom Reports] Changed: a report is no longer assumed to use the `sql` adapter while it has no data source yet.
   With the `sql` adapter disabled (`pimcore_custom_reports.enabled_adapters.sql: false`), `POST
   /bundle/custom-reports/config/add` answers success for the new, empty report, and `PUT

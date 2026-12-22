@@ -1260,6 +1260,11 @@ tag_elements_description: Get element properties for a single element based on i
 tag_emails_description: E-mail operations to get/update/create/delete/test emails and
   E-mail blocklist
 tag_execution_engine_description: Execution engine operations related to job runs
+tag_export_tree_description: |
+  Export all tags with their nesting as a JSON file. The file holds the tag names and their hierarchy only:
+  no IDs and no assignments of tags to elements.
+tag_export_tree_success_response: All tags with their nesting as a JSON file
+tag_export_tree_summary: Export all tags as a JSON file
 tag_get_by_id_description: |
   Retrieves a specific tag data based on the given <strong>{id}</strong>
 tag_get_by_id_success_response: Successfully retrieved tag data as JSON
@@ -1273,6 +1278,15 @@ tag_get_collection_for_element_by_type_and_id_success_response: Paginated tags f
 tag_get_collection_for_element_by_type_and_id_summary: Get tags for an element
 tag_get_collection_success_response: All tags for a parent filtered based on type and query parameters
 tag_get_collection_summary: Get all tags for a parent
+tag_import_tree_description: |
+  Import tags from a JSON file created by the tag export. Adds the tags of the file that are missing under the same
+  parent; tags that exist already are kept as they are and nothing is deleted, so importing the same file again
+  changes nothing. Names are compared as stored: case-sensitive, trailing spaces ignored.
+  A tag whose parent no longer exists is exported as a root tag, so importing it creates a new root tag.
+  The whole file is checked before the first tag is saved; a refused file changes nothing. Files larger than 10 MB,
+  with more than 10000 tags or with tags nested deeper than 18 levels are refused.
+tag_import_tree_success_response: Number of tags created and of tags that existed already
+tag_import_tree_summary: Import tags from a JSON file
 tag_maintenance_mode_description: Maintenance mode operations to get the state, activate and deactivate it
 tag_mcp_description: MCP server management operations to get/create/update/delete servers and list available tools
 tag_mercure_description: Retrieve JWT token for Mercure hub as cookie

@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\CreateTagParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\ElementParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\TagsParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\UpdateTagParameters;
+use Pimcore\Bundle\StudioBackendBundle\Tag\Model\TagRecord;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Element\Tag;
@@ -136,6 +137,20 @@ final readonly class TagRepository implements TagRepositoryInterface
         $tagList->setCondition('id IN('.implode(',', $filterIds).')');
 
         return $tagList;
+    }
+
+    /**
+     * @return array<int, TagRecord>
+     */
+    public function getTagRecords(): array
+    {
+        $tagList = new TagListing();
+        $tagList->setOrderKey('name');
+
+        return array_map(
+            static fn (Tag $tag): TagRecord => new TagRecord((int) $tag->getId(), $tag->getParentId(), $tag->getName()),
+            $tagList->load()
+        );
     }
 
     public function addTag(CreateTagParameters $params): Tag
