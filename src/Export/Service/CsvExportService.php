@@ -45,7 +45,6 @@ final readonly class CsvExportService extends AbstractExportService
             $data[] = $headers;
         }
 
-
         try {
             $csv = Writer::fromString();
             $csv->setDelimiter($delimiter);
