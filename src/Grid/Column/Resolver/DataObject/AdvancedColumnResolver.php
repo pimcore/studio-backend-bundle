@@ -256,14 +256,23 @@ final class AdvancedColumnResolver implements
             return;
         }
 
-        $data = null;
-        if ($resolver instanceof CoreElementColumnResolverInterface && !$export) {
-            $data = $resolver->resolveForCoreElement($subColumn, $element);
-        }
+        $data = $this->withFallbackRespectingLocalePermission(
+            $element,
+            $subColumn->getLocale(),
+            $isLocalizable,
+            function () use ($resolver, $subColumn, $element, $export): ?ColumnData {
+                $data = null;
+                if ($resolver instanceof CoreElementColumnResolverInterface && !$export) {
+                    $data = $resolver->resolveForCoreElement($subColumn, $element);
+                }
 
-        if ($resolver instanceof ExportResolverInterface && $export) {
-            $data = $resolver->resolveForExport($subColumn, $element, $this->user);
-        }
+                if ($resolver instanceof ExportResolverInterface && $export) {
+                    $data = $resolver->resolveForExport($subColumn, $element, $this->user);
+                }
+
+                return $data;
+            }
+        );
 
         $relationName = null;
         if ($fieldConfig instanceof RelationFieldConfig) {
@@ -321,10 +330,11 @@ final class AdvancedColumnResolver implements
             return [];
         }
 
-        $relation = $this->getLocalizedValueFromKey(
-            $relationKey,
+        $relation = $this->withFallbackRespectingLocalePermission(
+            $element,
             $relationLocale,
-            $element
+            $isRelationLocalizable,
+            fn (): mixed => $this->getLocalizedValueFromKey($relationKey, $relationLocale, $element)
         );
 
         if (is_array($relation)) {
@@ -338,6 +348,35 @@ final class AdvancedColumnResolver implements
         }
 
         return $this->filterViewableElements([$relation]);
+    }
+
+    /**
+     * Runs the read with fallback values disabled when a language reachable through fallback is
+     * not viewable for the acting user, and restores the previous fallback setting afterwards.
+     */
+    private function withFallbackRespectingLocalePermission(
+        Concrete $element,
+        ?string $locale,
+        bool $isLocalizedField,
+        callable $read,
+    ): mixed {
+        if ($this->gridService->areFallbackLanguagesViewableForElement(
+            $element,
+            $locale,
+            $this->user,
+            isLocalizedField: $isLocalizedField,
+        )) {
+            return $read();
+        }
+
+        $fallbackBackup = $this->localizedFieldResolver->getGetFallbackValues();
+        $this->localizedFieldResolver->setGetFallbackValues(false);
+
+        try {
+            return $read();
+        } finally {
+            $this->localizedFieldResolver->setGetFallbackValues($fallbackBackup);
+        }
     }
 
     /**
