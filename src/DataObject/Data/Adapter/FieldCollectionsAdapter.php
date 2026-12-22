@@ -35,6 +35,7 @@ use Pimcore\Model\DataObject\Localizedfield;
 use Pimcore\Model\Factory;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+use function array_any;
 use function array_key_exists;
 use function array_map;
 use function array_unique;
@@ -42,6 +43,7 @@ use function array_values;
 use function count;
 use function is_array;
 use function is_int;
+use function method_exists;
 
 /**
  * @internal
@@ -98,6 +100,10 @@ final readonly class FieldCollectionsAdapter implements
         $fcData = $data[$key];
         $values = [];
         $storedItems = $this->getStoredItems($element, $fieldDefinition, $fcData);
+        $isIndexSent = array_any(
+            $fcData,
+            static fn (mixed $collectionRaw) => is_int(self::getSentValue($collectionRaw, self::INDEX_KEY))
+        );
 
         foreach ($fcData as $index => $collectionRaw) {
             $contextData = $this->createFieldContextData(
@@ -125,6 +131,12 @@ final readonly class FieldCollectionsAdapter implements
                 continue;
             }
             $contextObject->setValues($collectionData);
+            // once any item is sent with its index, an item without one is new
+            if (isset($storedItems[$index])
+                && (!$isIndexSent || is_int(self::getSentValue($collectionRaw, self::INDEX_KEY)))
+            ) {
+                self::keepStoredState($contextObject, $storedItems[$index]);
+            }
             $values[] = $contextObject;
         }
 
@@ -249,6 +261,19 @@ final readonly class FieldCollectionsAdapter implements
         $sentIndex = self::getSentValue($collectionRaw, self::INDEX_KEY);
 
         return is_int($sentIndex) ? $sentIndex : $position;
+    }
+
+    /**
+     * @todo drop the guard once pimcore/pimcore ^2027.1 (which adds AbstractData::markStored()) is required
+     */
+    private static function keepStoredState(AbstractData $item, AbstractData $storedItem): void
+    {
+        // @phpstan-ignore function.alreadyNarrowedType, function.alreadyNarrowedType
+        if (!method_exists($item, 'markStored') || !method_exists($storedItem, 'isStored')) {
+            return;
+        }
+
+        $item->markStored($storedItem->isStored());
     }
 
     /**
