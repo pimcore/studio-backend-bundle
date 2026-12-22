@@ -325,6 +325,11 @@ final class ReplaceServiceTest extends Unit
             {
             }
 
+            public function getProperties(): array
+            {
+                return $this->properties ?? [];
+            }
+
             public function setInternalType(?string $type): static
             {
                 return $this->rec('setInternalType', $type);
