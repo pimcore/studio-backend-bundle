@@ -61,6 +61,8 @@ final readonly class ReplaceService implements ReplaceServiceInterface
             $this->securityService->hasElementPermission($target, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
 
+        $canChangeProperties = $this->hasPropertiesPermission($target, $user);
+
         try {
             if ($source->getLatestVersion()) {
                 $source = $source->getLatestVersion()->loadData();
@@ -71,11 +73,26 @@ final readonly class ReplaceService implements ReplaceServiceInterface
             }
             // replacing contents keeps the target's own schedule; the source's tasks stay on the source
             $source->setScheduledTasks($target->getScheduledTasks());
+            if (!$canChangeProperties) {
+                // copyContents() replaces the target's properties with the source's ones; keep the target's own
+                $source->setProperties($target->getProperties());
+            }
             /** @var User $user */
             (new DataObjectService($user))->copyContents($target, $source);
         } catch (Exception $e) {
             throw new ElementSavingFailedException($targetId, $e->getMessage(), previous: $this->databaseCause($e));
         }
+    }
+
+    private function hasPropertiesPermission(Concrete $target, UserInterface $user): bool
+    {
+        try {
+            $this->securityService->hasElementPermission($target, $user, ElementPermissions::PROPERTIES_PERMISSION);
+        } catch (ForbiddenException) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
