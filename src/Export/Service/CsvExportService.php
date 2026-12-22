@@ -45,12 +45,14 @@ final readonly class CsvExportService extends AbstractExportService
             $data[] = $headers;
         }
 
-        $data = array_merge($data, $exportData);
 
         try {
             $csv = Writer::fromString();
             $csv->setDelimiter($delimiter);
             $csv->insertAll($data);
+            foreach ($exportData as $row) {
+                $csv->insertOne($this->escapeRecord($row));
+            }
 
             $storage->write(
                 $this->getExportFilePath(
