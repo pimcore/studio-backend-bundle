@@ -63,7 +63,7 @@ final readonly class XlsxExportService extends AbstractExportService
     {
         $data[] = implode($delimiter, array_map([$this, 'encodeFunc'], $headers)) . StepConfig::NEW_LINE->value;
         foreach ($exportData as $row) {
-            $data[] = implode($delimiter, array_map([$this, 'encodeFunc'], $row)) . StepConfig::NEW_LINE->value;
+            $data[] = implode($delimiter, array_map([$this, 'encodeFunc'], $this->escapeRecord($row))) . StepConfig::NEW_LINE->value;
         }
 
         return implode($data);

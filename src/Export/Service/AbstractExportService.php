@@ -66,13 +66,13 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
             );
         }
 
-        $headers = $this->escapeRecord($headers);
-        $exportData = array_map(
-            fn (array $row): array => $this->escapeRecord($row),
-            $gridExportData->getExportData()
+        $this->generateExportFile(
+            $id,
+            $storage,
+            $this->escapeRecord($headers),
+            $gridExportData->getExportData(),
+            $delimiter
         );
-
-        $this->generateExportFile($id, $storage, $headers, $exportData, $delimiter);
     }
 
     /**
@@ -157,7 +157,7 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
     /**
      * Prefixes values starting with formula trigger characters to prevent formula injection.
      */
-    private function escapeRecord(array $record): array
+    protected function escapeRecord(array $record): array
     {
         if ($record === []) {
             return [];
