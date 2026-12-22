@@ -15,6 +15,15 @@ The following steps are necessary during updating to newer versions.
   answers `404` until the adapter is enabled again.
 
 ## Upgrade to 2026.4.1
+- [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
+  current workflow place, as `GET /data-objects/{id}` does. A permission the place denies (for example `save`,
+  `publish` or `unpublish`) is returned as `false`, so Studio no longer offers save and publish actions or their
+  keyboard shortcuts that the server then rejects with `403`. The same applies to the response of `PUT /documents/{id}`
+  and `PUT /assets/{id}`. Clearing the thumbnails of an asset (`DELETE /assets/{id}/thumbnail/clear`) now also returns
+  `403` when the place denies `publish`.
+- [Workflows] Fixed: when an element is in several workflows whose current places disagree on a permission, the
+  `permissions` of the grid and of the detail responses now follow the workflow with the higher priority, as the
+  write endpoints already do. Before, the workflow with the lower priority won.
 - [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
   the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
   a recursive clone. Users with the `publish` permission on the target are not affected.

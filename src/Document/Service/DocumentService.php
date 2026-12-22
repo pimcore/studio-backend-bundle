@@ -24,11 +24,13 @@ use Pimcore\Bundle\StudioBackendBundle\Document\Event\PreResponse\DocumentEvent;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Document;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentAddParameters;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentDetail;
+use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMergerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
@@ -62,6 +64,7 @@ final readonly class DocumentService implements DocumentServiceInterface
         private SecurityServiceInterface $securityService,
         private ServiceResolverInterface $serviceResolver,
         private WorkflowStateServiceInterface $workflowStateService,
+        private WorkflowPermissionMergerInterface $workflowPermissionMerger,
     ) {
     }
 
@@ -113,11 +116,18 @@ final readonly class DocumentService implements DocumentServiceInterface
     /**
      * {@inheritdoc}
      */
-    public function getDocument(int $id, bool $getDetailData = true): DocumentDetail
-    {
+    public function getDocument(
+        int $id,
+        bool $getDetailData = true,
+        bool $applyWorkflowPermissions = true
+    ): DocumentDetail {
         $user = $this->securityService->getCurrentUser();
         $this->assertElementViewPermission(ElementTypes::TYPE_DOCUMENT, $id, $user);
         $document = $this->documentSearchService->getDocumentById($id, $user);
+
+        if ($applyWorkflowPermissions) {
+            $this->applyWorkflowPermissions($document);
+        }
 
         if ($getDetailData) {
             $this->getDocumentDetailData($document);
@@ -134,6 +144,12 @@ final readonly class DocumentService implements DocumentServiceInterface
     {
         $this->assertElementViewPermission(ElementTypes::TYPE_DOCUMENT, $id, $user);
         $document = $this->documentSearchService->getDocumentById($id, $user);
+
+        // the workflow place conditions are evaluated for the current request user only: for any other user
+        // the permissions stay the workspace permissions instead of mixing two user contexts
+        if ($this->isCurrentUser($user)) {
+            $this->applyWorkflowPermissions($document);
+        }
 
         $this->dispatchDocumentEvent($document);
 
@@ -197,6 +213,36 @@ final readonly class DocumentService implements DocumentServiceInterface
         }
 
         $this->dataService->setDocumentDetailData($document, $element, $version);
+    }
+
+    /**
+     * The permissions of the search index only know the user's workspace permissions. Restrict them by the
+     * current workflow place so that the response matches what the save/publish endpoints enforce.
+     * The stored element is evaluated, not a version/draft of it, as the workflow state lives on the element.
+     *
+     * @throws NotFoundException
+     */
+    private function applyWorkflowPermissions(DocumentDetail $document): void
+    {
+        if (!$document->getHasWorkflowWithPermissions()) {
+            return;
+        }
+
+        $element = $this->getElement($this->serviceResolver, ElementTypes::TYPE_DOCUMENT, $document->getId());
+        $permissions = $this->workflowPermissionMerger->mergeWorkflowPermissions(
+            $document->getPermissions(),
+            $element
+        );
+
+        if ($permissions instanceof DocumentPermissions) {
+            $document->setPermissions($permissions);
+        }
+    }
+
+    private function isCurrentUser(UserInterface $user): bool
+    {
+        return $this->securityService->isLoggedIn()
+            && $this->securityService->getCurrentUser()->getId() === $user->getId();
     }
 
     private function setTreeSorting(DocumentQueryInterface $documentQuery, bool $includeParent): void
