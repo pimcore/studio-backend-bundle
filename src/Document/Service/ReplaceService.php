@@ -27,6 +27,8 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Folder;
+use Pimcore\Model\Document\Link;
+use Pimcore\Model\Document\Page;
 use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Document\Service as DocumentService;
 use Pimcore\Model\User;
@@ -66,10 +68,17 @@ final class ReplaceService implements ReplaceServiceInterface
             $this->securityService->hasElementPermission($target, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
 
+        $canEditProperties = $this->isAllowed($target, $user, ElementPermissions::PROPERTIES_PERMISSION);
+        $canEditSettings = $this->isAllowed($target, $user, ElementPermissions::SETTINGS_PERMISSION);
+
         try {
-            if ($source instanceof PageSnippet && $source->getLatestVersion()) {
-                $source = $source->getLatestVersion()->loadData();
-                $source->setPublished(false);
+            $source = $this->getSourceCopy($source);
+            if (!$canEditProperties) {
+                // without the properties permission the target keeps its own properties
+                $source->setProperties($target->getProperties());
+            }
+            if (!$canEditSettings) {
+                $this->keepTargetSettings($source, $target);
             }
 
             /** @var User $user */
@@ -124,6 +133,68 @@ final class ReplaceService implements ReplaceServiceInterface
         }
 
         return $element;
+    }
+
+    private function isAllowed(Document $target, UserInterface $user, string $permission): bool
+    {
+        try {
+            $this->securityService->hasElementPermission($target, $user, $permission);
+        } catch (ForbiddenException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Never returns the (cached) live source object, so it is not changed. Uses a deep copy so editables are not shared.
+     */
+    private function getSourceCopy(Document $source): Document
+    {
+        if ($source instanceof PageSnippet) {
+            $latestVersion = $source->getLatestVersion();
+            if ($latestVersion) {
+                /** @var Document $copy */
+                $copy = $latestVersion->loadData();
+                $copy->setPublished(false);
+
+                return $copy;
+            }
+        }
+
+        // cloneMe() clears the ID and DAO, so lazy-loaded data has to be loaded beforehand
+        $source->getProperties();
+        if ($source instanceof PageSnippet) {
+            $source->getEditables();
+        }
+
+        /** @var Document $copy */
+        $copy = DocumentService::cloneMe($source);
+
+        return $copy;
+    }
+
+    /**
+     * Without the settings permission the target keeps its own settings.
+     */
+    private function keepTargetSettings(Document $source, Document $target): void
+    {
+        if ($source instanceof PageSnippet && $target instanceof PageSnippet) {
+            $source->setTemplate($target->getTemplate());
+            $source->setController($target->getController());
+        }
+
+        if ($source instanceof Page && $target instanceof Page) {
+            $source->setTitle($target->getTitle());
+            $source->setDescription($target->getDescription());
+        }
+
+        if ($source instanceof Link && $target instanceof Link) {
+            $source->setInternalType($target->getInternalType());
+            $source->setInternal($target->getInternal());
+            $source->setDirect($target->getDirect());
+            $source->setLinktype($target->getLinktype());
+        }
     }
 
     private function setNewTypeProperties(Document $newDocument, Document $document): void
