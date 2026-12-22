@@ -241,6 +241,21 @@ final class DataObjectServiceTest extends Unit
         $service->addDataObject(1, new DataObjectAddParameters('car', 'CAR', 'object'));
     }
 
+    public function testAddClassCheckPrecedesTheExistingPathLookup(): void
+    {
+        $user = $this->createUser(self::CURRENT_USER_ID);
+        $user->setClasses(['BODY']);
+        $resolver = $this->createMock(DataObjectServiceResolverInterface::class);
+        $resolver->method('pathExists')->willReturn(true);
+        $elementSaveService = $this->createMock(ElementSaveServiceInterface::class);
+        $elementSaveService->expects($this->never())->method('save');
+
+        $service = $this->createAddService($user, $this->createFactory(), $elementSaveService, $resolver);
+
+        $this->expectException(ForbiddenException::class);
+        $service->addDataObject(1, new DataObjectAddParameters('car', 'CAR', 'object'));
+    }
+
     /**
      * @dataProvider allowedClassLists
      *
@@ -290,7 +305,8 @@ final class DataObjectServiceTest extends Unit
     private function createAddService(
         User $user,
         FactoryInterface $factory,
-        ElementSaveServiceInterface $elementSaveService
+        ElementSaveServiceInterface $elementSaveService,
+        ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
     ): DataObjectService {
         $parent = $this->createMock(Folder::class);
         $parent->method('getId')->willReturn(1);
@@ -311,6 +327,7 @@ final class DataObjectServiceTest extends Unit
             factory: $factory,
             elementSaveService: $elementSaveService,
             currentUser: $user,
+            dataObjectServiceResolver: $dataObjectServiceResolver,
         );
     }
 
@@ -323,6 +340,7 @@ final class DataObjectServiceTest extends Unit
         ?FactoryInterface $factory = null,
         ?ElementSaveServiceInterface $elementSaveService = null,
         ?User $currentUser = null,
+        ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
     ): DataObjectService {
         if ($serviceResolver === null) {
             $serviceResolver = $this->createMock(ServiceResolverInterface::class);
@@ -340,7 +358,7 @@ final class DataObjectServiceTest extends Unit
             $this->createMock(DataServiceInterface::class),
             $this->createMock(DataObjectQueryProviderInterface::class),
             $searchService,
-            $this->createMock(DataObjectServiceResolverInterface::class),
+            $dataObjectServiceResolver ?? $this->createMock(DataObjectServiceResolverInterface::class),
             $factory ?? $this->createMock(FactoryInterface::class),
             $this->createMock(FilterServiceProviderInterface::class),
             $this->createMock(EventDispatcherInterface::class),
