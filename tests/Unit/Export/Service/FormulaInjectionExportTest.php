@@ -100,7 +100,17 @@ final class FormulaInjectionExportTest extends Unit
     {
         $this->export(XlsxExportService::class, ['a', 'b', 'c', 'd'], [[5, 1.5, true, null]]);
 
-        $this->assertNotSame('', $this->written);
+        $file = tempnam(sys_get_temp_dir(), 'xlsx');
+        file_put_contents($file, $this->written);
+        $sheet = IOFactory::load($file)->getActiveSheet();
+        unlink($file);
+
+        $this->assertSame('a', (string) $sheet->getCell('A1')->getValue());
+        $this->assertSame('d', (string) $sheet->getCell('D1')->getValue());
+        $this->assertEquals(5, $sheet->getCell('A2')->getValue());
+        $this->assertEquals(1.5, $sheet->getCell('B2')->getValue());
+        $this->assertEquals(1, $sheet->getCell('C2')->getValue());
+        $this->assertContains($sheet->getCell('D2')->getValue(), [null, '']);
     }
 
     private function export(string $class, array $headers, array $rows, bool $withHeaders = true): void
