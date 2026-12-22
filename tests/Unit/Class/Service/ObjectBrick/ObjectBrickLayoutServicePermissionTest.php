@@ -25,7 +25,7 @@ use ReflectionClass;
 use ReflectionNamedType;
 
 /**
- * Regression test for GHSA-wpx8-6h4x-gj79.
+ * Regression test for GHSA-m4wr-7935-wr48 (the 2025.4 counterpart of GHSA-wpx8-6h4x-gj79).
  *
  * @internal
  */
