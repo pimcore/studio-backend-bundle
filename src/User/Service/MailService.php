@@ -81,6 +81,8 @@ final readonly class MailService implements MailServiceInterface
                 $mail->setIgnoreDebugMode(true);
                 $mail->addFrom($this->fromEmail);
                 $mail->text(sprintf(self::RESET_MAIL_TEXT, $loginUrl));
+                // The body holds a login credential, it must never reach the email_log.
+                $mail->disableLogging();
                 // The text holds a link the caller has a say in, it must never be compiled as a Twig template.
                 $mail->sendWithoutRendering();
             } catch (Exception $exception) {
