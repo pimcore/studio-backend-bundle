@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Document\Service;
 
+use ArrayObject;
 use Codeception\Test\Unit;
 use PHPUnit\Framework\MockObject\MockObject;
 use Pimcore\Bundle\StaticResolverBundle\Lib\Cache\RuntimeCacheResolverInterface;
@@ -27,6 +28,7 @@ use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Pimcore\Resolver\ResolverInterface;
 use RuntimeException;
+use Throwable;
 use function in_array;
 
 /**
@@ -143,6 +145,145 @@ final class ReplaceServiceTest extends Unit
         $this->expectException(ElementSavingFailedException::class);
 
         $this->service->replaceContents(1, 2);
+    }
+
+    public function testDeniedPropertiesAndSettingsKeepTargetValuesOnSourceCopy(): void
+    {
+        $record = $this->replaceWithRecordingSource(['properties', 'settings']);
+
+        $this->assertSame([['tgt-prop']], $record['properties']);
+        $this->assertSame(['tgt.twig'], $record['template']);
+        $this->assertSame(['TgtController::run'], $record['controller']);
+        $this->assertSame(['tgt title'], $record['title']);
+        $this->assertSame(['tgt description'], $record['description']);
+        $this->assertCount(1, $record['receivers']);
+        $this->assertNotSame($record['sourceId'], $record['receivers'][0]);
+    }
+
+    public function testDeniedPropertiesOnlyKeepsTargetPropertiesButCopiesSettings(): void
+    {
+        $record = $this->replaceWithRecordingSource(['properties']);
+
+        $this->assertSame([['tgt-prop']], $record['properties']);
+        $this->assertSame([], $record['template']);
+        $this->assertSame([], $record['title']);
+    }
+
+    public function testDeniedSettingsOnlyKeepsTargetSettingsButCopiesProperties(): void
+    {
+        $record = $this->replaceWithRecordingSource(['settings']);
+
+        $this->assertSame([], $record['properties']);
+        $this->assertSame(['tgt.twig'], $record['template']);
+        $this->assertSame(['tgt title'], $record['title']);
+    }
+
+    public function testGrantedPropertiesAndSettingsCopyEverythingFromSource(): void
+    {
+        $record = $this->replaceWithRecordingSource([]);
+
+        $this->assertSame([], $record['properties']);
+        $this->assertSame([], $record['template']);
+        $this->assertSame([], $record['controller']);
+        $this->assertSame([], $record['title']);
+        $this->assertSame([], $record['description']);
+    }
+
+    /**
+     * @param string[] $denied
+     */
+    private function replaceWithRecordingSource(array $denied): ArrayObject
+    {
+        $record = new ArrayObject([
+            'properties' => [], 'template' => [], 'controller' => [], 'title' => [], 'description' => [],
+            'receivers' => [], 'sourceId' => 0,
+        ]);
+
+        $source = new class($record) extends Page {
+            public function __construct(private readonly ArrayObject $record)
+            {
+            }
+
+            public function getLatestVersion(...$arguments): mixed
+            {
+                return null;
+            }
+
+            public function setProperties(?array $properties): static
+            {
+                return $this->log('properties', $properties);
+            }
+
+            public function setTemplate(?string $template): static
+            {
+                return $this->log('template', $template);
+            }
+
+            public function setController(?string $controller): static
+            {
+                return $this->log('controller', $controller);
+            }
+
+            public function setTitle(string $title): static
+            {
+                return $this->log('title', $title);
+            }
+
+            public function setDescription(string $description): static
+            {
+                return $this->log('description', $description);
+            }
+
+            private function log(string $key, mixed $value): static
+            {
+                $list = $this->record[$key];
+                $list[] = $value;
+                $this->record[$key] = $list;
+                $receivers = $this->record['receivers'];
+                $receivers[] = spl_object_id($this);
+                $this->record['receivers'] = array_values(array_unique($receivers));
+
+                return $this;
+            }
+        };
+        $record['sourceId'] = spl_object_id($source);
+
+        $target = $this->createMock(Page::class);
+        $target->method('isPublished')->willReturn(false);
+        $target->method('getProperties')->willReturn(['tgt-prop']);
+        $target->method('getTemplate')->willReturn('tgt.twig');
+        $target->method('getController')->willReturn('TgtController::run');
+        $target->method('getTitle')->willReturn('tgt title');
+        $target->method('getDescription')->willReturn('tgt description');
+
+        $documentService = $this->createMock(DocumentServiceInterface::class);
+        $documentService->method('getDocumentElement')
+            ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $securityService->method('hasElementPermission')->willReturnCallback(
+            static function ($element, $user, string $permission) use ($denied): void {
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException();
+                }
+            }
+        );
+
+        $service = new ReplaceService(
+            $documentService,
+            $this->createMock(ResolverInterface::class),
+            $securityService,
+            $this->createMock(RuntimeCacheResolverInterface::class),
+        );
+
+        try {
+            $service->replaceContents(1, 2);
+        } catch (Throwable) {
+            // the core copy needs a booted kernel; only what happened before it matters here
+        }
+
+        return $record;
     }
 
     public function testConvertTypeDeniedWithoutSavePermission(): void

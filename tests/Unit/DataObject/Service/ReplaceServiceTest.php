@@ -188,6 +188,80 @@ final class ReplaceServiceTest extends Unit
         $this->assertSame(0, $record['getCalls']);
     }
 
+    public function testDeniedPropertiesKeepTargetPropertiesOnSourceCopy(): void
+    {
+        $record = $this->replaceWithPropertiesRecord(['properties']);
+
+        $this->assertSame([['tgt-prop']], $record['set']);
+        $this->assertCount(1, $record['receivers']);
+        $this->assertNotSame($record['sourceId'], $record['receivers'][0]);
+    }
+
+    public function testGrantedPropertiesAreCopiedFromSource(): void
+    {
+        $record = $this->replaceWithPropertiesRecord([]);
+
+        $this->assertSame([], $record['set']);
+    }
+
+    /**
+     * @param string[] $denied
+     */
+    private function replaceWithPropertiesRecord(array $denied): ArrayObject
+    {
+        $record = new ArrayObject(['set' => [], 'receivers' => [], 'sourceId' => 0]);
+
+        $source = new class($record) extends Concrete {
+            public function __construct(private readonly ArrayObject $record)
+            {
+            }
+
+            public function getLatestVersion(...$arguments): mixed
+            {
+                return null;
+            }
+
+            public function setProperties(?array $properties): static
+            {
+                $set = $this->record['set'];
+                $set[] = $properties;
+                $this->record['set'] = $set;
+                $receivers = $this->record['receivers'];
+                $receivers[] = spl_object_id($this);
+                $this->record['receivers'] = $receivers;
+
+                return $this;
+            }
+        };
+        $record['sourceId'] = spl_object_id($source);
+
+        $target = $this->createMock(Concrete::class);
+        $target->method('isPublished')->willReturn(false);
+        $target->method('getProperties')->willReturn(['tgt-prop']);
+
+        $objectService = $this->createMock(DataObjectServiceInterface::class);
+        $objectService->method('getDataObjectElement')
+            ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $securityService->method('hasElementPermission')->willReturnCallback(
+            static function ($element, $user, string $permission) use ($denied): void {
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException();
+                }
+            }
+        );
+
+        try {
+            (new ReplaceService($objectService, $securityService))->replaceContents(1, 2);
+        } catch (Throwable) {
+            // the core copy needs a booted kernel; only what happened before it matters here
+        }
+
+        return $record;
+    }
+
     public function testFullyPermittedReplaceReachesCopyStep(): void
     {
         $this->target->method('isPublished')->willReturn(true);
