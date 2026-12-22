@@ -16,8 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Data\Adapter;
 use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData;
 
 /**
- * A field collection item with the stored state the core keeps since pimcore/pimcore#6359. It declares the two
- * methods itself, so the test runs against a core with and without them.
+ * Declares the stored state itself, so the tests also run against a core without it
  *
  * @internal
  */

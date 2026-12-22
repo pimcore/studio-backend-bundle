@@ -133,10 +133,6 @@ final class FieldCollectionsAdapterTest extends Unit
     }
 
     /**
-     * pimcore/pimcore#6359: the core applies the default values of the fields to an item that was never stored.
-     * Studio builds a fresh item for every sent item, so it has to hand the stored state over, or an emptied field
-     * would get its default again on every save.
-     *
      * @throws Exception
      */
     public function testItemSentWithItsIndexKeepsTheStoredStateAndAnAddedItemIsNew(): void
@@ -155,8 +151,7 @@ final class FieldCollectionsAdapterTest extends Unit
     }
 
     /**
-     * Once the client sends an index, an item without one is new, also where it would match a stored item by its
-     * position: it may replace a stored item that was removed.
+     * An item sent without an index may replace a removed one.
      *
      * @throws Exception
      */
@@ -176,8 +171,6 @@ final class FieldCollectionsAdapterTest extends Unit
     }
 
     /**
-     * A client that sends no index at all keeps the stored state where the items match by position.
-     *
      * @throws Exception
      */
     public function testItemsMatchedByPositionKeepTheStoredStateWhenNoIndexIsSent(): void
@@ -192,7 +185,7 @@ final class FieldCollectionsAdapterTest extends Unit
     }
 
     /**
-     * An item of a draft that was never written to the database stays new until it is published.
+     * E.g. an item that only exists in a draft.
      *
      * @throws Exception
      */
@@ -252,7 +245,7 @@ final class FieldCollectionsAdapterTest extends Unit
         string $type = StoredStateFieldCollectionItem::TYPE
     ): StoredStateFieldCollectionItem {
         $item = (new StoredStateFieldCollectionItem())->markStored($stored);
-        // the stored item of another type, to tell the items apart without a second item class
+        // one item class stands for several types
         $typeProperty = new ReflectionProperty(AbstractData::class, 'type');
         $typeProperty->setValue($item, $type);
 

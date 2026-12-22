@@ -131,8 +131,7 @@ final readonly class FieldCollectionsAdapter implements
                 continue;
             }
             $contextObject->setValues($collectionData);
-            // once the client sends an index, an item without one is new, also where it matches a stored item by
-            // its position: it may replace a stored item that was removed
+            // once any item is sent with its index, an item without one is new
             if (isset($storedItems[$index])
                 && (!$isIndexSent || is_int(self::getSentValue($collectionRaw, self::INDEX_KEY)))
             ) {
@@ -265,13 +264,10 @@ final readonly class FieldCollectionsAdapter implements
     }
 
     /**
-     * Hands the stored state of the stored item to the fresh item that replaces it. The core applies the default
-     * values of the fields to an item that was never stored only, so a field emptied in a stored item stays empty.
+     * @todo drop the guard once pimcore/pimcore ^2027.1 (which adds AbstractData::markStored()) is required
      */
     private static function keepStoredState(AbstractData $item, AbstractData $storedItem): void
     {
-        // the core keeps the stored state since pimcore/pimcore#6359, which the version constraint cannot tell yet;
-        // drop the check once the bundle requires such a core
         // @phpstan-ignore function.alreadyNarrowedType, function.alreadyNarrowedType
         if (!method_exists($item, 'markStored') || !method_exists($storedItem, 'isStored')) {
             return;
