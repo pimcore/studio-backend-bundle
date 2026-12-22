@@ -51,12 +51,17 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
+use Pimcore\SystemSettingsConfig;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use TypeError;
 use function array_key_exists;
+use function array_shift;
+use function explode;
 use function in_array;
 use function is_array;
+use function is_string;
+use function trim;
 
 /**
  * @internal
@@ -94,6 +99,7 @@ final class GridService implements GridServiceInterface
         private readonly DataObjectServiceResolverInterface $dataObjectServiceResolver,
         private readonly ToolResolverInterface $toolResolver,
         private readonly LocaleServiceInterface $localeService,
+        private readonly SystemSettingsConfig $systemSettingsConfig,
     ) {
     }
 
@@ -139,26 +145,127 @@ final class GridService implements GridServiceInterface
             return true;
         }
 
-        if (!array_key_exists($locale, $allowedView)) {
-            return false;
+        return array_key_exists($locale, $allowedView);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function areFallbackLanguagesViewableForElement(
+        ElementInterface $element,
+        ?string $locale,
+        ?UserInterface $user = null,
+        bool $isLocalizedField = false,
+    ): bool {
+        if (!$element instanceof Concrete || !$this->localizedFieldResolver->doGetFallbackValues()) {
+            return true;
         }
 
-        // An empty value for an allowed locale can silently fall back to the default language
-        // (LocalizedValueTrait::getLocalizedValue()). If that fallback language isn't permitted,
-        // the column must be treated as not viewable - otherwise a denied language's value could
-        // still leak out through the fallback.
-        if ($this->localizedFieldResolver->doGetFallbackValues()) {
-            $defaultLanguage = $this->toolResolver->getDefaultLanguage();
-            $fallbackLanguageIsDenied = $defaultLanguage !== null
-                && $defaultLanguage !== $locale
-                && !array_key_exists($defaultLanguage, $allowedView);
+        if ($locale === null && !$isLocalizedField) {
+            return true;
+        }
 
-            if ($fallbackLanguageIsDenied) {
+        $user ??= $this->securityService->getCurrentUser();
+
+        /** @var User $user */
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        $allowedView = $this->dataObjectServiceResolver->getLanguagePermissions($element, $user, 'lView');
+
+        if ($allowedView === null) {
+            return true;
+        }
+
+        if ($locale === null) {
+            $locale = $this->getImplicitReadLocale();
+        }
+
+        if ($locale === null) {
+            return true;
+        }
+
+        foreach ($this->getReachableFallbackLanguages($locale) as $language) {
+            if ($language !== $locale && !array_key_exists($language, $allowedView)) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * All languages a fallback read of $locale can reach: the configured fallback chain
+     * (transitively, as core Localizedfield walks it) plus the default language and its chain
+     * (LocalizedValueTrait::getLocalizedValue()).
+     *
+     * @return string[]
+     */
+    private function getReachableFallbackLanguages(string $locale): array
+    {
+        $fallbackConfig = $this->systemSettingsConfig->getSystemSettingsConfig()['general']['fallback_languages']
+            ?? [];
+        if (!is_array($fallbackConfig)) {
+            $fallbackConfig = [];
+        }
+
+        $queue = [$locale];
+        $defaultLanguage = $this->toolResolver->getDefaultLanguage();
+        if ($defaultLanguage !== null && $defaultLanguage !== $locale) {
+            $queue[] = $defaultLanguage;
+        }
+
+        // The visited set makes cyclic configurations (de -> fr -> de) terminate
+        $reachable = [];
+        while ($queue !== []) {
+            $language = array_shift($queue);
+            if (in_array($language, $reachable, true)) {
+                continue;
+            }
+
+            $reachable[] = $language;
+
+            foreach ($this->getConfiguredFallbackLanguages($fallbackConfig, $language) as $fallbackLanguage) {
+                if (!in_array($fallbackLanguage, $reachable, true)) {
+                    $queue[] = $fallbackLanguage;
+                }
+            }
+        }
+
+        return $reachable;
+    }
+
+    /**
+     * Reads the fallback languages of one language the way core Tool::getFallbackLanguagesFor()
+     * does (that method is internal to core).
+     *
+     * @return string[]
+     */
+    private function getConfiguredFallbackLanguages(array $fallbackConfig, string $language): array
+    {
+        $configured = $fallbackConfig[$language] ?? null;
+        if (is_string($configured)) {
+            $configured = explode(',', $configured);
+        }
+
+        if (!is_array($configured)) {
+            return [];
+        }
+
+        $languages = [];
+        foreach ($configured as $fallbackLanguage) {
+            if (!is_string($fallbackLanguage)) {
+                continue;
+            }
+
+            $fallbackLanguage = trim($fallbackLanguage);
+            if ($fallbackLanguage !== '' && $this->toolResolver->isValidLanguage($fallbackLanguage)) {
+                $languages[] = $fallbackLanguage;
+            }
+        }
+
+        return $languages;
     }
 
     /**
@@ -337,6 +444,36 @@ final class GridService implements GridServiceInterface
 
         $resolver = $this->getColumnResolvers()[$column->getType()];
 
+        if ($databaseElement !== null
+            && !$this->areFallbackLanguagesViewableForElement(
+                $databaseElement,
+                $column->getLocale(),
+                $user,
+                $isLocalizedField
+            )
+        ) {
+            // A language reachable through fallback is not viewable: read without fallback values
+            $fallbackBackup = $this->localizedFieldResolver->getGetFallbackValues();
+            $this->localizedFieldResolver->setGetFallbackValues(false);
+
+            try {
+                return $this->resolveColumnData($resolver, $column, $databaseElement, $element, $isExport, $user);
+            } finally {
+                $this->localizedFieldResolver->setGetFallbackValues($fallbackBackup);
+            }
+        }
+
+        return $this->resolveColumnData($resolver, $column, $databaseElement, $element, $isExport, $user);
+    }
+
+    private function resolveColumnData(
+        ColumnResolverInterface $resolver,
+        Column $column,
+        ?ElementInterface $databaseElement,
+        ?StudioElementInterface $element,
+        bool $isExport,
+        ?UserInterface $user,
+    ): ColumnData {
         return match (true) {
             $databaseElement && $isExport && $user && $resolver instanceof ExportResolverInterface =>
                 $resolver->resolveForExport($column, $databaseElement, $user),

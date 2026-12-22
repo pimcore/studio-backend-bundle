@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Grid\Service;
 
+use ArrayObject;
 use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
@@ -45,8 +46,11 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
+use Pimcore\SystemSettingsConfig;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use ReflectionClass;
+use RuntimeException;
 
 /**
  * @internal
@@ -154,7 +158,7 @@ final class GridServiceTest extends Unit
             ]),
         );
 
-        self::assertFalse($service->isLocaleViewableForElement($element, 'en', $user));
+        self::assertTrue($service->isLocaleViewableForElement($element, 'en', $user));
     }
 
     /**
@@ -515,6 +519,179 @@ final class GridServiceTest extends Unit
     }
 
     /**
+     * @param array<string, string> $chain
+     * @param array<string, int>|null $allowed
+     *
+     * @return array{0: mixed, 1: ArrayObject, 2: object}
+     */
+    private function runLocalizedColumn(
+        array $chain,
+        ?array $allowed,
+        string $locale,
+        string $defaultLanguage,
+        bool $isAdmin = false,
+        bool $throwInResolver = false,
+    ): array {
+        $state = new ArrayObject(['fallback' => true, 'seen' => null]);
+        $resolver = new class ($state, $throwInResolver) implements
+            ColumnResolverInterface,
+            CoreElementColumnResolverInterface {
+            public bool $wasCalled = false;
+
+            public function __construct(private ArrayObject $state, private bool $throw)
+            {
+            }
+
+            public function getType(): string
+            {
+                return 'dataobject.input';
+            }
+
+            public function supportedElementTypes(): array
+            {
+                return [ElementTypes::TYPE_OBJECT];
+            }
+
+            public function resolveForCoreElement(Column $column, ElementInterface $element): ColumnData
+            {
+                $this->wasCalled = true;
+                $this->state['seen'] = $this->state['fallback'];
+                if ($this->throw) {
+                    throw new RuntimeException('boom');
+                }
+
+                return new ColumnData(key: 'title', locale: $column->getLocale(), value: 'text', fieldType: 'input');
+            }
+        };
+
+        $user = $this->buildUser(isAdmin: $isAdmin);
+        $column = new Column(key: 'title', locale: $locale, type: 'dataobject.input', group: null, config: []);
+
+        $service = $this->createService(
+            serviceResolver: $this->makeEmpty(ServiceResolverInterface::class, [
+                'getElementById' => $this->makeEmpty(Concrete::class),
+            ]),
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'getLanguagePermissions' => $allowed,
+            ]),
+            columnResolverLoader: $this->makeEmpty(ColumnResolverLoaderInterface::class, [
+                'loadColumnResolvers' => ['dataobject.input' => $resolver],
+            ]),
+            localizedFieldResolver: $this->makeEmpty(LocalizedFieldResolverInterface::class, [
+                'doGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'getGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'setGetFallbackValues' => static function (bool $value) use ($state): void {
+                    $state['fallback'] = $value;
+                },
+            ]),
+            toolResolver: $this->makeEmpty(ToolResolverInterface::class, [
+                'isValidLanguage' => true,
+                'getDefaultLanguage' => $defaultLanguage,
+            ]),
+            fallbackChain: $chain,
+        );
+
+        $data = null;
+        try {
+            $data = $service->getGridDataForElement(
+                new ColumnCollection([$column]),
+                null,
+                ElementTypes::TYPE_OBJECT,
+                1,
+                false,
+                $user,
+            );
+        } catch (RuntimeException $exception) {
+            if (!$throwInResolver) {
+                throw $exception;
+            }
+        }
+
+        return [$data === null ? null : $data['columns'][0]->getValue(), $state, $resolver];
+    }
+
+    public function testFallbackIsDisabledWhenFallbackLanguageIsNotViewable(): void
+    {
+        [$value, $state, $resolver] = $this->runLocalizedColumn(['de' => 'fr'], ['en' => 1, 'de' => 1], 'de', 'en');
+
+        self::assertTrue($resolver->wasCalled);
+        self::assertSame('text', $value);
+        self::assertFalse($state['seen'], 'fallback values must be off while resolving');
+        self::assertTrue($state['fallback'], 'the fallback flag must be restored');
+    }
+
+    public function testFallbackIsDisabledForTransitiveChain(): void
+    {
+        [, $state] = $this->runLocalizedColumn(
+            ['de' => 'it', 'it' => 'fr'],
+            ['en' => 1, 'de' => 1, 'it' => 1],
+            'de',
+            'en'
+        );
+
+        self::assertFalse($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackIsDisabledWhenDefaultLanguageIsDenied(): void
+    {
+        [$value, $state, $resolver] = $this->runLocalizedColumn([], ['en' => 1], 'en', 'de');
+
+        self::assertTrue($resolver->wasCalled);
+        self::assertSame('text', $value);
+        self::assertFalse($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackIsDisabledWhenDefaultLanguageChainIsDenied(): void
+    {
+        [, $state] = $this->runLocalizedColumn(['de' => 'fr'], ['en' => 1, 'de' => 1], 'en', 'de');
+
+        self::assertFalse($state['seen']);
+    }
+
+    public function testFallbackFlagIsRestoredWhenResolverThrows(): void
+    {
+        [, $state] = $this->runLocalizedColumn(
+            ['de' => 'fr'],
+            ['en' => 1, 'de' => 1],
+            'de',
+            'en',
+            throwInResolver: true
+        );
+
+        self::assertFalse($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackStaysOnWhenAllReachableLanguagesAreViewable(): void
+    {
+        [, $state] = $this->runLocalizedColumn(
+            ['de' => 'fr', 'fr' => 'de'],
+            ['en' => 1, 'de' => 1, 'fr' => 1],
+            'de',
+            'en'
+        );
+
+        self::assertTrue($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackStaysOnForAdmin(): void
+    {
+        [, $state] = $this->runLocalizedColumn(['de' => 'fr'], ['en' => 1], 'de', 'en', isAdmin: true);
+
+        self::assertTrue($state['seen']);
+    }
+
+    public function testFallbackStaysOnWithoutLanguageRestrictions(): void
+    {
+        [, $state] = $this->runLocalizedColumn(['de' => 'fr'], null, 'de', 'en');
+
+        self::assertTrue($state['seen']);
+    }
+
+    /**
      * User is final and cannot be doubled - a real instance with just the admin flag set is
      * enough for the permission checks under test here.
      */
@@ -598,6 +775,9 @@ final class GridServiceTest extends Unit
         );
     }
 
+    /**
+     * @param array<string, string> $fallbackChain general.fallback_languages
+     */
     private function createService(
         ?GridSearchInterface $gridSearch = null,
         ?ServiceResolverInterface $serviceResolver = null,
@@ -608,21 +788,36 @@ final class GridServiceTest extends Unit
         ?LocalizedFieldResolverInterface $localizedFieldResolver = null,
         ?ToolResolverInterface $toolResolver = null,
         ?LocaleServiceInterface $localeService = null,
+        array $fallbackChain = [],
     ): GridService {
-        return new GridService(
-            $this->makeEmpty(ColumnDefinitionLoaderInterface::class),
-            $columnResolverLoader ?? $this->makeEmpty(ColumnResolverLoaderInterface::class),
-            $this->makeEmpty(ColumnCollectorLoaderInterface::class),
-            $gridSearch ?? $this->makeEmpty(GridSearchInterface::class),
-            $this->makeEmpty(EventDispatcherInterface::class),
-            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
-            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
-            $this->makeEmpty(ClassDefinitionResolverInterface::class),
-            $localizedFieldResolver ?? $this->makeEmpty(LocalizedFieldResolverInterface::class),
-            $logger ?? $this->makeEmpty(LoggerInterface::class),
-            $dataObjectServiceResolver ?? $this->makeEmpty(DataObjectServiceResolverInterface::class),
-            $toolResolver ?? $this->makeEmpty(ToolResolverInterface::class),
-            $localeService ?? $this->makeEmpty(LocaleServiceInterface::class),
-        );
+        $available = [
+            ColumnDefinitionLoaderInterface::class => $this->makeEmpty(ColumnDefinitionLoaderInterface::class),
+            ColumnResolverLoaderInterface::class => $columnResolverLoader
+                ?? $this->makeEmpty(ColumnResolverLoaderInterface::class),
+            ColumnCollectorLoaderInterface::class => $this->makeEmpty(ColumnCollectorLoaderInterface::class),
+            GridSearchInterface::class => $gridSearch ?? $this->makeEmpty(GridSearchInterface::class),
+            EventDispatcherInterface::class => $this->makeEmpty(EventDispatcherInterface::class),
+            SecurityServiceInterface::class => $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
+            ServiceResolverInterface::class => $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
+            ClassDefinitionResolverInterface::class => $this->makeEmpty(ClassDefinitionResolverInterface::class),
+            LocalizedFieldResolverInterface::class => $localizedFieldResolver
+                ?? $this->makeEmpty(LocalizedFieldResolverInterface::class),
+            LoggerInterface::class => $logger ?? $this->makeEmpty(LoggerInterface::class),
+            DataObjectServiceResolverInterface::class => $dataObjectServiceResolver
+                ?? $this->makeEmpty(DataObjectServiceResolverInterface::class),
+            ToolResolverInterface::class => $toolResolver ?? $this->makeEmpty(ToolResolverInterface::class),
+            LocaleServiceInterface::class => $localeService ?? $this->makeEmpty(LocaleServiceInterface::class),
+            SystemSettingsConfig::class => $this->makeEmpty(SystemSettingsConfig::class, [
+                'getSystemSettingsConfig' => ['general' => ['fallback_languages' => $fallbackChain]],
+            ]),
+        ];
+
+        // Build the arguments by type so the test does not depend on the constructor parameter order.
+        $args = [];
+        foreach ((new ReflectionClass(GridService::class))->getConstructor()->getParameters() as $parameter) {
+            $args[$parameter->getName()] = $available[$parameter->getType()->getName()];
+        }
+
+        return new GridService(...$args);
     }
 }

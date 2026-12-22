@@ -59,6 +59,21 @@ interface GridServiceInterface
     ): bool;
 
     /**
+     * Whether every language a fallback read of the given locale can reach is viewable for the
+     * given (or current) user: the configured fallback languages of the locale (transitively) and
+     * the default language with its own chain. isLocaleViewableForElement() only checks the locale
+     * itself; when this method returns false, the value must be read with fallback values disabled
+     * so that no text of a non-viewable language is returned. Always true when fallback values are
+     * off, for admins, for users without language restrictions and for non-object elements.
+     */
+    public function areFallbackLanguagesViewableForElement(
+        ElementInterface $element,
+        ?string $locale,
+        ?UserInterface $user = null,
+        bool $isLocalizedField = false,
+    ): bool;
+
+    /**
      * @throws InvalidArgumentException|NotFoundException
      */
     public function getGridDataForElement(
