@@ -32,6 +32,7 @@ use Pimcore\Model\Version\Adapter\VersionStorageAdapterInterface;
 use Pimcore\Model\Version\Dao as VersionDao;
 use Pimcore\Model\Version\Listing as VersionListing;
 use ReflectionClass;
+use ReflectionMethod;
 use function error_reporting;
 use function restore_error_handler;
 use function set_error_handler;
@@ -245,6 +246,13 @@ final class VersionRepositoryTest extends Unit
                 return $this->versions;
             }
         };
+
+        // Without an injectable listing the repository would build a real listing that needs the database
+        $this->assertGreaterThanOrEqual(
+            4,
+            (new ReflectionMethod(VersionRepository::class, '__construct'))->getNumberOfParameters(),
+            'VersionRepository must accept a version listing factory so cleanupVersions() can be tested'
+        );
 
         $repository = new VersionRepository(
             $this->makeEmpty(SecurityServiceInterface::class),
