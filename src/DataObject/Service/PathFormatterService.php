@@ -136,6 +136,7 @@ final readonly class PathFormatterService implements PathFormatterServiceInterfa
 
             try {
                 $element = $this->elementService->getElementById($type, $id);
+                $this->securityService->hasElementModulePermission($element, $user);
                 $this->securityService->hasElementPermission(
                     $element,
                     $user,
