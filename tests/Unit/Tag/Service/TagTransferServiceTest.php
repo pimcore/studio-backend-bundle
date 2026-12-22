@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\MaxFileSizeExceededException;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Event\TagImportResultEvent;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\CreateTagParameters;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Model\TagRecord;
@@ -27,8 +28,10 @@ use Pimcore\Model\Element\Tag;
 use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use function json_decode;
 use function json_encode;
+use function strlen;
 
 /**
  * @internal
@@ -161,7 +164,7 @@ final class TagTransferServiceTest extends Unit
         $this->store(new TagRecord(1, 0, 'Colors'), new TagRecord(2, 1, 'red'), new TagRecord(3, 2, 'dark red'));
         $service = $this->service();
 
-        $result = $service->importTags($service->exportTags()->getJson());
+        $result = $service->importTags($this->upload($service->exportTags()->getJson()));
 
         $this->assertSame(0, $result->getCreated());
         $this->assertSame(3, $result->getExisting());
@@ -207,6 +210,18 @@ final class TagTransferServiceTest extends Unit
             ['name' => 'Colors', 'children' => [['name' => 'red']]],
             ['name' => 'Sizes', 'children' => [['name' => 'S'], ['name' => '']]],
         ]));
+    }
+
+    public function testRefusesTooLargeFileBeforeReadingIt(): void
+    {
+        $file = $this->createMock(UploadedFile::class);
+        $file->method('getSize')->willReturn(10 * 1024 * 1024 + 1);
+        $file->expects($this->never())->method('getContent');
+        $this->tagRepository->expects($this->never())->method('addTag');
+
+        $this->expectException(MaxFileSizeExceededException::class);
+
+        $this->service()->importTags($file);
     }
 
     public function testFailedSaveStopsTheImportAndKeepsWhatWasCreated(): void
@@ -298,8 +313,19 @@ final class TagTransferServiceTest extends Unit
     /**
      * @param array<int, mixed> $tags
      */
-    private function file(array $tags): string
+    private function file(array $tags): UploadedFile
     {
-        return json_encode(['type' => 'pimcore-tags', 'version' => 1, 'tags' => $tags], JSON_THROW_ON_ERROR);
+        return $this->upload(
+            json_encode(['type' => 'pimcore-tags', 'version' => 1, 'tags' => $tags], JSON_THROW_ON_ERROR)
+        );
+    }
+
+    private function upload(string $content): UploadedFile
+    {
+        $file = $this->createMock(UploadedFile::class);
+        $file->method('getSize')->willReturn(strlen($content));
+        $file->method('getContent')->willReturn($content);
+
+        return $file;
     }
 }

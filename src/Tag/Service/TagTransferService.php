@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tag\Service;
 
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\MaxFileSizeExceededException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Schema\JsonExport;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Event\TagImportResultEvent;
 use Pimcore\Bundle\StudioBackendBundle\Tag\MappedParameter\CreateTagParameters;
@@ -25,6 +26,7 @@ use Pimcore\Bundle\StudioBackendBundle\Tag\Schema\TagImportResult;
 use Pimcore\Bundle\StudioBackendBundle\Tag\Util\TagNameKey;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use function array_key_exists;
 use function array_map;
 use function array_pop;
@@ -72,9 +74,14 @@ final readonly class TagTransferService implements TagTransferServiceInterface
         );
     }
 
-    public function importTags(string $json): TagImportResult
+    public function importTags(UploadedFile $file): TagImportResult
     {
-        $tags = $this->tagFileCodec->decode($json);
+        // Checked here as well as in the codec, so that a file that is too large is never read into memory.
+        if ($file->getSize() > TagFileCodecInterface::MAX_FILE_SIZE) {
+            throw new MaxFileSizeExceededException(TagFileCodecInterface::MAX_FILE_SIZE);
+        }
+
+        $tags = $this->tagFileCodec->decode($file->getContent());
         $existingIds = $this->indexExistingTags();
         $created = 0;
         $existing = 0;
