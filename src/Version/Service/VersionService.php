@@ -237,12 +237,19 @@ final readonly class VersionService implements VersionServiceInterface
         $this->securityService->hasElementPermission(
             $element,
             $user,
+            ElementPermissions::VERSIONS_PERMISSION
+        );
+
+        $this->securityService->hasElementPermission(
+            $element,
+            $user,
             ElementPermissions::PUBLISH_PERMISSION
         );
 
         return $this->repository->cleanupVersions(
             $elementParameters,
-            $element->getModificationDate()
+            $element->getModificationDate(),
+            $user
         );
     }
 }

@@ -71,5 +71,6 @@ interface VersionRepositoryInterface
     public function cleanupVersions(
         ElementParameters $elementParameters,
         ?int $modificationDate,
+        UserInterface $user,
     ): array;
 }

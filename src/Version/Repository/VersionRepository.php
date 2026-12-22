@@ -160,14 +160,16 @@ final readonly class VersionRepository implements VersionRepositoryInterface
     public function cleanupVersions(
         ElementParameters $elementParameters,
         ?int $modificationDate,
+        UserInterface $user,
     ): array {
         $deletedVersions = [];
         $list = $this->getVersionListing(
-            'cid = ? AND ctype = ? AND date <> ?',
+            'cid = ? AND ctype = ? AND date <> ? AND (autoSave=0 OR (autoSave=1 AND userId = ?))',
             [
                 $elementParameters->getId(),
                 $elementParameters->getType(),
                 $modificationDate,
+                $user->getId(),
             ]
         );
         $versions = $list->load();
