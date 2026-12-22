@@ -29,6 +29,7 @@ use Pimcore\Model\Asset\Image;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder as ObjectFolder;
 use Pimcore\Model\Document\Folder as DocumentFolder;
+use Pimcore\Model\Document\Page as DocumentPage;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use function in_array;
@@ -475,6 +476,93 @@ final class PatchServiceTest extends Unit
             ['id' => 2, 'properties' => []],
             $this->user
         );
+    }
+
+    /**
+     * @dataProvider nonBoolPublishedProvider
+     */
+    public function testNonBoolPublishedWithoutSaveIsDenied(string $class, string $type, mixed $published): void
+    {
+        $this->denied = ['save'];
+        $this->expectNothingWritten();
+        $this->expectException(ForbiddenException::class);
+
+        $this->service->patchElement(
+            $this->element($class, 'o', 1),
+            $type,
+            ['id' => 2, 'published' => $published],
+            $this->user
+        );
+    }
+
+    public static function nonBoolPublishedProvider(): array
+    {
+        $cases = [];
+        $elements = [
+            'object' => [Concrete::class, ElementTypes::TYPE_OBJECT],
+            'document' => [DocumentPage::class, ElementTypes::TYPE_DOCUMENT],
+        ];
+        foreach ($elements as $name => [$class, $type]) {
+            $cases[$name . ' null'] = [$class, $type, null];
+            $cases[$name . ' zero'] = [$class, $type, 0];
+            $cases[$name . ' string false'] = [$class, $type, 'false'];
+        }
+
+        return $cases;
+    }
+
+    /**
+     * @dataProvider boolPublishedProvider
+     */
+    public function testBoolPublishedWithoutSaveStillSaves(
+        string $class,
+        string $type,
+        bool $published,
+        string $permission
+    ): void {
+        $this->denied = ['save'];
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->patchElement(
+            $this->element($class, 'o', 1),
+            $type,
+            ['id' => 2, 'published' => $published],
+            $this->user
+        );
+        $this->assertNotContains('save', $this->checked);
+        $this->assertContains($permission, $this->checked);
+    }
+
+    public static function boolPublishedProvider(): array
+    {
+        $cases = [];
+        $elements = [
+            'object' => [Concrete::class, ElementTypes::TYPE_OBJECT],
+            'document' => [DocumentPage::class, ElementTypes::TYPE_DOCUMENT],
+        ];
+        foreach ($elements as $name => [$class, $type]) {
+            $cases[$name . ' publish'] = [$class, $type, true, 'publish'];
+            $cases[$name . ' unpublish'] = [$class, $type, false, 'unpublish'];
+        }
+
+        return $cases;
+    }
+
+    public function testPublishTaskWithNullPublishedDoesNotRequireSave(): void
+    {
+        $this->denied = ['save'];
+        $this->adapterLoader->method('loadAdapters')->willReturn([]);
+        $this->saveService->expects($this->once())->method('save');
+
+        $this->service->patchElement(
+            $this->element(Concrete::class, 'o', 1),
+            ElementTypes::TYPE_OBJECT,
+            ['id' => 2, 'task' => 'publish', 'published' => null],
+            $this->user
+        );
+        $this->assertNotContains('save', $this->checked);
+        $this->assertContains('publish', $this->checked);
     }
 
     private function expectNothingWritten(): void
