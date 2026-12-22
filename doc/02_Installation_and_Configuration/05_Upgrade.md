@@ -3,6 +3,12 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2025.4.24
+- [Workflow] Security: submitting a workflow transition now requires the permission needed for the change it applies:
+  `publish` for transitions that publish the element, `unpublish` for transitions that unpublish it, `save` or
+  `publish` for transitions that save a version, and otherwise `publish` for published elements and `save` or
+  `publish` for unpublished ones. Transitions on assets require `publish`. Global actions that save the element need
+  the same permission as saving it, and global action guards are now also checked on submit. Refused requests return
+  `403`. The workflow details only list transitions and global actions the current user may submit.
 - [Export] Security: the grid CSV and XLSX export now escapes header and cell values that start with `=`, `+`, `-` or
   `@` by prefixing them with a single quote (`'`), so spreadsheet programs do not evaluate them as formulas. This also
   applies to negative numbers given as strings. XLSX exports no longer pre-calculate formulas.

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Workflow\ActionSubmitter;
 
 use Exception;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionSubmissionException;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Response\ActionSubmissionResponse;
@@ -48,6 +49,12 @@ final readonly class GlobalActionSubmitter implements GlobalActionSubmitterInter
             throw new WorkflowActionNotFoundException(
                 $actionName,
                 $workflowName
+            );
+        }
+
+        if (!$globalAction->isGuardValid($workflow, $element)) {
+            throw new ForbiddenException(
+                sprintf('The workflow action "%s" is not allowed for this element', $actionName)
             );
         }
 

@@ -15,24 +15,30 @@ namespace Pimcore\Bundle\StudioBackendBundle\Workflow\Service;
 
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidActionTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\WorkflowActionSubmissionException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\SimpleUser;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\UserServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\WorkflowActionTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Response\ActionSubmissionResponse;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Schema\SubmitAction;
+use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Folder;
+use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
+use Pimcore\Workflow\EventSubscriber\ChangePublishedStateSubscriber;
 use Pimcore\Workflow\GlobalAction;
 use Pimcore\Workflow\Manager;
 use Pimcore\Workflow\Notes\CustomHtmlServiceInterface;
 use Pimcore\Workflow\Transition;
 use Symfony\Component\Workflow\Registry;
+use Symfony\Component\Workflow\Transition as SymfonyTransition;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
@@ -88,6 +94,8 @@ final class WorkflowActionService implements WorkflowActionServiceInterface
             throw new InvalidActionTypeException($actionType);
         }
 
+        $this->checkActionPermissions($element, $user, $actionType, $parameters);
+
         return $this->actionSubmitterLocator->get($actionType)->submit(
             $element,
             $workflow,
@@ -134,8 +142,17 @@ final class WorkflowActionService implements WorkflowActionServiceInterface
     ): array {
         $globalActions = [];
         $allGlobalActions = $this->workflowManager->getGlobalActions($workflow->getName());
+        $user = $this->securityService->getCurrentUser();
         foreach ($allGlobalActions as $globalAction) {
             if (!$globalAction->isGuardValid($workflow, $element)) {
+                continue;
+            }
+
+            if (!$this->hasAnyPermission(
+                $element,
+                $user,
+                $this->getGlobalActionPermissions($element, $globalAction)
+            )) {
                 continue;
             }
 
@@ -143,6 +160,147 @@ final class WorkflowActionService implements WorkflowActionServiceInterface
         }
 
         return $globalActions;
+    }
+
+    /**
+     * @return SymfonyTransition[]
+     */
+    public function getSubmittableTransitions(
+        WorkflowInterface $workflow,
+        ElementInterface $element
+    ): array {
+        $user = $this->securityService->getCurrentUser();
+        $transitions = [];
+        foreach ($workflow->getEnabledTransitions($element) as $transition) {
+            $permissions = $this->getTransitionPermissions(
+                $element,
+                $transition instanceof Transition ? $transition : null
+            );
+            if ($this->hasAnyPermission($element, $user, $permissions)) {
+                $transitions[] = $transition;
+            }
+        }
+
+        return $transitions;
+    }
+
+    /**
+     * @throws ForbiddenException
+     */
+    private function checkActionPermissions(
+        ElementInterface $element,
+        UserInterface $user,
+        string $actionType,
+        SubmitAction $parameters
+    ): void {
+        $workflowName = $parameters->getWorkflowName();
+        $actionName = $parameters->getTransition();
+
+        $permissions = match ($actionType) {
+            WorkflowActionTypes::TRANSITION_ACTION => $this->getTransitionPermissions(
+                $element,
+                $this->getPimcoreTransition($workflowName, $actionName)
+            ),
+            WorkflowActionTypes::GLOBAL_ACTION => $this->getGlobalActionPermissions(
+                $element,
+                $this->workflowManager->getGlobalAction($workflowName, $actionName)
+            ),
+            default => $this->getSavePermissions($element),
+        };
+
+        if (!$this->hasAnyPermission($element, $user, $permissions)) {
+            throw new ForbiddenException(
+                sprintf('Missing permission to submit the workflow action "%s" on this element', $actionName)
+            );
+        }
+    }
+
+    private function getPimcoreTransition(string $workflowName, string $transitionName): ?Transition
+    {
+        try {
+            $transition = $this->workflowManager->getTransitionByName($workflowName, $transitionName);
+        } catch (Exception) {
+            return null;
+        }
+
+        return $transition instanceof Transition ? $transition : null;
+    }
+
+    /**
+     * Permissions of which at least one is needed to apply the given transition.
+     *
+     * @return string[]
+     */
+    private function getTransitionPermissions(ElementInterface $element, ?Transition $transition): array
+    {
+        if ($element instanceof Asset) {
+            return [ElementPermissions::PUBLISH_PERMISSION];
+        }
+
+        return match ($transition?->getChangePublishedState()) {
+            ChangePublishedStateSubscriber::FORCE_PUBLISHED => [ElementPermissions::PUBLISH_PERMISSION],
+            ChangePublishedStateSubscriber::FORCE_UNPUBLISHED => [ElementPermissions::UNPUBLISH_PERMISSION],
+            ChangePublishedStateSubscriber::SAVE_VERSION => [
+                ElementPermissions::SAVE_PERMISSION,
+                ElementPermissions::PUBLISH_PERMISSION,
+            ],
+            default => $this->getSavePermissions($element),
+        };
+    }
+
+    /**
+     * Permissions of which at least one is needed to apply the given global action.
+     * An empty list means that no permission beyond view is needed.
+     *
+     * @return string[]
+     */
+    private function getGlobalActionPermissions(ElementInterface $element, ?GlobalAction $globalAction): array
+    {
+        if ($globalAction !== null && $globalAction->getSaveSubject() === false) {
+            return [];
+        }
+
+        return $this->getSavePermissions($element);
+    }
+
+    /**
+     * Permissions of which at least one is needed to save the element in its persisted state.
+     *
+     * @return string[]
+     */
+    private function getSavePermissions(ElementInterface $element): array
+    {
+        if ($element instanceof Asset) {
+            return [ElementPermissions::PUBLISH_PERMISSION];
+        }
+
+        if (($element instanceof Concrete || $element instanceof Document) && $element->isPublished()) {
+            return [ElementPermissions::PUBLISH_PERMISSION];
+        }
+
+        return [ElementPermissions::SAVE_PERMISSION, ElementPermissions::PUBLISH_PERMISSION];
+    }
+
+    /**
+     * @param string[] $permissions
+     */
+    private function hasAnyPermission(ElementInterface $element, UserInterface $user, array $permissions): bool
+    {
+        if ($permissions === []) {
+            return true;
+        }
+
+        foreach ($permissions as $permission) {
+            try {
+                $this->securityService->hasElementPermission($element, $user, $permission);
+
+                return true;
+            } catch (ForbiddenException) {
+                continue;
+            }
+        }
+
+        return false;
     }
 
     private function enrichCustomHtmlField(
