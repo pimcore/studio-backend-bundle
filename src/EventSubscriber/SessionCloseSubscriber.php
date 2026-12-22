@@ -49,7 +49,7 @@ final readonly class SessionCloseSubscriber implements EventSubscriberInterface
     public function onLoginSuccess(LoginSuccessEvent $event): void
     {
         $request = $event->getRequest();
-        if (!$this->isStudioBackendPath($request->getPathInfo(), $this->urlPrefix)) {
+        if (!$this->isStudioBackendPath($this->routedPath($request), $this->urlPrefix)) {
             return;
         }
 
@@ -59,7 +59,7 @@ final readonly class SessionCloseSubscriber implements EventSubscriberInterface
     public function onKernelControllerArguments(ControllerArgumentsEvent $event): void
     {
         $request = $event->getRequest();
-        if (!$event->isMainRequest() || !$this->isStudioBackendPath($request->getPathInfo(), $this->urlPrefix)) {
+        if (!$event->isMainRequest() || !$this->isStudioBackendPath($this->routedPath($request), $this->urlPrefix)) {
             return;
         }
 
