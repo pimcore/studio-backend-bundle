@@ -38,10 +38,13 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\FieldDefinitionTrait;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\LocalizedValueTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use function array_filter;
 use function array_key_exists;
+use function array_map;
 use function array_values;
 use function is_array;
 use function is_object;
@@ -359,7 +362,10 @@ final class AdvancedColumnResolver implements
 
         if (is_array($relation)) {
             return array_values(
-                array_filter($relation, static fn ($relationElement) => $relationElement instanceof Concrete)
+                array_filter(
+                    array_map($this->unwrapRelationMetadata(...), $relation),
+                    static fn ($relationElement) => $relationElement instanceof Concrete
+                )
             );
         }
 
@@ -368,6 +374,22 @@ final class AdvancedColumnResolver implements
         }
 
         return [$relation];
+    }
+
+    /**
+     * Advanced many-to-many relations return metadata wrappers instead of the related elements.
+     *
+     * The wrappers only hold the target id, so the unwrap loads each target through Pimcore's
+     * runtime-cached getById(), at most once per request. This is the same per-target cost a plain
+     * many-to-many relation pays when its field is loaded; Pimcore offers no batch loader that is cheaper.
+     */
+    private function unwrapRelationMetadata(mixed $relationElement): mixed
+    {
+        return match (true) {
+            $relationElement instanceof ObjectMetadata => $relationElement->getObject(),
+            $relationElement instanceof ElementMetadata => $relationElement->getElement(),
+            default => $relationElement,
+        };
     }
 
     /**

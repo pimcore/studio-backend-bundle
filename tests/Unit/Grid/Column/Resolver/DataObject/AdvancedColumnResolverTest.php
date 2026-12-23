@@ -34,6 +34,8 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedValue;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\UserInterface;
 use RuntimeException;
 
@@ -574,6 +576,168 @@ final class AdvancedColumnResolverTest extends Unit
                 ],
                 'transformers' => $withTransformer ? [['key' => 'noop', 'config' => []]] : [],
             ],
+        );
+    }
+
+    /**
+     * The getter of an advanced many-to-many object relation returns ObjectMetadata wrappers, not objects.
+     *
+     * @see https://github.com/pimcore/platform-version/issues/953
+     */
+    public function testAdvancedManyToManyObjectRelationResolvesWrappedObjects(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved);
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([$this->makeObjectMetadata('first'), $this->makeObjectMetadata('second')])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(2, $values);
+        self::assertSame('first', $values[0]->getValue());
+        self::assertSame('second', $values[1]->getValue());
+        self::assertSame('supplier', $values[0]->getRelation());
+        self::assertSame(['first', 'second'], $resolved);
+    }
+
+    /**
+     * The getter of an advanced many-to-many relation (any element type) returns ElementMetadata wrappers.
+     *
+     * @see https://github.com/pimcore/platform-version/issues/953
+     */
+    public function testAdvancedManyToManyRelationResolvesWrappedObjects(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved);
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([$this->makeElementMetadata('first')])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(1, $values);
+        self::assertSame('first', $values[0]->getValue());
+        self::assertSame(['first'], $resolved);
+    }
+
+    public function testAdvancedRelationWithoutWrappedObjectIsSkipped(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved);
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([new ObjectMetadata('supplier'), new ElementMetadata('supplier')])
+        );
+
+        self::assertSame([], $resolved);
+        self::assertSame([], $result->getValue());
+    }
+
+    private function makeRelationColumn(): Column
+    {
+        return new Column(
+            key: 'advanced',
+            locale: null,
+            type: 'dataobject.advanced',
+            group: ['advanced'],
+            config: [
+                'advancedColumns' => [
+                    [
+                        'key' => 'relationField',
+                        'config' => ['relation' => 'supplier', 'field' => 'name'],
+                    ],
+                ],
+                'transformers' => [],
+            ],
+        );
+    }
+
+    private function makeRelatedObject(string $label): Concrete
+    {
+        return new class($label) extends Concrete {
+            public function __construct(public string $label)
+            {
+            }
+
+            public function getClassId(): string
+            {
+                return 'LP';
+            }
+        };
+    }
+
+    /**
+     * getObject() resolves the object by its id, so the wrapper is stubbed instead of backed by a stored object.
+     */
+    private function makeObjectMetadata(string $label): ObjectMetadata
+    {
+        return $this->makeEmpty(ObjectMetadata::class, ['getObject' => $this->makeRelatedObject($label)]);
+    }
+
+    private function makeElementMetadata(string $label): ElementMetadata
+    {
+        return $this->makeEmpty(ElementMetadata::class, ['getElement' => $this->makeRelatedObject($label)]);
+    }
+
+    private function makeRowObject(mixed $supplier): Concrete
+    {
+        $row = new class() extends Concrete {
+            public mixed $supplier = null;
+
+            public function __construct()
+            {
+            }
+
+            public function getClassId(): string
+            {
+                return 'LP';
+            }
+
+            public function getSupplier(): mixed
+            {
+                return $this->supplier;
+            }
+        };
+        $row->supplier = $supplier;
+
+        return $row;
+    }
+
+    /**
+     * @param string[] $resolvedLabels
+     */
+    private function makeRelationResolver(array &$resolvedLabels): AdvancedColumnResolver
+    {
+        $subResolver = new class($resolvedLabels) implements CoreElementColumnResolverInterface {
+            public function __construct(private array &$labels)
+            {
+            }
+
+            public function resolveForCoreElement(Column $column, $element): ColumnData
+            {
+                $this->labels[] = $element->label;
+
+                return new ColumnData(key: 'name', locale: null, value: $element->label, fieldType: 'input');
+            }
+        };
+
+        return new AdvancedColumnResolver(
+            $this->makeEmpty(TransformerLoaderInterface::class, ['loadTransformers' => []]),
+            $this->makeEmpty(GridServiceInterface::class, [
+                'getColumnResolvers' => ['dataobject.input' => $subResolver],
+                'isLocaleViewableForElement' => true,
+            ]),
+            $this->makeEmpty(ResolverTypeGuesserInterface::class, [
+                'guessType' => 'dataobject.input',
+                'isLocalizable' => false,
+            ]),
+            $this->makeEmpty(ToolResolverInterface::class),
+            $this->makeEmpty(LocalizedFieldResolverInterface::class),
+            new AdvancedColumnSourceFieldContext(),
         );
     }
 }
