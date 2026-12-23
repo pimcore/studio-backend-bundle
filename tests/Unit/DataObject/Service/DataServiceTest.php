@@ -16,7 +16,6 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DetailDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\RemoteStorageDataInterface;
@@ -25,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\DataObjectDetail;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\DataObjectPermissions;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\FieldTitleTranslatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
@@ -45,7 +45,6 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\UserInterface;
 use RuntimeException;
-use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * @internal
@@ -80,26 +79,16 @@ final class DataServiceTest extends Unit
         $this->assertNull($adapter->contexts[0]->getContextObject());
     }
 
-    public function testThePreviewFieldNameIsTheTitleTranslatedInTheLabelLanguage(): void
+    public function testThePreviewFieldNameIsTheTranslatedTitle(): void
     {
         $field = new Input();
         $field->setName('code');
         $field->setTitle('fieldTitle.Product.code');
 
         $this->assertSame(
-            'studio|de|fieldTitle.Product.code',
+            'translated|fieldTitle.Product.code',
             $this->createPreviewService()->getPreviewFieldName($field)
         );
-    }
-
-    public function testThePreviewFieldNameIsTheRawTitleWhenItCannotBeATranslationKey(): void
-    {
-        $title = str_repeat('a', 191);
-        $field = new Input();
-        $field->setName('code');
-        $field->setTitle($title);
-
-        $this->assertSame($title, $this->createPreviewService()->getPreviewFieldName($field));
     }
 
     public function testThePreviewFieldNameIsTheFieldNameWithoutTitle(): void
@@ -157,8 +146,7 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class, ['hasElementWorkflows' => false]),
             $this->makeEmpty(SecurityServiceInterface::class),
-            $this->makeEmpty(LabelLanguageResolverInterface::class),
-            $this->makeEmpty(TranslatorInterface::class),
+            $this->makeEmpty(FieldTitleTranslatorInterface::class),
         );
     }
 
@@ -170,9 +158,8 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class),
-            $this->makeEmpty(LabelLanguageResolverInterface::class, ['getLabelLanguage' => 'de']),
-            $this->makeEmpty(TranslatorInterface::class, [
-                'trans' => static fn (string $id, array $parameters, ?string $domain, ?string $locale): string => $domain . '|' . $locale . '|' . $id,
+            $this->makeEmpty(FieldTitleTranslatorInterface::class, [
+                'translate' => static fn (string $title): string => 'translated|' . $title,
             ]),
         );
     }
@@ -429,8 +416,7 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class),
-            $this->makeEmpty(LabelLanguageResolverInterface::class),
-            $this->makeEmpty(TranslatorInterface::class),
+            $this->makeEmpty(FieldTitleTranslatorInterface::class),
         );
     }
 

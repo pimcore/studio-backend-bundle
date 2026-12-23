@@ -16,13 +16,13 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataInheritanceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DetailDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\FieldTitleTranslatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -32,7 +32,6 @@ use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
-use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Callers without a Studio session (e.g. the portal) pass the user explicitly; the services hand it to the adapters.
@@ -182,8 +181,7 @@ final class DataServiceExplicitUserTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class),
-            $this->makeEmpty(LabelLanguageResolverInterface::class),
-            $this->makeEmpty(TranslatorInterface::class),
+            $this->makeEmpty(FieldTitleTranslatorInterface::class),
         );
     }
 

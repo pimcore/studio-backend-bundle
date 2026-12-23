@@ -16,7 +16,6 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataObject\Service;
 use Closure;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\LocalizedFieldsAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\DataExportInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\LightweightDetailDataInterface;
@@ -36,7 +35,6 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Collection\ColumnCollection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
-use Pimcore\Bundle\StudioBackendBundle\Translation\Service\TranslatorServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Bundle\StudioBackendBundle\Version\Schema\DataObjectVersion;
@@ -67,7 +65,6 @@ use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Pimcore\Model\Version as DataObjectVersionModel;
-use Symfony\Contracts\Translation\TranslatorInterface;
 use function array_filter;
 use function array_key_exists;
 use function array_map;
@@ -75,7 +72,6 @@ use function array_values;
 use function count;
 use function implode;
 use function is_iterable;
-use function strlen;
 
 /**
  * @internal
@@ -91,8 +87,7 @@ final readonly class DataService implements DataServiceInterface
         private InheritanceServiceInterface $inheritanceService,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
         private SecurityServiceInterface $securityService,
-        private LabelLanguageResolverInterface $labelLanguageResolver,
-        private TranslatorInterface $translator,
+        private FieldTitleTranslatorInterface $fieldTitleTranslator,
     ) {
     }
 
@@ -205,17 +200,7 @@ final readonly class DataService implements DataServiceInterface
             return $fieldDefinition->getName();
         }
 
-        // Pimcore's translator throws instead of creating a missing key longer than 190 characters
-        if (strlen($title) > 190) {
-            return $title;
-        }
-
-        return $this->translator->trans(
-            $title,
-            [],
-            TranslatorServiceInterface::DOMAIN,
-            $this->labelLanguageResolver->getLabelLanguage() ?: null
-        );
+        return $this->fieldTitleTranslator->translate($title);
     }
 
     /**
