@@ -26,8 +26,10 @@ use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\UrlSlug;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\DataObject\Objectbrick;
 use Pimcore\Model\DataObject\Objectbrick\Data\AbstractData as ObjectBrickData;
+use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 
 /**
@@ -110,6 +112,63 @@ final class InheritanceServiceTest extends Unit
         $this->assertSame('grandparent value', $result->getInheritedValue());
     }
 
+    public function testInheritedValueIsNullWhenTheUserMayNotViewTheAncestor(): void
+    {
+        $user = new User();
+        $parent = $this->makeEmpty(Concrete::class, [
+            'getId' => self::PARENT_ID,
+            'get' => 'parent value',
+            'getNextParentForInheritance' => null,
+            'isAllowed' => static fn (string $type, ?User $user = null): bool => false,
+        ]);
+        $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
+
+        $result = $this->createService()->getFieldInheritanceData(
+            $object,
+            new Input(),
+            self::FIELD_KEY,
+            new FieldContextData(resolveInheritedValue: true, user: $user)
+        );
+
+        $this->assertNull($result->getInheritedValue());
+    }
+
+    public function testInheritedValueIsNullWhenTheCurrentUserMayNotViewTheAncestor(): void
+    {
+        $parent = $this->makeEmpty(Concrete::class, [
+            'getId' => self::PARENT_ID,
+            'get' => 'parent value',
+            'getNextParentForInheritance' => null,
+            'isAllowed' => static fn (string $type, ?User $user = null): bool => false,
+        ]);
+        $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
+
+        $result = $this->createService()->processFieldDefinition($object, new Input(), self::FIELD_KEY, $this->optIn());
+
+        $this->assertNull($result->getInheritedValue());
+    }
+
+    public function testInheritedValueIsReturnedWhenTheUserMayViewTheAncestor(): void
+    {
+        $user = new User();
+        $parent = $this->makeEmpty(Concrete::class, [
+            'getId' => self::PARENT_ID,
+            'get' => 'parent value',
+            'getNextParentForInheritance' => null,
+            'isAllowed' => static fn (string $type, ?User $user = null): bool => $type === 'view',
+        ]);
+        $object = $this->createObject(self::OBJECT_ID, 'own value', $parent);
+
+        $result = $this->createService()->getFieldInheritanceData(
+            $object,
+            new Input(),
+            self::FIELD_KEY,
+            new FieldContextData(resolveInheritedValue: true, user: $user)
+        );
+
+        $this->assertSame('parent value', $result->getInheritedValue());
+    }
+
     public function testInheritedValueIsNullWhenNoAncestorHasAValue(): void
     {
         $parent = $this->createObject(self::PARENT_ID, '');
@@ -189,6 +248,24 @@ final class InheritanceServiceTest extends Unit
         $result = $this->createService()->getInheritanceData($object, [self::FIELD_KEY => new Input()]);
 
         $this->assertSame([], $result);
+    }
+
+    public function testGetInheritanceDataResolvesTheNextParentBehindAFolder(): void
+    {
+        $ancestor = $this->createObject(self::PARENT_ID, 'parent value');
+        $object = $this->makeEmpty(Concrete::class, [
+            'getId' => self::OBJECT_ID,
+            'get' => '',
+            // the direct parent is a folder, the core skips it when it resolves inheritance
+            'getParent' => $this->makeEmpty(Folder::class),
+            'getNextParentForInheritance' => $ancestor,
+        ]);
+
+        $result = $this->createService()->getInheritanceData($object, [self::FIELD_KEY => new Input()]);
+
+        $this->assertInstanceOf(InheritanceData::class, $result['metaData'][self::FIELD_KEY]);
+        $this->assertSame(self::PARENT_ID, $result['metaData'][self::FIELD_KEY]->getObjectId());
+        $this->assertTrue($result['metaData'][self::FIELD_KEY]->isInherited());
     }
 
     public function testGetInheritanceDataBuildsMetaDataPerField(): void
@@ -295,6 +372,7 @@ final class InheritanceServiceTest extends Unit
             'getId' => self::GRANDPARENT_ID,
             'get' => $grandparentBrickContainer,
             'getNextParentForInheritance' => null,
+            'isAllowed' => true,
         ]);
 
         $parentBrickContainer = $this->makeEmpty(Objectbrick::class, [
@@ -349,6 +427,7 @@ final class InheritanceServiceTest extends Unit
             'get' => $value,
             'getParent' => $parent,
             'getNextParentForInheritance' => $parent,
+            'isAllowed' => true,
         ]);
     }
 
