@@ -105,7 +105,7 @@ final class ImportController extends AbstractApiController
         return $this->jsonResponse(
             $this->storeTransferService->importStore(
                 $id,
-                $file->getContent(),
+                (string) $file->getRealPath(),
                 $request->request->getBoolean('dryRun')
             )
         );

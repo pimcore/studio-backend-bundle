@@ -80,13 +80,16 @@ interface StoreTransferServiceInterface
      * A dry run decides all of that and writes nothing, so the caller can show what a replace would
      * remove before it happens.
      *
+     * The artifact is given as the file it is in, never as its contents: it is read incrementally and
+     * is never held in PHP whole.
+     *
      * @throws ConflictException
      * @throws DatabaseException
      * @throws ElementSavingFailedException
      * @throws InvalidArgumentException
      * @throws NotFoundException
      */
-    public function importStore(int $storeId, string $json, bool $dryRun = false): ImportReport;
+    public function importStore(int $storeId, string $path, bool $dryRun = false): ImportReport;
 
     /**
      * Applies the artifact to the store the file itself names, creating that store when the
@@ -99,6 +102,8 @@ interface StoreTransferServiceInterface
      * given. Nothing here ever duplicates or replaces - an operator who wants a configuration in a
      * store of their choosing imports it into that store.
      *
+     * The artifact is given as the file it is in, never as its contents.
+     *
      * @param Closure(string): void|null $onDecision
      *
      * @throws DatabaseException
@@ -106,5 +111,5 @@ interface StoreTransferServiceInterface
      * @throws InvalidArgumentException
      * @throws NotFoundException
      */
-    public function applyArtifact(string $json, bool $dryRun, ?Closure $onDecision = null): ApplyReport;
+    public function applyArtifact(string $path, bool $dryRun, ?Closure $onDecision = null): ApplyReport;
 }

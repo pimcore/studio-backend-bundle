@@ -18,6 +18,7 @@ use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\Basic\Num
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\NumberRangeFilter;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\FullTextSearch\WildcardSearch;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter\DataObject\Classificationstore\QuantityValueFilter;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreGroupScope;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ColumnType;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter\ClassificationStoreFilterTestTrait;
@@ -88,6 +89,63 @@ final class QuantityValueFilterTest extends Unit
         $calls = $this->applyQuantityFilter(['setting' => 'is', 'is' => '7', 'unitId' => 'kg']);
 
         $this->assertSame(7, $calls[0]['filter']->getSearchTerm());
+    }
+
+    /**
+     * The same key, asked of every group it is assigned to. The leaf stays on the sub-modifier:
+     * the key node the filter is addressed by is the key itself, never one of its leaves.
+     */
+    public function testAGroupSpanningFilterAddressesTheKeyWithoutAGroup(): void
+    {
+        $calls = $this->applyFilter(
+            QuantityValueFilter::class,
+            ColumnType::CLASSIFICATION_STORE_QUANTITY_VALUE->value,
+            ['setting' => 'is', 'is' => 5, 'unitId' => 'kg'],
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertArrayNotHasKey('group', $calls[0]);
+        self::assertSame(self::FIELD_NAME, $calls[0]['fieldName']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['keySegment']);
+        self::assertSame(self::NON_LOCALIZED_NODE, $calls[0]['locale']);
+
+        [$valueCondition, $unitCondition] = $calls[0]['subModifiers'];
+        self::assertInstanceOf(NumberFilter::class, $valueCondition);
+        self::assertSame(self::KEY_SEGMENT . '.value', $valueCondition->getFieldName());
+        self::assertInstanceOf(WildcardSearch::class, $unitCondition);
+        self::assertSame(self::KEY_SEGMENT . '.unitId', $unitCondition->getFieldName());
+    }
+
+    /**
+     * The defect this collecting exists for. Sent as two group-spanning calls, the value and the
+     * unit became two independent nested queries, and a key held in several groups could answer
+     * one from each - a length of 467 mm in one group and 10 m in another passing "less than
+     * 400 mm" because the number came from the second and the unit from the first.
+     *
+     * They are one question about one group, so they travel in one call. Which rows that admits
+     * is the search index's half; what is asserted here is that it is given the chance to tell.
+     */
+    public function testTheValueAndTheUnitTravelInOneCallSoNoTwoGroupsCanSplitThem(): void
+    {
+        $calls = $this->applyFilter(
+            QuantityValueFilter::class,
+            ColumnType::CLASSIFICATION_STORE_QUANTITY_VALUE->value,
+            ['setting' => 'less', 'to' => 400, 'unitId' => 'mm'],
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertCount(2, $calls[0]['subModifiers']);
+
+        [$valueCondition, $unitCondition] = $calls[0]['subModifiers'];
+        self::assertInstanceOf(NumberRangeFilter::class, $valueCondition);
+        self::assertSame(self::KEY_SEGMENT . '.value', $valueCondition->getField());
+        self::assertSame(400, $valueCondition->getMax());
+        self::assertInstanceOf(WildcardSearch::class, $unitCondition);
+        self::assertSame(self::KEY_SEGMENT . '.unitId', $unitCondition->getFieldName());
+        self::assertSame('mm', $unitCondition->getSearchTerm());
+        self::assertSame(ClassificationStoreGroupScope::ANY, $calls[0]['groupScope']);
     }
 
     /**

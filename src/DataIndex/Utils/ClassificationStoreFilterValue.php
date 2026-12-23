@@ -22,9 +22,29 @@ final readonly class ClassificationStoreFilterValue
         private readonly int $groupId,
         private readonly int $keyId,
         private readonly string|array $value,
-        private readonly ?string $variant = null
+        private readonly ?string $variant = null,
+        private readonly ?ClassificationStoreGroupScope $groupScope = null
     ) {
 
+    }
+
+    /**
+     * How many of the key's groups have to answer, or null for the one group the column is
+     * anchored to. The group id stays the anchor in every case - it is what identifies the
+     * column - so only the query built from it differs.
+     */
+    public function getGroupScope(): ?ClassificationStoreGroupScope
+    {
+        return $this->groupScope;
+    }
+
+    /**
+     * Whether the filter asks the key of the groups it is assigned to rather than of the anchored
+     * one alone. It says nothing about how many of them must answer; that is the scope itself.
+     */
+    public function spansGroups(): bool
+    {
+        return $this->groupScope !== null;
     }
 
     public function getGroupId(): int

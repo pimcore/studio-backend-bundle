@@ -38,11 +38,19 @@ final class KeyGroupRelation implements AdditionalAttributesInterface
     public function __construct(
         #[Property(description: 'Key ID', type: 'integer', example: 42)]
         private readonly int $keyId,
-        #[Property(description: 'Group ID', type: 'integer', example: 42)]
+        #[Property(
+            description: 'Group ID; with distinctKeys the lowest-numbered group of the key in the scope',
+            type: 'integer',
+            example: 42
+        )]
         private readonly int $groupId,
         #[Property(description: 'Key Name', type: 'string', example: 'value')]
         private readonly string $keyName,
-        #[Property(description: 'Group Name', type: 'string', example: 'value')]
+        #[Property(
+            description: 'Group Name; with distinctKeys the name of the group groupId names',
+            type: 'string',
+            example: 'value'
+        )]
         private readonly string $groupName,
         #[Property(description: 'Key Description', type: 'string', example: 'value', nullable: true)]
         private readonly ?string $keyDescription,

@@ -16,13 +16,16 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfe
 use Closure;
 use Generator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLocalizationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use function array_key_last;
+use function array_unique;
+use function array_values;
 use function count;
 use function is_array;
 use function is_string;
 use function json_decode;
-use function mb_strtolower;
 
 /**
  * @internal
@@ -33,49 +36,47 @@ final readonly class ArtifactTargetMatcher implements ArtifactTargetMatcherInter
 
     public function __construct(
         private KeyLocalizationResolverInterface $keyLocalizationResolver,
+        private int $chunkSize = self::CHUNK_SIZE,
     ) {
     }
 
     /**
      * {@inheritdoc}
      */
-    public function matchEntryKey(
-        array $entries,
-        array $entriesByName,
-        ?string $identifier,
-        string $name,
-    ): ?string {
-        if ($identifier !== null) {
-            return isset($entries[$identifier]) ? $identifier : null;
-        }
-
-        return $entriesByName[mb_strtolower($name)] ?? null;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function indexByName(array $entries, string $field): array
+    public function matchEntries(ArtifactEntryStoreInterface $entries, ArtifactSection $section, array $targets): array
     {
-        $byName = [];
+        $identifiers = [];
+        $names = [];
 
-        foreach ($entries as $entryKey => $entry) {
-            $name = $entry[$field] ?? null;
+        foreach ($targets as $position => $target) {
+            $identifier = $target->getIdentifier();
 
-            if (!is_string($name)) {
-                continue;
+            if ($identifier !== null) {
+                $identifiers[$position] = $identifier;
+            } else {
+                $names[$position] = $target->getName();
             }
-
-            $byName[mb_strtolower($name)] ??= $entryKey;
         }
 
-        return $byName;
+        $byIdentifier = $identifiers === []
+            ? []
+            : $entries->findByKeys($section, array_values(array_unique($identifiers)));
+        $byName = $names === [] ? [] : $entries->findByNames($section, array_values(array_unique($names)));
+        $matched = [];
+
+        foreach ($targets as $position => $target) {
+            $matched[$position] = isset($identifiers[$position])
+                ? ($byIdentifier[$identifiers[$position]] ?? null)
+                : ($byName[$names[$position]] ?? null);
+        }
+
+        return $matched;
     }
 
     /**
      * {@inheritdoc}
      */
-    public function walkTargetByIdCursor(ApplyContext $context, Closure $walk): Generator
+    public function walkTargetChunksByIdCursor(ApplyContext $context, Closure $walk): Generator
     {
         if ($context->getStoreId() === null || $context->isTargetCleared()) {
             return;
@@ -84,20 +85,20 @@ final readonly class ArtifactTargetMatcher implements ArtifactTargetMatcherInter
         $afterId = 0;
 
         do {
-            $targets = $walk($afterId, self::CHUNK_SIZE);
+            $targets = $walk($afterId, $this->chunkSize);
 
-            foreach ($targets as $target) {
-                $afterId = (int) $target->getId();
+            if ($targets !== []) {
+                $afterId = (int) $targets[array_key_last($targets)]->getId();
 
-                yield $target;
+                yield $targets;
             }
-        } while (count($targets) === self::CHUNK_SIZE);
+        } while (count($targets) === $this->chunkSize);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function walkTargetByRowCursor(ApplyContext $context, Closure $walk): Generator
+    public function walkTargetChunksByRowCursor(ApplyContext $context, Closure $walk): Generator
     {
         if ($context->getStoreId() === null || $context->isTargetCleared()) {
             return;
@@ -106,14 +107,14 @@ final readonly class ArtifactTargetMatcher implements ArtifactTargetMatcherInter
         $after = null;
 
         do {
-            $targets = $walk($after, self::CHUNK_SIZE);
+            $targets = $walk($after, $this->chunkSize);
 
-            foreach ($targets as $target) {
-                $after = $target;
+            if ($targets !== []) {
+                $after = $targets[array_key_last($targets)];
 
-                yield $target;
+                yield $targets;
             }
-        } while (count($targets) === self::CHUNK_SIZE);
+        } while (count($targets) === $this->chunkSize);
     }
 
     /**

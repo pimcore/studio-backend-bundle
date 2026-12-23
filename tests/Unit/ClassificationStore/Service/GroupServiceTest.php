@@ -43,6 +43,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data\MultiValue;
 use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\LabelEntityType;
 use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
 use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 use Pimcore\Model\DataObject\Concrete;
@@ -302,7 +303,8 @@ final class GroupServiceTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createOptionLabelLocalizer(),
-            new NullLogger()
+            new NullLogger(),
+            $this->createGroupTitleResolver()
         );
 
         return $this->createService($keyRelationResolver, $keyGroupLayoutService);
@@ -332,6 +334,53 @@ final class GroupServiceTest extends Unit
             ['id', 'name', 'description', 'keys'],
             $attributes[0]->getArguments()['required']
         );
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, bool}>
+     */
+    public static function groupTitleProvider(): array
+    {
+        return [
+            'a stored label row' => [[self::LANGUAGE => 'Technik'], true],
+            'no label row' => [[], false],
+        ];
+    }
+
+    /**
+     * @dataProvider groupTitleProvider
+     *
+     * @param array<string, string> $groupLabels
+     *
+     * @throws Exception
+     */
+    public function testEveryKeyReportsTheGroupHeadingTheGroupLayoutReports(array $groupLabels, bool $translated): void
+    {
+        $keyRelationResolver = $this->createMock(KeyRelationResolverInterface::class);
+        $keyRelationResolver
+            ->method('getByGroup')
+            ->with(self::GROUP_ID)
+            ->willReturn([11 => $this->createRelation(11, 'weight'), 12 => $this->createRelation(12, 'height')]);
+
+        $keyGroupLayoutService = $this->createMock(KeyGroupLayoutServiceInterface::class);
+        $keyGroupLayoutService->method('resolveKeyLabels')->willReturn(self::unlabelledKey());
+        $keyGroupLayoutService->method('getLayoutDefinition')->willReturn(new Input());
+
+        $groupLayout = $this
+            ->createService(
+                $keyRelationResolver,
+                $keyGroupLayoutService,
+                groupLabels: $groupLabels
+            )
+            ->getLayoutDefinition(self::GROUP_ID, new LayoutParameter(self::FIELD_NAME, self::OBJECT_ID));
+
+        $this->assertCount(2, $groupLayout->getKeys());
+        $this->assertSame($translated, $groupLayout->isTitleTranslated());
+
+        foreach ($groupLayout->getKeys() as $key) {
+            $this->assertSame($groupLayout->getTitle(), $key->getGroupTitle());
+            $this->assertSame($groupLayout->isTitleTranslated(), $key->isGroupTitleTranslated());
+        }
     }
 
     /**
@@ -494,7 +543,8 @@ final class GroupServiceTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createOptionLabelLocalizer(),
-            new NullLogger()
+            new NullLogger(),
+            $this->createGroupTitleResolver()
         );
 
         return $this->createService(
@@ -701,6 +751,7 @@ final class GroupServiceTest extends Unit
         ?ConcreteObjectResolverInterface $concreteObjectResolver = null,
         ?SubGroupRepositoryInterface $subGroupRepository = null,
         ?KeyTitleResolverInterface $keyTitleResolver = null,
+        array $groupLabels = [],
     ): GroupService {
         if (!$concreteObjectResolver) {
             $concreteObjectResolver = $this->createMock(ConcreteObjectResolverInterface::class);
@@ -715,6 +766,8 @@ final class GroupServiceTest extends Unit
         $group->setName(self::GROUP_NAME);
         $group->setDescription('Technical attributes');
 
+        $groupLabelsByEntityType = [LabelEntityType::Group->value => [self::GROUP_ID => $groupLabels]];
+
         $groupConfigRepository = $this->createMock(GroupConfigRepositoryInterface::class);
         $groupConfigRepository
             ->method('getById')
@@ -728,13 +781,14 @@ final class GroupServiceTest extends Unit
             $this->createMock(GroupHydratorInterface::class),
             $keyRelationResolver,
             $keyGroupLayoutService,
-            $this->createGroupLayoutHydrator(),
+            $this->createGroupLayoutHydrator([], $groupLabelsByEntityType),
             $this->createMock(ClassDefinitionResolverInterface::class),
             $this->createSubGroupLayoutResolver(
                 $subGroupRepository ?? $this->createMock(SubGroupRepositoryInterface::class)
             ),
             $this->createLabelLanguageResolver(self::LANGUAGE, self::DEFAULT_LANGUAGE),
             $keyTitleResolver ?? $this->createKeyTitleResolver(),
+            $this->createGroupTitleResolver([self::GROUP_ID => $group], $groupLabelsByEntityType),
         );
     }
 

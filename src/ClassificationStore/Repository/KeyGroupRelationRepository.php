@@ -20,14 +20,17 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLocalizati
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SearchHelperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionParametersInterface;
+use Pimcore\Model\DataObject\Classificationstore\GroupConfig\Dao as GroupConfigDao;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig\Dao as KeyConfigDao;
+use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation\Dao as KeyGroupRelationDao;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation\Listing;
 use function array_unique;
 use function array_values;
 use function count;
 use function is_string;
 use function sprintf;
+use function trim;
 
 /**
  * @internal
@@ -41,6 +44,20 @@ final readonly class KeyGroupRelationRepository implements KeyGroupRelationRepos
      * per-row `KeyConfig::getById()` calls collapse into, and it reads the same rows those did.
      */
     private const string KEY_QUERY = 'SELECT * FROM `%s` WHERE `id` IN (?)';
+
+    /**
+     * One row per key: the key's assignment in the lowest-numbered group it is assigned to inside the
+     * same scope. `classificationstore_relations` has no surrogate key - (groupId, keyId) is its
+     * primary key - so the lowest groupId names exactly one row per key and needs no tie-break.
+     *
+     * The subquery names the same tables rather than aliases of them, so the scope's own condition
+     * can be repeated inside it verbatim: unqualified or not, the names resolve to the subquery's
+     * own FROM.
+     *
+     * %1$s = the relations table, %2$s = the FROM list, %3$s = the WHERE of the scope plus the joins.
+     */
+    private const string DISTINCT_KEYS_CONDITION = '(%1$s.keyId, %1$s.groupId) IN '
+        . '(SELECT %1$s.keyId, MIN(%1$s.groupId) FROM %2$s WHERE %3$s GROUP BY %1$s.keyId)';
 
     private const string TITLE_COLUMN = 'title';
 
@@ -65,18 +82,23 @@ final readonly class KeyGroupRelationRepository implements KeyGroupRelationRepos
         int $storeId,
         CollectionParametersInterface $collectionParameters,
         ?array $groupIds = null,
-        ?string $searchTerm = null
+        ?string $searchTerm = null,
+        bool $distinctKeys = false
     ): array {
-        $listing = $this->getBaseListing($storeId, $groupIds, $searchTerm);
+        $listing = $this->getBaseListing($storeId, $groupIds, $searchTerm, $distinctKeys);
         $listing->setOffset($this->getOffset($collectionParameters));
         $listing->setLimit($collectionParameters->getPageSize());
 
         return $listing->getList();
     }
 
-    public function getCountByStoreId(int $storeId, ?array $groupIds = null, ?string $searchTerm = null): int
-    {
-        return $this->getBaseListing($storeId, $groupIds, $searchTerm)->count();
+    public function getCountByStoreId(
+        int $storeId,
+        ?array $groupIds = null,
+        ?string $searchTerm = null,
+        bool $distinctKeys = false
+    ): int {
+        return $this->getBaseListing($storeId, $groupIds, $searchTerm, $distinctKeys)->count();
     }
 
     /**
@@ -170,8 +192,12 @@ final readonly class KeyGroupRelationRepository implements KeyGroupRelationRepos
         return $keyConfig;
     }
 
-    private function getBaseListing(int $storeId, ?array $groupIds = null, ?string $searchTerm = null): Listing
-    {
+    private function getBaseListing(
+        int $storeId,
+        ?array $groupIds = null,
+        ?string $searchTerm = null,
+        bool $distinctKeys = false
+    ): Listing {
         $groupIds = array_map(
             static fn ($group) => $group->getId(),
             $this->groupConfigRepository->getAllGroupsByStore($storeId, $groupIds)
@@ -183,7 +209,48 @@ final readonly class KeyGroupRelationRepository implements KeyGroupRelationRepos
 
         $this->searchHelperService->applyKeyGroupRelationSearchFilter($listing, $searchTerm);
 
+        if ($distinctKeys) {
+            $this->applyDistinctKeysFilter($listing, $groupIds, $searchTerm);
+        }
+
         return $listing;
+    }
+
+    /**
+     * Restricts the listing to one row per key, so LIMIT pages over keys and COUNT(*) counts keys.
+     *
+     * The scope is built a second time and its condition repeated inside the subquery: a
+     * representative picked out of the unscoped table could be a row the outer filter then drops,
+     * which would take the key out of a listing it belongs in. Its parameters are handed over again
+     * for the same reason - the condition, and so its placeholders, occur twice.
+     *
+     * @param int[] $groupIds
+     */
+    private function applyDistinctKeysFilter(Listing $listing, array $groupIds, ?string $searchTerm): void
+    {
+        $scope = new Listing();
+        $this->applyGroupIdsFilter($scope, $groupIds);
+        $this->searchHelperService->applyKeyGroupRelationSearchFilter($scope, $searchTerm);
+
+        $from = KeyGroupRelationDao::TABLE_NAME_RELATIONS . ', ' . KeyConfigDao::TABLE_NAME_KEYS;
+        $where = KeyGroupRelationDao::TABLE_NAME_RELATIONS . '.keyId = ' . KeyConfigDao::TABLE_NAME_KEYS . '.id';
+
+        // the search condition names the group table, so the subquery has to declare it as well
+        if ($scope->getResolveGroupName()) {
+            $from .= ', ' . GroupConfigDao::TABLE_NAME_GROUPS;
+            $where .= ' AND ' . GroupConfigDao::TABLE_NAME_GROUPS . '.id = '
+                . KeyGroupRelationDao::TABLE_NAME_RELATIONS . '.groupId';
+        }
+
+        $condition = trim($scope->getCondition());
+        if ($condition !== '') {
+            $where = $condition . ' AND ' . $where;
+        }
+
+        $listing->addConditionParam(
+            sprintf(self::DISTINCT_KEYS_CONDITION, KeyGroupRelationDao::TABLE_NAME_RELATIONS, $from, $where),
+            $scope->getConditionVariables()
+        );
     }
 
     private function applyGroupKeyOrder(Listing $listing): void
