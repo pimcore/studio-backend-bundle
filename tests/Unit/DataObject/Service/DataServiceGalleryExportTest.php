@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ImageGalleryAdapt
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\FieldTitleTranslatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
@@ -83,7 +84,8 @@ final class DataServiceGalleryExportTest extends Unit
             $adapterService,
             $this->createMock(InheritanceServiceInterface::class),
             $this->createMock(WorkflowDetailsServiceInterface::class),
-            $this->createMock(SecurityServiceInterface::class)
+            $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(FieldTitleTranslatorInterface::class)
         );
 
         return $service->getExportFieldValue(
@@ -147,7 +149,8 @@ final class DataServiceGalleryExportTest extends Unit
             $adapterService,
             $this->createMock(InheritanceServiceInterface::class),
             $this->createMock(WorkflowDetailsServiceInterface::class),
-            $this->createMock(SecurityServiceInterface::class)
+            $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(FieldTitleTranslatorInterface::class)
         );
 
         $result = $service->getExportFieldValue($object, $definition, 'reverse', new FieldContextData(user: new User()));

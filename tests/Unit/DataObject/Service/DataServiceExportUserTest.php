@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\EncryptedFieldAda
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\FieldTitleTranslatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
@@ -126,7 +127,8 @@ final class DataServiceExportUserTest extends Unit
             $adapterService,
             $this->createMock(InheritanceServiceInterface::class),
             $this->createMock(WorkflowDetailsServiceInterface::class),
-            $security
+            $security,
+            $this->createMock(FieldTitleTranslatorInterface::class)
         );
     }
 }
