@@ -358,6 +358,10 @@ final class AdvancedColumnResolver implements
 
     /**
      * Advanced many-to-many relations return metadata wrappers instead of the related elements.
+     *
+     * The wrappers only hold the target id, so the unwrap loads each target through Pimcore's
+     * runtime-cached getById(), at most once per request. This is the same per-target cost a plain
+     * many-to-many relation pays when its field is loaded; Pimcore offers no batch loader that is cheaper.
      */
     private function unwrapRelationMetadata(mixed $relationElement): mixed
     {
