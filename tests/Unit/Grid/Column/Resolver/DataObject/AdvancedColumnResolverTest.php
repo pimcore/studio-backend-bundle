@@ -30,6 +30,8 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Service\TransformerLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedValue;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\UserInterface;
 use function in_array;
 
@@ -249,6 +251,19 @@ final class AdvancedColumnResolverTest extends Unit
         };
     }
 
+    /**
+     * getObject() resolves the object by its id, so the wrapper is stubbed instead of backed by a stored object.
+     */
+    private function objectMetadata(string $label): ObjectMetadata
+    {
+        return $this->makeEmpty(ObjectMetadata::class, ['getObject' => $this->relatedObject($label)]);
+    }
+
+    private function elementMetadata(string $label): ElementMetadata
+    {
+        return $this->makeEmpty(ElementMetadata::class, ['getElement' => $this->relatedObject($label)]);
+    }
+
     private function rowObject(mixed $supplier): Concrete
     {
         $row = new class() extends Concrete {
@@ -331,6 +346,77 @@ final class AdvancedColumnResolverTest extends Unit
                 }
             },
         ]);
+    }
+
+    /**
+     * The getter of an advanced many-to-many object relation returns ObjectMetadata wrappers, not objects.
+     *
+     * @see https://github.com/pimcore/platform-version/issues/953
+     */
+    public function testAdvancedManyToManyObjectRelationResolvesWrappedObjects(): void
+    {
+        $resolved = [];
+        $resolver = $this->buildResolver(
+            $this->securityDenying($this->makeEmpty(UserInterface::class), ['hidden']),
+            $resolved
+        );
+
+        $result = $resolver->resolveForCoreElement(
+            $this->relationColumn(),
+            $this->rowObject([
+                $this->objectMetadata('first'),
+                $this->objectMetadata('hidden'),
+                $this->objectMetadata('second'),
+            ])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(2, $values);
+        self::assertSame('first', $values[0]->getValue());
+        self::assertSame('second', $values[1]->getValue());
+        self::assertSame('supplier', $values[0]->getRelation());
+        self::assertSame(['first', 'second'], $resolved);
+    }
+
+    /**
+     * The getter of an advanced many-to-many relation (any element type) returns ElementMetadata wrappers.
+     *
+     * @see https://github.com/pimcore/platform-version/issues/953
+     */
+    public function testAdvancedManyToManyRelationResolvesWrappedObjects(): void
+    {
+        $resolved = [];
+        $resolver = $this->buildResolver(
+            $this->securityDenying($this->makeEmpty(UserInterface::class), []),
+            $resolved
+        );
+
+        $result = $resolver->resolveForCoreElement(
+            $this->relationColumn(),
+            $this->rowObject([$this->elementMetadata('first')])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(1, $values);
+        self::assertSame('first', $values[0]->getValue());
+        self::assertSame(['first'], $resolved);
+    }
+
+    public function testAdvancedRelationWithoutWrappedObjectIsSkipped(): void
+    {
+        $resolved = [];
+        $resolver = $this->buildResolver(
+            $this->securityDenying($this->makeEmpty(UserInterface::class), []),
+            $resolved
+        );
+
+        $result = $resolver->resolveForCoreElement(
+            $this->relationColumn(),
+            $this->rowObject([new ObjectMetadata('supplier'), new ElementMetadata('supplier')])
+        );
+
+        self::assertSame([], $resolved);
+        self::assertSame([], $result->getValue());
     }
 
     public function testRelationTargetWithoutViewPermissionIsNotResolved(): void
