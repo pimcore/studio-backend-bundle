@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
@@ -25,6 +26,7 @@ use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\UserInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * @internal
@@ -70,6 +72,8 @@ final class DataServiceReadOnlyFieldsTest extends Unit
             $this->createMock(InheritanceServiceInterface::class),
             $this->createMock(WorkflowDetailsServiceInterface::class),
             $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(LabelLanguageResolverInterface::class),
+            $this->createMock(TranslatorInterface::class)
         );
 
         $service->updateEditableData(

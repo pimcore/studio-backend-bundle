@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Adapter\ImageGalleryAdapter;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
@@ -31,6 +32,7 @@ use Pimcore\Model\DataObject\Data\Hotspotimage;
 use Pimcore\Model\DataObject\Data\ImageGallery;
 use Pimcore\Model\User;
 use ReflectionClass;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Localized gallery export must check and serialize the same (column locale) value.
@@ -83,7 +85,9 @@ final class DataServiceGalleryExportTest extends Unit
             $adapterService,
             $this->createMock(InheritanceServiceInterface::class),
             $this->createMock(WorkflowDetailsServiceInterface::class),
-            $this->createMock(SecurityServiceInterface::class)
+            $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(LabelLanguageResolverInterface::class),
+            $this->createMock(TranslatorInterface::class)
         );
 
         return $service->getExportFieldValue(
@@ -147,7 +151,9 @@ final class DataServiceGalleryExportTest extends Unit
             $adapterService,
             $this->createMock(InheritanceServiceInterface::class),
             $this->createMock(WorkflowDetailsServiceInterface::class),
-            $this->createMock(SecurityServiceInterface::class)
+            $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(LabelLanguageResolverInterface::class),
+            $this->createMock(TranslatorInterface::class)
         );
 
         $result = $service->getExportFieldValue($object, $definition, 'reverse', new FieldContextData(user: new User()));
