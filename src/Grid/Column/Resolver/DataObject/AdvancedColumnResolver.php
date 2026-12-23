@@ -41,10 +41,13 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use function array_filter;
 use function array_key_exists;
+use function array_map;
 use function array_values;
 use function is_array;
 use function is_object;
@@ -339,7 +342,10 @@ final class AdvancedColumnResolver implements
 
         if (is_array($relation)) {
             return $this->filterViewableElements(
-                array_filter($relation, static fn ($relationElement) => $relationElement instanceof Concrete)
+                array_filter(
+                    array_map($this->unwrapRelationMetadata(...), $relation),
+                    static fn ($relationElement) => $relationElement instanceof Concrete
+                )
             );
         }
 
@@ -348,6 +354,18 @@ final class AdvancedColumnResolver implements
         }
 
         return $this->filterViewableElements([$relation]);
+    }
+
+    /**
+     * Advanced many-to-many relations return metadata wrappers instead of the related elements.
+     */
+    private function unwrapRelationMetadata(mixed $relationElement): mixed
+    {
+        return match (true) {
+            $relationElement instanceof ObjectMetadata => $relationElement->getObject(),
+            $relationElement instanceof ElementMetadata => $relationElement->getElement(),
+            default => $relationElement,
+        };
     }
 
     /**
