@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Class\Service;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Lib\PimcoreResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Class\Service\StoredDefinitionService;
 use Exception;
 use Pimcore\Bundle\StudioBackendBundle\Class\Hydrator\CustomLayout\CustomLayoutHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
@@ -164,7 +166,8 @@ final class CustomLayoutServiceEditorCollectionTest extends Unit
             $dataObjectService,
             $this->createMock(DownloadServiceInterface::class),
             $this->createMock(EventDispatcherInterface::class),
-            $layoutService ?? $this->createMock(LayoutServiceInterface::class)
+            $layoutService ?? $this->createMock(LayoutServiceInterface::class),
+            new StoredDefinitionService($this->createStub(PimcoreResolverInterface::class))
         );
     }
 
