@@ -55,6 +55,18 @@ final class CachedWorkflowGraphServiceTest extends Unit
         $this->assertSame(4, $inner->calls);
     }
 
+    public function testPlaceNamesContainingDelimitersDoNotShareCacheEntry(): void
+    {
+        $inner = new CountingGraphService();
+        $service = $this->createService($inner);
+        $element = $this->makeEmpty(ElementInterface::class);
+
+        $service->getGraph($element, $this->createWorkflow('product', ['a,b']), 'svg');
+        $service->getGraph($element, $this->createWorkflow('product', ['a', 'b']), 'svg');
+
+        $this->assertSame(2, $inner->calls);
+    }
+
     public function testGraphIsRenderedAgainWhenWorkflowConfigurationChanges(): void
     {
         $inner = new CountingGraphService();
