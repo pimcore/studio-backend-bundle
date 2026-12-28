@@ -17,7 +17,7 @@ use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Document\SearchResult\Doc
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Document\SearchResult\SearchResultItem\Page;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Document;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\PageSnippet\PageSnippet;
-use  Pimcore\Bundle\StudioBackendBundle\Document\Service\HydratorServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Document\Service\HydratorServiceInterface;
 
 /**
  * @internal
@@ -34,8 +34,9 @@ final readonly class DocumentHydrator implements DocumentHydratorInterface
         $documentBaseData = $this->hydratorService->getBaseDocumentData($item);
 
         if ($item instanceof Page) {
-            $documentBaseData[] = $item->getTitle();
-            $documentBaseData[] = $item->getDescription();
+            $isViewable = $item->getPermissions()->isView();
+            $documentBaseData[] = $isViewable ? $item->getTitle() : null;
+            $documentBaseData[] = $isViewable ? $item->getDescription() : null;
 
             $searchData = $item->getSearchIndexData();
             $documentBaseData[] = (bool) ($searchData['system_fields']['staticGeneratorEnabled'] ?? false);
