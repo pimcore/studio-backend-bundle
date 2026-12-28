@@ -74,7 +74,8 @@ final readonly class VersionService implements VersionServiceInterface
                 $versionObject,
                 $scheduledTasks,
                 $element->getVersionCount(),
-                $element->getModificationDate()
+                $element->getModificationDate(),
+                $this->isPreparedVersion($versionObject, $element)
             );
 
             $this->eventDispatcher->dispatch(
@@ -162,7 +163,7 @@ final readonly class VersionService implements VersionServiceInterface
      * A version prepared for the element is newer than its persisted state (the draft rule of the core's
      * getLatestVersion()), it is published in place. An older version (a rollback) is published as a new version, so
      * the history keeps it as it was, and so is an auto-save version: it is rewritten by the editor of its user at
-     * any time
+     * any time. The version list shows a prepared version as a draft
      */
     private function isPreparedVersion(Version $version, ElementInterface $currentElement): bool
     {
