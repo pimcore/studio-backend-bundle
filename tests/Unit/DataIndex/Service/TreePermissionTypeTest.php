@@ -43,7 +43,6 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DataObjectSearchService
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\DocumentSearchServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\Filter\TreePqlService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectService;
-use Pimcore\Bundle\StudioBackendBundle\Document\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\DocumentService;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -52,9 +51,9 @@ use Pimcore\Model\DataObject\Folder;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Psr\Log\NullLogger;
-use RuntimeException;
-use ReflectionNamedType;
 use ReflectionClass;
+use ReflectionNamedType;
+use RuntimeException;
 use function sprintf;
 
 /**
