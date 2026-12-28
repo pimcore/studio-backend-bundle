@@ -66,7 +66,8 @@ final readonly class CachedWorkflowGraphService implements WorkflowGraphServiceI
         sort($places);
         $name = $workflow->getName();
 
-        return self::CACHE_KEY_PREFIX . hash('sha256', 
+        return self::CACHE_KEY_PREFIX . hash(
+            'sha256',
             $name . '|' . implode(',', $places) . '|' . $format . '|' .
             json_encode($this->workflowsConfig[$name] ?? [], JSON_THROW_ON_ERROR)
         );
