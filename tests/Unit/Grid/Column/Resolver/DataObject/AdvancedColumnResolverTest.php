@@ -20,7 +20,10 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResol
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\LocalizedFieldResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\CoreElementColumnResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ExportResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\Resolver\DataObject\AdapterResolver;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\Resolver\DataObject\AdvancedColumnResolver;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\Resolver\ResolverTypeGuesserInterface;
@@ -31,11 +34,15 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Service\GridServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\TransformerLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedColumnSourceFieldContext;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedValue;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\UserInterface;
 use RuntimeException;
+use function in_array;
 
 /**
  * @internal
@@ -73,6 +80,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class),
             $this->makeEmpty(LocalizedFieldResolverInterface::class),
             new AdvancedColumnSourceFieldContext(),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
 
         $column = new Column(
@@ -129,6 +137,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class),
             $this->makeEmpty(LocalizedFieldResolverInterface::class),
             new AdvancedColumnSourceFieldContext(),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
 
         $column = new Column(
@@ -183,6 +192,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class),
             $this->makeEmpty(LocalizedFieldResolverInterface::class),
             new AdvancedColumnSourceFieldContext(),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
 
         $column = new Column(
@@ -246,6 +256,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class),
             $this->makeEmpty(LocalizedFieldResolverInterface::class),
             new AdvancedColumnSourceFieldContext(),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
 
         $column = new Column(
@@ -289,6 +300,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class, ['getDefaultLanguage' => 'en']),
             $this->makeEmpty(LocalizedFieldResolverInterface::class, ['doGetFallbackValues' => true]),
             $sourceFieldContext,
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
         $resolver = $this->makeResolverWithNoopTransformer($adapterResolver, $sourceFieldContext, 'dataobject.adapter');
         $column = $this->makeAdvancedColumnWithTransformer('description');
@@ -430,6 +442,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class),
             $this->makeEmpty(LocalizedFieldResolverInterface::class),
             new AdvancedColumnSourceFieldContext(),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
 
         $column = $this->makeAdvancedColumn('description', withTransformer: false);
@@ -471,6 +484,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class),
             $this->makeEmpty(LocalizedFieldResolverInterface::class),
             new AdvancedColumnSourceFieldContext(),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
 
         $column = $this->makeAdvancedColumnWithTransformer('description');
@@ -502,6 +516,7 @@ final class AdvancedColumnResolverTest extends Unit
             $this->makeEmpty(ToolResolverInterface::class),
             $this->makeEmpty(LocalizedFieldResolverInterface::class),
             $sourceFieldContext,
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
     }
 
@@ -575,5 +590,324 @@ final class AdvancedColumnResolverTest extends Unit
                 'transformers' => $withTransformer ? [['key' => 'noop', 'config' => []]] : [],
             ],
         );
+    }
+
+    /**
+     * The getter of an advanced many-to-many object relation returns ObjectMetadata wrappers, not objects.
+     *
+     * @see https://github.com/pimcore/platform-version/issues/953
+     */
+    public function testAdvancedManyToManyObjectRelationResolvesWrappedObjects(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved);
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([$this->makeObjectMetadata('first'), $this->makeObjectMetadata('second')])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(2, $values);
+        self::assertSame('first', $values[0]->getValue());
+        self::assertSame('second', $values[1]->getValue());
+        self::assertSame('supplier', $values[0]->getRelation());
+        self::assertSame(['first', 'second'], $resolved);
+    }
+
+    /**
+     * The getter of an advanced many-to-many relation (any element type) returns ElementMetadata wrappers.
+     *
+     * @see https://github.com/pimcore/platform-version/issues/953
+     */
+    public function testAdvancedManyToManyRelationResolvesWrappedObjects(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved);
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([$this->makeElementMetadata('first')])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(1, $values);
+        self::assertSame('first', $values[0]->getValue());
+        self::assertSame(['first'], $resolved);
+    }
+
+    public function testAdvancedRelationWithoutWrappedObjectIsSkipped(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved);
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([new ObjectMetadata('supplier'), new ElementMetadata('supplier')])
+        );
+
+        self::assertSame([], $resolved);
+        self::assertSame([], $result->getValue());
+    }
+
+    private function makeRelationColumn(): Column
+    {
+        return new Column(
+            key: 'advanced',
+            locale: null,
+            type: 'dataobject.advanced',
+            group: ['advanced'],
+            config: [
+                'advancedColumns' => [
+                    [
+                        'key' => 'relationField',
+                        'config' => ['relation' => 'supplier', 'field' => 'name'],
+                    ],
+                ],
+                'transformers' => [],
+            ],
+        );
+    }
+
+    private function makeRelatedObject(string $label): Concrete
+    {
+        return new class($label) extends Concrete {
+            public function __construct(public string $label)
+            {
+            }
+
+            public function getClassId(): string
+            {
+                return 'LP';
+            }
+        };
+    }
+
+    /**
+     * getObject() resolves the object by its id, so the wrapper is stubbed instead of backed by a stored object.
+     */
+    private function makeObjectMetadata(string $label): ObjectMetadata
+    {
+        return $this->makeEmpty(ObjectMetadata::class, ['getObject' => $this->makeRelatedObject($label)]);
+    }
+
+    private function makeElementMetadata(string $label): ElementMetadata
+    {
+        return $this->makeEmpty(ElementMetadata::class, ['getElement' => $this->makeRelatedObject($label)]);
+    }
+
+    private function makeRowObject(mixed $supplier): Concrete
+    {
+        $row = new class() extends Concrete {
+            public mixed $supplier = null;
+
+            public function __construct()
+            {
+            }
+
+            public function getClassId(): string
+            {
+                return 'LP';
+            }
+
+            public function getSupplier(): mixed
+            {
+                return $this->supplier;
+            }
+        };
+        $row->supplier = $supplier;
+
+        return $row;
+    }
+
+    /**
+     * @param string[] $resolvedLabels
+     */
+    private function makeRelationResolver(
+        array &$resolvedLabels,
+        ?SecurityServiceInterface $securityService = null,
+    ): AdvancedColumnResolver {
+        $subResolver = new class($resolvedLabels) implements
+            CoreElementColumnResolverInterface,
+            ExportResolverInterface {
+            public function __construct(private array &$labels)
+            {
+            }
+
+            public function resolveForCoreElement(Column $column, $element): ColumnData
+            {
+                $this->labels[] = $element->label;
+
+                return new ColumnData(key: 'name', locale: null, value: $element->label, fieldType: 'input');
+            }
+
+            public function resolveForExport(Column $column, $element, UserInterface $user): ColumnData
+            {
+                $this->labels[] = $element->label;
+
+                return new ColumnData(key: 'name', locale: null, value: $element->label, fieldType: 'input');
+            }
+        };
+
+        return new AdvancedColumnResolver(
+            $this->makeEmpty(TransformerLoaderInterface::class, ['loadTransformers' => []]),
+            $this->makeEmpty(GridServiceInterface::class, [
+                'getColumnResolvers' => ['dataobject.input' => $subResolver],
+                'isLocaleViewableForElement' => true,
+            ]),
+            $this->makeEmpty(ResolverTypeGuesserInterface::class, [
+                'guessType' => 'dataobject.input',
+                'isLocalizable' => false,
+            ]),
+            $this->makeEmpty(ToolResolverInterface::class),
+            $this->makeEmpty(LocalizedFieldResolverInterface::class),
+            new AdvancedColumnSourceFieldContext(),
+            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => $this->makeEmpty(UserInterface::class),
+            ]),
+        );
+    }
+
+    /**
+     * @param string[] $deniedLabels
+     */
+    private function securityDenying(UserInterface $user, array $deniedLabels): SecurityServiceInterface
+    {
+        return $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => $user,
+            'hasElementPermission' => static function ($element) use ($deniedLabels): void {
+                if (in_array($element->label, $deniedLabels, true)) {
+                    throw new ForbiddenException();
+                }
+            },
+        ]);
+    }
+
+    public function testRelationTargetWithoutViewPermissionIsNotResolved(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver(
+            $resolved,
+            $this->securityDenying($this->makeEmpty(UserInterface::class), ['hidden'])
+        );
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject($this->makeRelatedObject('hidden'))
+        );
+
+        self::assertSame([], $resolved);
+        self::assertSame([], $result->getValue());
+    }
+
+    public function testMixedToManyRelationOnlyResolvesViewableTargets(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver(
+            $resolved,
+            $this->securityDenying($this->makeEmpty(UserInterface::class), ['hidden'])
+        );
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([$this->makeRelatedObject('visible'), $this->makeRelatedObject('hidden')])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(1, $values);
+        self::assertSame('visible', $values[0]->getValue());
+        self::assertSame('supplier', $values[0]->getRelation());
+        self::assertSame(['visible'], $resolved);
+    }
+
+    /**
+     * 2026.4 unwraps advanced many-to-many metadata wrappers; the unwrapped targets are checked like plain ones.
+     */
+    public function testAdvancedManyToManyRelationOnlyResolvesViewableWrappedTargets(): void
+    {
+        $resolved = [];
+        $resolver = $this->makeRelationResolver(
+            $resolved,
+            $this->securityDenying($this->makeEmpty(UserInterface::class), ['hidden'])
+        );
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject([$this->makeObjectMetadata('visible'), $this->makeElementMetadata('hidden')])
+        );
+
+        $values = $result->getValue();
+        self::assertCount(1, $values);
+        self::assertSame('visible', $values[0]->getValue());
+        self::assertSame(['visible'], $resolved);
+    }
+
+    public function testExportChecksPermissionWithExportUserAndOmitsHiddenTarget(): void
+    {
+        $exportUser = $this->makeEmpty(UserInterface::class);
+        $checked = [];
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => $this->makeEmpty(UserInterface::class),
+            'hasElementPermission' => static function ($element, $user) use (&$checked): void {
+                $checked[] = $user;
+
+                throw new ForbiddenException();
+            },
+        ]);
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved, $security);
+
+        $result = $resolver->resolveForExport(
+            $this->makeRelationColumn(),
+            $this->makeRowObject($this->makeRelatedObject('hidden')),
+            $exportUser
+        );
+
+        self::assertSame([], $resolved);
+        self::assertSame('', $result->getValue());
+        self::assertCount(1, $checked);
+        self::assertSame($exportUser, $checked[0]);
+    }
+
+    public function testNoRelationValuesWhenCurrentUserCannotBeResolved(): void
+    {
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => static function (): never {
+                throw new UserNotFoundException();
+            },
+        ]);
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved, $security);
+
+        $result = $resolver->resolveForCoreElement(
+            $this->makeRelationColumn(),
+            $this->makeRowObject($this->makeRelatedObject('any'))
+        );
+
+        self::assertSame([], $resolved);
+        self::assertSame([], $result->getValue());
+    }
+
+    public function testExportUserIsNotReusedForLaterCoreElementResolution(): void
+    {
+        $exportUser = $this->makeEmpty(UserInterface::class);
+        $currentUser = $this->makeEmpty(UserInterface::class);
+        $checked = [];
+        $security = $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => $currentUser,
+            'hasElementPermission' => static function ($element, $user) use (&$checked): void {
+                $checked[] = $user;
+            },
+        ]);
+        $resolved = [];
+        $resolver = $this->makeRelationResolver($resolved, $security);
+        $row = $this->makeRowObject($this->makeRelatedObject('a'));
+
+        $resolver->resolveForExport($this->makeRelationColumn(), $row, $exportUser);
+        $checked = [];
+        $resolver->resolveForCoreElement($this->makeRelationColumn(), $row);
+
+        self::assertCount(1, $checked);
+        self::assertSame($currentUser, $checked[0]);
     }
 }

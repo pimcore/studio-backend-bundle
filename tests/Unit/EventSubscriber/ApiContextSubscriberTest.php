@@ -71,6 +71,27 @@ final class ApiContextSubscriberTest extends Unit
         $this->createSubscriber()->onKernelRequest($this->createEvent('/%70imcore-studio/api/data-objects/1'));
     }
 
+    public function testMcpPathSetsTheDataContext(): void
+    {
+        $this->expectContextToBeSet();
+
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/pimcore-mcp/studio/objects-read'));
+    }
+
+    public function testPercentEncodedMcpPathSetsTheDataContext(): void
+    {
+        $this->expectContextToBeSet();
+
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/%70imcore-mcp/studio/x'));
+    }
+
+    public function testSimilarMcpPathLeavesTheContextAlone(): void
+    {
+        $this->expectContextNotToBeSet();
+
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/pimcore-mcp-something-else/x'));
+    }
+
     public function testDoubleEncodedPrefixIsNotClaimed(): void
     {
         $this->expectContextNotToBeSet();

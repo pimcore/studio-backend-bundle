@@ -77,6 +77,7 @@ final class AssetResolver implements
         try {
             $relatedAsset = $this->assetService->getAsset(
                 reset($asset['asset']),
+                false,
                 false
             );
         } catch (ForbiddenException|NotFoundException) {

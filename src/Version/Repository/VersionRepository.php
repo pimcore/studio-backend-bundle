@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Version\Repository;
 
+use Closure;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
@@ -44,6 +45,7 @@ final readonly class VersionRepository implements VersionRepositoryInterface
         private SecurityServiceInterface $securityService,
         private VersionResolverInterface $versionResolver,
         private McpCallContextInterface $mcpCallContext,
+        private ?Closure $versionListingFactory = null,
     ) {
 
     }
@@ -160,19 +162,32 @@ final readonly class VersionRepository implements VersionRepositoryInterface
     public function cleanupVersions(
         ElementParameters $elementParameters,
         ?int $modificationDate,
+        UserInterface $user
     ): array {
         $deletedVersions = [];
+        $userId = $user->getId();
         $list = $this->getVersionListing(
-            'cid = ? AND ctype = ? AND date <> ?',
+            'cid = ? AND ctype = ? AND date <> ? AND (autoSave = 0 OR (autoSave = 1 AND userId = ?))',
             [
                 $elementParameters->getId(),
                 $elementParameters->getType(),
                 $modificationDate,
+                $userId,
             ]
         );
         $versions = $list->load();
 
         foreach ($versions as $version) {
+            // never delete autosave drafts of other users
+            if ($version->isAutoSave() && $version->getUserId() !== $userId) {
+                continue;
+            }
+
+            // keep the version matching the element's modification date (mirrors `date <> ?`)
+            if ($modificationDate !== null && $version->getDate() === $modificationDate) {
+                continue;
+            }
+
             $deletedVersions[] = $version->getId();
             $version->delete();
         }
@@ -235,7 +250,9 @@ final readonly class VersionRepository implements VersionRepositoryInterface
         string $condition,
         array $params,
     ): VersionListing {
-        $list = new VersionListing();
+        $list = $this->versionListingFactory !== null
+            ? ($this->versionListingFactory)()
+            : new VersionListing();
         $list->setLoadAutoSave(true);
         $list->setCondition($condition, $params)
             ->setOrderKey('id')

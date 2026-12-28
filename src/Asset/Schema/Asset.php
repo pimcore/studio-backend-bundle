@@ -73,7 +73,7 @@ class Asset extends Element implements
         #[Property(description: 'Full path', type: 'string', example: '/path/to/asset.jpg')]
         private readonly string $fullPath,
         #[Property(ref: AssetPermissions::class)]
-        private readonly AssetPermissions $permissions,
+        private AssetPermissions $permissions,
         int $id,
         int $parentId,
         string $path,
@@ -140,6 +140,11 @@ class Asset extends Element implements
     public function getPermissions(): AssetPermissions
     {
         return $this->permissions;
+    }
+
+    public function setPermissions(AssetPermissions $permissions): void
+    {
+        $this->permissions = $permissions;
     }
 
     /**

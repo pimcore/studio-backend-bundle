@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Workflow\Service;
 
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Response\ActionSubmissionResponse;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Schema\SubmitAction;
 use Pimcore\Model\DataObject\Concrete;
@@ -21,6 +22,7 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use Pimcore\Workflow\GlobalAction;
 use Pimcore\Workflow\Transition;
+use Symfony\Component\Workflow\Transition as SymfonyTransition;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 /**
@@ -28,6 +30,9 @@ use Symfony\Component\Workflow\WorkflowInterface;
  */
 interface WorkflowActionServiceInterface
 {
+    /**
+     * @throws ForbiddenException
+     */
     public function submitAction(
         UserInterface $user,
         SubmitAction $parameters
@@ -43,6 +48,16 @@ interface WorkflowActionServiceInterface
      * @return GlobalAction[]
      */
     public function getGlobalActions(
+        WorkflowInterface $workflow,
+        ElementInterface $element
+    ): array;
+
+    /**
+     * Enabled transitions the current user is allowed to submit.
+     *
+     * @return SymfonyTransition[]
+     */
+    public function getSubmittableTransitions(
         WorkflowInterface $workflow,
         ElementInterface $element
     ): array;

@@ -17,8 +17,10 @@ use Exception;
 use JsonException;
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\LocalizedFieldResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\TransformerException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ColumnResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\CoreElementColumnResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ExportResolverInterface;
@@ -36,12 +38,17 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedColumnSourceFieldContex
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedValue;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\FieldDefinitionTrait;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\Trait\LocalizedValueTrait;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\DataObject\Data\ElementMetadata;
+use Pimcore\Model\DataObject\Data\ObjectMetadata;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use function array_filter;
 use function array_key_exists;
+use function array_map;
 use function array_values;
 use function is_array;
 use function is_object;
@@ -78,6 +85,7 @@ final class AdvancedColumnResolver implements
         private readonly ToolResolverInterface $toolResolver,
         private readonly LocalizedFieldResolverInterface $localizedFieldResolver,
         private readonly AdvancedColumnSourceFieldContextInterface $sourceFieldContext,
+        private readonly SecurityServiceInterface $securityService,
     ) {
     }
 
@@ -110,6 +118,8 @@ final class AdvancedColumnResolver implements
      */
     public function resolveForCoreElement(Column $column, ElementInterface $element): ColumnData
     {
+        // Never reuse a user cached by an earlier export call on this shared service
+        $this->user = null;
         $this->doResolve($column, $element);
 
         $this->doApplyTransformers($column);
@@ -276,14 +286,23 @@ final class AdvancedColumnResolver implements
             return;
         }
 
-        $data = null;
-        if ($resolver instanceof CoreElementColumnResolverInterface && !$export) {
-            $data = $resolver->resolveForCoreElement($subColumn, $element);
-        }
+        $data = $this->withFallbackRespectingLocalePermission(
+            $element,
+            $subColumn->getLocale(),
+            $isLocalizable,
+            function () use ($resolver, $subColumn, $element, $export): ?ColumnData {
+                $data = null;
+                if ($resolver instanceof CoreElementColumnResolverInterface && !$export) {
+                    $data = $resolver->resolveForCoreElement($subColumn, $element);
+                }
 
-        if ($resolver instanceof ExportResolverInterface && $export) {
-            $data = $resolver->resolveForExport($subColumn, $element, $this->user);
-        }
+                if ($resolver instanceof ExportResolverInterface && $export) {
+                    $data = $resolver->resolveForExport($subColumn, $element, $this->user);
+                }
+
+                return $data;
+            }
+        );
 
         $relationName = null;
         if ($fieldConfig instanceof RelationFieldConfig) {
@@ -341,15 +360,19 @@ final class AdvancedColumnResolver implements
             return [];
         }
 
-        $relation = $this->getLocalizedValueFromKey(
-            $relationKey,
+        $relation = $this->withFallbackRespectingLocalePermission(
+            $element,
             $relationLocale,
-            $element
+            $isRelationLocalizable,
+            fn (): mixed => $this->getLocalizedValueFromKey($relationKey, $relationLocale, $element)
         );
 
         if (is_array($relation)) {
-            return array_values(
-                array_filter($relation, static fn ($relationElement) => $relationElement instanceof Concrete)
+            return $this->filterViewableElements(
+                array_filter(
+                    array_map($this->unwrapRelationMetadata(...), $relation),
+                    static fn ($relationElement) => $relationElement instanceof Concrete
+                )
             );
         }
 
@@ -357,7 +380,100 @@ final class AdvancedColumnResolver implements
             return [];
         }
 
-        return [$relation];
+        return $this->filterViewableElements([$relation]);
+    }
+
+    /**
+     * Keeps only the related elements the acting user may view.
+     *
+     * @param Concrete[] $elements
+     *
+     * @return Concrete[]
+     */
+    private function filterViewableElements(array $elements): array
+    {
+        if ($elements === []) {
+            return [];
+        }
+
+        $user = $this->getActingUser();
+        if ($user === null) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $elements,
+            fn (Concrete $relationElement) => $this->isElementViewable($relationElement, $user)
+        ));
+    }
+
+    private function isElementViewable(Concrete $element, UserInterface $user): bool
+    {
+        try {
+            $this->securityService->hasElementPermission($element, $user, ElementPermissions::VIEW_PERMISSION);
+        } catch (ForbiddenException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function getActingUser(): ?UserInterface
+    {
+        if ($this->user !== null) {
+            return $this->user;
+        }
+
+        try {
+            return $this->securityService->getCurrentUser();
+        } catch (UserNotFoundException) {
+            return null;
+        }
+    }
+
+    /**
+     * Advanced many-to-many relations return metadata wrappers instead of the related elements.
+     *
+     * The wrappers only hold the target id, so the unwrap loads each target through Pimcore's
+     * runtime-cached getById(), at most once per request. This is the same per-target cost a plain
+     * many-to-many relation pays when its field is loaded; Pimcore offers no batch loader that is cheaper.
+     */
+    private function unwrapRelationMetadata(mixed $relationElement): mixed
+    {
+        return match (true) {
+            $relationElement instanceof ObjectMetadata => $relationElement->getObject(),
+            $relationElement instanceof ElementMetadata => $relationElement->getElement(),
+            default => $relationElement,
+        };
+    }
+
+    /**
+     * Runs the read with fallback values disabled when a language reachable through fallback is
+     * not viewable for the acting user, and restores the previous fallback setting afterwards.
+     */
+    private function withFallbackRespectingLocalePermission(
+        Concrete $element,
+        ?string $locale,
+        bool $isLocalizedField,
+        callable $read,
+    ): mixed {
+        if ($this->gridService->areFallbackLanguagesViewableForElement(
+            $element,
+            $locale,
+            $this->user,
+            isLocalizedField: $isLocalizedField,
+        )) {
+            return $read();
+        }
+
+        $fallbackBackup = $this->localizedFieldResolver->getGetFallbackValues();
+        $this->localizedFieldResolver->setGetFallbackValues(false);
+
+        try {
+            return $read();
+        } finally {
+            $this->localizedFieldResolver->setGetFallbackValues($fallbackBackup);
+        }
     }
 
     /**

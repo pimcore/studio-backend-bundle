@@ -33,6 +33,7 @@ use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Serializer\SerializerInterface;
+use function sprintf;
 
 /**
  * @internal
@@ -40,6 +41,14 @@ use Symfony\Component\Serializer\SerializerInterface;
 final class TextLayoutController extends AbstractApiController
 {
     private const string ROUTE = '/class/definition/configuration-view/text-layout/preview';
+
+    private const string PREVIEW_FILENAME = 'text-layout-preview.html';
+
+    /**
+     * Sandboxed document: no script execution and an opaque origin; inline styles and images stay allowed.
+     */
+    private const string PREVIEW_CONTENT_SECURITY_POLICY =
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:";
 
     public function __construct(
         SerializerInterface $serializer,
@@ -90,7 +99,7 @@ final class TextLayoutController extends AbstractApiController
     #[SuccessResponse(
         description: 'class_definition_get_text_layout_preview_success_response',
         content: [new MediaType('text/html')],
-        headers: [new ContentDisposition(HttpResponseHeaders::INLINE_TYPE->value, 'text-layout-preview.html')]
+        headers: [new ContentDisposition(HttpResponseHeaders::INLINE_TYPE->value, self::PREVIEW_FILENAME)]
     )]
     #[DefaultResponses([
         HttpResponseCodes::FORBIDDEN,
@@ -99,7 +108,27 @@ final class TextLayoutController extends AbstractApiController
     ])]
     public function getPreview(#[MapQueryString] TextLayoutPreviewParameters $parameter): Response
     {
+        return new Response(
+            $this->layoutService->getTextLayoutPreview($parameter),
+            HttpResponseCodes::SUCCESS->value,
+            $this->getPreviewHeaders()
+        );
+    }
 
-        return new Response($this->layoutService->getTextLayoutPreview($parameter));
+    /**
+     * @return array<string, string>
+     */
+    private function getPreviewHeaders(): array
+    {
+        return [
+            HttpResponseHeaders::HEADER_CONTENT_TYPE->value => 'text/html; charset=UTF-8',
+            HttpResponseHeaders::HEADER_CONTENT_SECURITY_POLICY->value => self::PREVIEW_CONTENT_SECURITY_POLICY,
+            HttpResponseHeaders::HEADER_X_CONTENT_TYPE_OPTIONS->value => 'nosniff',
+            HttpResponseHeaders::HEADER_CONTENT_DISPOSITION->value => sprintf(
+                '%s; filename="%s"',
+                HttpResponseHeaders::INLINE_TYPE->value,
+                self::PREVIEW_FILENAME
+            ),
+        ];
     }
 }

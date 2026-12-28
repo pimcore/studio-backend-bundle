@@ -3,6 +3,21 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
+  current workflow place, as `GET /data-objects/{id}` does. A permission the place denies (for example `save`,
+  `publish` or `unpublish`) is returned as `false`, so Studio no longer offers save and publish actions or their
+  keyboard shortcuts that the server then rejects with `403`. The same applies to the response of `PUT /documents/{id}`
+  and `PUT /assets/{id}`. Clearing the thumbnails of an asset (`DELETE /assets/{id}/thumbnail/clear`) now also returns
+  `403` when the place denies `publish`.
+- [Workflows] Fixed: when an element is in several workflows whose current places disagree on a permission, the
+  `permissions` of the grid and of the detail responses now follow the workflow with the higher priority, as the
+  write endpoints already do. Before, the workflow with the lower priority won.
+- [Workflow] Security: submitting a workflow transition now requires the permission needed for the change it applies:
+  `publish` for transitions that publish the element, `unpublish` for transitions that unpublish it, `save` or
+  `publish` for transitions that save a version, and otherwise `publish` for published elements and `save` or
+  `publish` for unpublished ones. Transitions on assets require `publish`. Global actions that save the element need
+  the same permission as saving it, and global action guards are now also checked on submit. Refused requests return
+  `403`. The workflow details only list transitions and global actions the current user may submit.
 - [Documents, Data Objects] Security: cloning a published document or data object into a target where the user has
   the `create` but not the `publish` permission now creates the copy unpublished. This also applies to the children of
   a recursive clone. Users with the `publish` permission on the target are not affected.
@@ -14,6 +29,11 @@ The following steps are necessary during updating to newer versions.
   `properties` and `modify`) are now enforced on all Studio API element permission checks, not only `publish` and
   `unpublish`. Requests that the current workflow place denies (for example updating, patching, renaming, moving or
   locking an element, or reading its versions) now return `403`, like the core `isAllowed()` and the Classic admin UI.
+- [Element tree] Security: the element tree endpoints now apply the element permissions consistently. A tree request with a
+  PQL filter (`pqlQuery`) only considers elements the user may view. For elements the user may only list, the asset
+  metadata and the document title and description are returned empty.
+- [Users] Security: the password reset mail is no longer written to the email log, because its body contains a
+  temporary login link.
 - [Data Objects] Security: search requests that address a localized field language the user may not view (language
   permission "Localized Fields - view" of the workspace) now return `403`. This applies to the PQL filter of the grid
   and tree endpoints (`system.pql` column filter, `pqlQuery`), including raw `QUERY(...)` strings, to sort keys with a

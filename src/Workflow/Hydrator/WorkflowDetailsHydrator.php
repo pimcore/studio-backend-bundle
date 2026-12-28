@@ -54,7 +54,7 @@ final readonly class WorkflowDetailsHydrator implements WorkflowDetailsHydratorI
             ),
             $this->getLastLayoutId($statusData),
             $this->allowedTransitionsHydrator->hydrate(
-                $workflow->getEnabledTransitions($element),
+                $this->workflowActionService->getSubmittableTransitions($workflow, $element),
                 $element
             ),
             $this->globalActionsHydrator->hydrate(

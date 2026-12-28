@@ -118,6 +118,9 @@ final class MailService implements MailServiceInterface
                     'Pimcore login invitation for ' . $domain
                 );
                 $mail->setIgnoreDebugMode(true);
+                // The body holds a login credential (the invitation link with its token),
+                // it must never reach email_log.
+                $mail->disableLogging();
                 $mail->addFrom($this->fromEmail);
                 $mail->text(sprintf(self::INVITATION_MAIL_TEXT, $invitationUrl));
                 // The text holds a link, it must never be compiled as a Twig template.

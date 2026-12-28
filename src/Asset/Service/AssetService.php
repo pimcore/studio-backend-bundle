@@ -14,10 +14,12 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Asset\Service;
 
 use Exception;
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Event\PreResponse\AssetEvent;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\Asset;
+use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\AssetPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\Type\Archive;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\Type\AssetFolder;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\Type\Audio;
@@ -35,6 +37,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMergerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
@@ -48,6 +51,7 @@ use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowStateServiceInte
 use Pimcore\Model\Asset as AssetModel;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use function trim;
 
 /**
  * @internal
@@ -69,6 +73,7 @@ final readonly class AssetService implements AssetServiceInterface
         private ServiceResolverInterface $serviceResolver,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
         private WorkflowStateServiceInterface $workflowStateService,
+        private WorkflowPermissionMergerInterface $workflowPermissionMerger,
     ) {
     }
 
@@ -92,7 +97,10 @@ final readonly class AssetService implements AssetServiceInterface
         $assetQuery->orderFoldersFirst();
         $assetQuery->orderByPath('asc');
 
-        $result = $this->assetSearchService->searchAssets($assetQuery);
+        $result = $this->assetSearchService->searchAssets(
+            $assetQuery,
+            $this->getTreePermissionType($parameters)
+        );
 
         $items = $result->getItems();
 
@@ -110,12 +118,18 @@ final readonly class AssetService implements AssetServiceInterface
      */
     public function getAsset(
         int $id,
-        bool $getWorkflowAvailable = true
+        bool $getWorkflowAvailable = true,
+        bool $applyWorkflowPermissions = true
     ): Asset|Archive|Audio|Document|AssetFolder|Image|Text|Unknown|Video {
 
         $user = $this->securityService->getCurrentUser();
         $this->assertElementViewPermission(ElementTypes::TYPE_ASSET, $id, $user);
         $asset = $this->assetSearchService->getAssetById($id, $user);
+
+        if ($applyWorkflowPermissions) {
+            $this->applyWorkflowPermissions($asset);
+        }
+
         if ($getWorkflowAvailable) {
             $asset->setHasWorkflowAvailable($this->workflowDetailsService->hasElementWorkflowsById(
                 $id,
@@ -137,6 +151,12 @@ final readonly class AssetService implements AssetServiceInterface
     ): Asset|Archive|Audio|Document|AssetFolder|Image|Text|Unknown|Video {
         $this->assertElementViewPermission(ElementTypes::TYPE_ASSET, $id, $user);
         $asset = $this->assetSearchService->getAssetById($id, $user);
+
+        // the workflow place conditions are evaluated for the current request user only: for any other user
+        // the permissions stay the workspace permissions instead of mixing two user contexts
+        if ($this->isCurrentUser($user)) {
+            $this->applyWorkflowPermissions($asset);
+        }
 
         $this->dispatchAssetEvent($asset);
 
@@ -282,11 +302,54 @@ final readonly class AssetService implements AssetServiceInterface
         }
     }
 
+    /**
+     * The permissions of the search index only know the user's workspace permissions. Restrict them by the
+     * current workflow place so that the response matches what the save/publish endpoints enforce.
+     * The stored element is evaluated, not a version of it, as the workflow state lives on the element.
+     *
+     * @throws NotFoundException
+     */
+    private function applyWorkflowPermissions(Asset $asset): void
+    {
+        if (!$asset->getHasWorkflowWithPermissions()) {
+            return;
+        }
+
+        $element = $this->getElement($this->serviceResolver, ElementTypes::TYPE_ASSET, $asset->getId());
+        $permissions = $this->workflowPermissionMerger->mergeWorkflowPermissions(
+            $asset->getPermissions(),
+            $element
+        );
+
+        if ($permissions instanceof AssetPermissions) {
+            $asset->setPermissions($permissions);
+        }
+    }
+
+    private function isCurrentUser(UserInterface $user): bool
+    {
+        return $this->securityService->isLoggedIn()
+            && $this->securityService->getCurrentUser()->getId() === $user->getId();
+    }
+
     private function dispatchAssetEvent(mixed $asset): void
     {
         $this->eventDispatcher->dispatch(
             new AssetEvent($asset),
             AssetEvent::EVENT_NAME
         );
+    }
+
+    /**
+     * Tree searches with a PQL filter use the view permission, all others the list permission.
+     */
+    private function getTreePermissionType(ElementParameters $parameters): PermissionTypes
+    {
+        $pqlQuery = $parameters->getPqlQuery();
+        if ($pqlQuery !== null && trim($pqlQuery) !== '') {
+            return PermissionTypes::VIEW;
+        }
+
+        return PermissionTypes::LIST;
     }
 }
