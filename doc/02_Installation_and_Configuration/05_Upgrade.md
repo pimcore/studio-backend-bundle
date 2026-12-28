@@ -22,6 +22,10 @@ The following steps are necessary during updating to newer versions.
   while the `sql` adapter is disabled) answers success; the columns are returned without the adapter's metadata (order,
   filter and label restrictions). Before, the call answered `404`. Running such a report (data, chart, export) still
   answers `404` until the adapter is enabled again.
+- [Versions] Added: the versions of an element (`GET /pimcore-studio/api/versions/{elementType}/{id}`) carry `draft`.
+  It is `true` for a version that is newer than the saved state of the element and is not an auto-save version, the
+  version `POST /pimcore-studio/api/versions/{id}` publishes in place. `Version` (schema) has the optional constructor
+  argument `draft` and `isDraft()`.
 
 ## Upgrade to 2026.4.1
 - [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
@@ -93,10 +97,6 @@ The following steps are necessary during updating to newer versions.
   the error key `error_recycle_bin_restore` if the stored element, or one of its stored children, still exists.
   Before, the restore overwrote the live element and renamed it to `<key>_restore`. Recycle bin items of elements that
   were never deleted can no longer be restored and can be deleted from the recycle bin.
-- [Versions] Added: the versions of an element (`GET /pimcore-studio/api/versions/{elementType}/{id}`) carry `draft`.
-  It is `true` for a version that is newer than the saved state of the element and is not an auto-save version, the
-  version `POST /pimcore-studio/api/versions/{id}` publishes in place. `Version` (schema) has the optional constructor
-  argument `draft` and `isDraft()`.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
