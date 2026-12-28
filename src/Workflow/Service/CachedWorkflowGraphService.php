@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Workflow\Service;
 
+use const JSON_THROW_ON_ERROR;
 use Pimcore\Model\Element\ElementInterface;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\Cache\CacheInterface;
@@ -21,7 +22,6 @@ use function array_keys;
 use function hash;
 use function json_encode;
 use function sort;
-use const JSON_THROW_ON_ERROR;
 
 /**
  * Caches the rendered graph, as rendering starts a console and a dot process for every call.
