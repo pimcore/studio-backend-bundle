@@ -25,7 +25,9 @@ use Pimcore\Bundle\StudioBackendBundle\Grid\Schema\ColumnData;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\GridServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Service\TransformerLoaderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\AdvancedColumnSourceFieldContext;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\UserInterface;
 
 /**
  * @internal
@@ -215,6 +217,10 @@ final class AdvancedColumnResolverFallbackTest extends Unit
                 },
             ]),
             new AdvancedColumnSourceFieldContext(),
+            // every relation target is viewable: these tests are about the fallback flag only
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => $this->makeEmpty(UserInterface::class),
+            ]),
         );
     }
 }
