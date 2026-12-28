@@ -34,6 +34,8 @@ use function is_string;
  */
 final class QuantityValueFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     private const VALUE_FIELD_SUFFIX = '.value';
 
     private const UNIT_FIELD_SUFFIX = '.unitId';
@@ -76,25 +78,24 @@ final class QuantityValueFilter implements FilterInterface
 
             $mode = $this->getMode($value['setting'] ?? null);
 
-            $query->classificationStoreFilter(
+            $this->addClassificationStoreFilters(
+                $query,
+                $filterValue,
                 $column->getKeyWithOutLocale(),
                 $group,
-                $this->createValueFilter(
-                    $mode,
-                    $fieldName . self::VALUE_FIELD_SUFFIX,
-                    $value
-                ),
-                $locale
-            );
-
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new WildcardSearch(
-                    $fieldName . self::UNIT_FIELD_SUFFIX,
-                    $value['unitId'],
-                    true
-                ),
+                $fieldName,
+                [
+                    $this->createValueFilter(
+                        $mode,
+                        $fieldName . self::VALUE_FIELD_SUFFIX,
+                        $value
+                    ),
+                    new WildcardSearch(
+                        $fieldName . self::UNIT_FIELD_SUFFIX,
+                        $value['unitId'],
+                        true
+                    ),
+                ],
                 $locale
             );
         }

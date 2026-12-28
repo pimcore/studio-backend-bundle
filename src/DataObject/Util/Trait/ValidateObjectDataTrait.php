@@ -27,6 +27,7 @@ use Pimcore\Model\DataObject\Classificationstore;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Data\EncryptedField;
 use function array_key_exists;
+use function in_array;
 use function is_array;
 use function is_int;
 use function is_string;
@@ -41,6 +42,16 @@ trait ValidateObjectDataTrait
     private function validateEncryptedField(Data $fieldDefinition, mixed $value): bool
     {
         return !($fieldDefinition instanceof EncryptedFieldDefinition && (!$value instanceof EncryptedField));
+    }
+
+    /**
+     * Read-only fields (noteditable or workflow marking fields) are ignored on write.
+     *
+     * @param string[] $markingFieldNames
+     */
+    private function isReadOnlyField(Data $fieldDefinition, string $key, array $markingFieldNames = []): bool
+    {
+        return $fieldDefinition->getNoteditable() || in_array($key, $markingFieldNames, true);
     }
 
     private function getValidFieldValue(

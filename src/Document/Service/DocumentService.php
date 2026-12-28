@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Document\Service;
 
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Permission\PermissionTypes;
 use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Provider\DocumentQueryProviderInterface;
@@ -24,11 +25,13 @@ use Pimcore\Bundle\StudioBackendBundle\Document\Event\PreResponse\DocumentEvent;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Document;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentAddParameters;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentDetail;
+use Pimcore\Bundle\StudioBackendBundle\Document\Schema\DocumentPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\Service\FilterServiceProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\Grid\Service\WorkflowPermissionMergerInterface;
 use Pimcore\Bundle\StudioBackendBundle\Response\Collection;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
@@ -41,6 +44,7 @@ use Pimcore\Model\Document as DocumentModel;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function sprintf;
+use function trim;
 
 /**
  * @internal
@@ -62,6 +66,7 @@ final readonly class DocumentService implements DocumentServiceInterface
         private SecurityServiceInterface $securityService,
         private ServiceResolverInterface $serviceResolver,
         private WorkflowStateServiceInterface $workflowStateService,
+        private WorkflowPermissionMergerInterface $workflowPermissionMerger,
     ) {
     }
 
@@ -98,7 +103,10 @@ final readonly class DocumentService implements DocumentServiceInterface
         );
 
         $this->setTreeSorting($documentQuery, $parameters->getPathIncludeParent());
-        $result = $this->documentSearchService->searchDocuments($documentQuery);
+        $result = $this->documentSearchService->searchDocuments(
+            $documentQuery,
+            $this->getTreePermissionType($parameters)
+        );
         $items = $result->getItems();
 
         $this->workflowStateService->applyVisibleStates($items, ElementTypes::TYPE_DOCUMENT);
@@ -113,11 +121,18 @@ final readonly class DocumentService implements DocumentServiceInterface
     /**
      * {@inheritdoc}
      */
-    public function getDocument(int $id, bool $getDetailData = true): DocumentDetail
-    {
+    public function getDocument(
+        int $id,
+        bool $getDetailData = true,
+        bool $applyWorkflowPermissions = true
+    ): DocumentDetail {
         $user = $this->securityService->getCurrentUser();
         $this->assertElementViewPermission(ElementTypes::TYPE_DOCUMENT, $id, $user);
         $document = $this->documentSearchService->getDocumentById($id, $user);
+
+        if ($applyWorkflowPermissions) {
+            $this->applyWorkflowPermissions($document);
+        }
 
         if ($getDetailData) {
             $this->getDocumentDetailData($document);
@@ -134,6 +149,12 @@ final readonly class DocumentService implements DocumentServiceInterface
     {
         $this->assertElementViewPermission(ElementTypes::TYPE_DOCUMENT, $id, $user);
         $document = $this->documentSearchService->getDocumentById($id, $user);
+
+        // the workflow place conditions are evaluated for the current request user only: for any other user
+        // the permissions stay the workspace permissions instead of mixing two user contexts
+        if ($this->isCurrentUser($user)) {
+            $this->applyWorkflowPermissions($document);
+        }
 
         $this->dispatchDocumentEvent($document);
 
@@ -199,6 +220,36 @@ final readonly class DocumentService implements DocumentServiceInterface
         $this->dataService->setDocumentDetailData($document, $element, $version);
     }
 
+    /**
+     * The permissions of the search index only know the user's workspace permissions. Restrict them by the
+     * current workflow place so that the response matches what the save/publish endpoints enforce.
+     * The stored element is evaluated, not a version/draft of it, as the workflow state lives on the element.
+     *
+     * @throws NotFoundException
+     */
+    private function applyWorkflowPermissions(DocumentDetail $document): void
+    {
+        if (!$document->getHasWorkflowWithPermissions()) {
+            return;
+        }
+
+        $element = $this->getElement($this->serviceResolver, ElementTypes::TYPE_DOCUMENT, $document->getId());
+        $permissions = $this->workflowPermissionMerger->mergeWorkflowPermissions(
+            $document->getPermissions(),
+            $element
+        );
+
+        if ($permissions instanceof DocumentPermissions) {
+            $document->setPermissions($permissions);
+        }
+    }
+
+    private function isCurrentUser(UserInterface $user): bool
+    {
+        return $this->securityService->isLoggedIn()
+            && $this->securityService->getCurrentUser()->getId() === $user->getId();
+    }
+
     private function setTreeSorting(DocumentQueryInterface $documentQuery, bool $includeParent): void
     {
         if ($includeParent) {
@@ -216,5 +267,18 @@ final readonly class DocumentService implements DocumentServiceInterface
             new DocumentEvent($document),
             DocumentEvent::EVENT_NAME
         );
+    }
+
+    /**
+     * Tree searches with a PQL filter use the view permission, all others the list permission.
+     */
+    private function getTreePermissionType(ElementParameters $parameters): PermissionTypes
+    {
+        $pqlQuery = $parameters->getPqlQuery();
+        if ($pqlQuery !== null && trim($pqlQuery) !== '') {
+            return PermissionTypes::VIEW;
+        }
+
+        return PermissionTypes::LIST;
     }
 }

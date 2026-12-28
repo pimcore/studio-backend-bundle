@@ -15,10 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter;
 
 use Carbon\Carbon;
 use Carbon\Exceptions\InvalidFormatException;
-use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\DateFilter as GDIDateFilter;
-use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\QueryInterface;
-use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreFilterValue;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ColumnFilter;
 use function is_array;
@@ -126,92 +123,5 @@ trait DateTimeTrait
         }
 
         return $query;
-    }
-
-    private function applyClassificationStoreDateFilter(
-        ColumnFilter $column,
-        DataObjectQueryInterface $query,
-        string $group,
-        string $fieldName,
-        string $locale,
-        ClassificationStoreFilterValue $filterValue,
-        bool $roundToDay
-    ): QueryInterface {
-        $this->setFilterValue($filterValue->getValue());
-
-        if (isset($this->filterValue['from'], $this->filterValue['to'])) {
-
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildDateFilterModifier(
-                    $fieldName,
-                    $this->getFromAsCarbon(),
-                    $this->getToAsCarbon(),
-                    null,
-                    $roundToDay
-                ),
-                $locale
-            );
-
-            return $query;
-        }
-
-        if (isset($this->filterValue['on'])) {
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildDateFilterModifier(
-                    $fieldName,
-                    null,
-                    null,
-                    $this->getOnAsCarbon(),
-                    $roundToDay
-                ),
-                $locale
-            );
-        }
-
-        if (isset($this->filterValue['to'])) {
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildDateFilterModifier(
-                    $fieldName,
-                    null,
-                    $this->getToAsCarbon(),
-                    null,
-                    $roundToDay
-                ),
-                $locale
-            );
-        }
-
-        if (isset($this->filterValue['from'])) {
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                $this->buildDateFilterModifier(
-                    $fieldName,
-                    $this->getFromAsCarbon(),
-                    null,
-                    null,
-                    $roundToDay
-                ),
-                $locale
-            );
-        }
-
-        return $query;
-    }
-
-    private function buildDateFilterModifier(
-        string $field,
-        ?Carbon $startDate = null,
-        ?Carbon $endDate = null,
-        ?Carbon $onDate = null,
-        bool $roundToDay = true
-    ): GDIDateFilter {
-        return new GDIDateFilter($field, $startDate, $endDate, $onDate, $roundToDay);
     }
 }

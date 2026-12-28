@@ -16,10 +16,14 @@ namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Service;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnReferenceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Request\ClassIdParametersInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreFilterValue;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreGroupScope;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Util\ClassificationStoreConfig;
+use function array_column;
+use function implode;
 use function is_string;
+use function sprintf;
 
 /**
  * @internal
@@ -70,8 +74,33 @@ final readonly class ClassificationStoreFilterValueResolver implements Classific
             $rawFilterValue['groupId'],
             $rawFilterValue['keyId'],
             $rawFilterValue['value'],
-            $variant
+            $variant,
+            $this->resolveGroupScope($rawFilterValue['groupScope'] ?? null)
         );
+    }
+
+    /**
+     * Absent means the one group the column is anchored to. Anything the enum does not name is
+     * the caller's mistake, and `tryFrom` is what keeps it a 4xx rather than the 500 a \ValueError
+     * from `from()` would become.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function resolveGroupScope(mixed $rawGroupScope): ?ClassificationStoreGroupScope
+    {
+        if ($rawGroupScope === null) {
+            return null;
+        }
+
+        $groupScope = is_string($rawGroupScope) ? ClassificationStoreGroupScope::tryFrom($rawGroupScope) : null;
+        if ($groupScope === null) {
+            throw new InvalidArgumentException(sprintf(
+                'Classificationstore filter groupScope must be one of: %s',
+                implode(', ', array_column(ClassificationStoreGroupScope::cases(), 'value'))
+            ));
+        }
+
+        return $groupScope;
     }
 
     /**

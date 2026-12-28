@@ -302,7 +302,7 @@ final class NestedReadUserTest extends Unit
             'getName' => 'localizedfields',
             'getFieldType' => 'localizedfields',
             'normalize' => ['en' => ['title' => 'Title'], 'de' => ['title' => 'Titel']],
-            'getChildren' => [$this->makeEmpty(Input::class, ['getName' => 'title'])],
+            'getFieldDefinitions' => ['title' => $this->makeEmpty(Input::class, ['getName' => 'title'])],
         ]);
     }
 

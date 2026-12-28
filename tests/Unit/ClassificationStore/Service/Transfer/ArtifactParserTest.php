@@ -19,8 +19,11 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Arti
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\MetadataLabelCodecInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use function array_column;
 use function array_keys;
+use function json_decode;
 use function json_encode;
+use function substr;
 
 /**
  * The parser is the only thing between an uploaded file and the writes an apply issues, so what it
@@ -42,18 +45,18 @@ final class ArtifactParserTest extends Unit
 
     public function testTheSixSectionsAreKeyedByWhatMatchesAnEntry(): void
     {
-        $document = (new ArtifactParser())->parse($this->encode($this->createArtifact()));
+        $document = ArtifactFile::parse($this->encode($this->createArtifact()));
 
         $this->assertSame(self::STORE_IDENTIFIER, $document->getStoreIdentifier());
         $this->assertSame('ETIM', $document->getStoreName());
         $this->assertSame('The ETIM classification', $document->getStoreDescription());
         $this->assertSame(
             [self::GROUP_IDENTIFIER],
-            array_keys($document->getEntries(ArtifactSection::GROUPS))
+            array_keys(ArtifactFile::entries($document, ArtifactSection::GROUPS))
         );
         $this->assertSame(
             [self::GROUP_IDENTIFIER . "\0" . self::KEY_IDENTIFIER],
-            array_keys($document->getEntries(ArtifactSection::KEY_GROUP_RELATIONS))
+            array_keys(ArtifactFile::entries($document, ArtifactSection::KEY_GROUP_RELATIONS))
         );
     }
 
@@ -61,7 +64,7 @@ final class ArtifactParserTest extends Unit
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse('{"store": ');
+        ArtifactFile::parse('{"store": ');
     }
 
     public function testAFileWithoutAStoreEntryIsRefused(): void
@@ -71,7 +74,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     public function testAFileMissingASectionIsRefused(): void
@@ -81,7 +84,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     public function testAnEntryWithoutAnIdentifierIsRefused(): void
@@ -91,7 +94,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**
@@ -105,7 +108,65 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
+    }
+
+    /**
+     * A section carried twice is read the way decoding the whole file reads it: the later copy
+     * replaces the earlier one, and nothing of the earlier one stays behind.
+     */
+    public function testASectionCarriedTwiceTakesTheLaterCopyAsJsonDecodeDoes(): void
+    {
+        $artifact = $this->createArtifact();
+        $earlier = [
+            ['identifier' => '01EARLY', 'name' => 'Earlier', 'description' => null],
+            ['identifier' => self::GROUP_IDENTIFIER, 'name' => 'Earlier copy', 'description' => null],
+        ];
+        $json = substr($this->encode(['groups' => $earlier] + $artifact), 0, -1)
+            . ',"groups":' . $this->encode($artifact['groups']) . '}';
+
+        $document = ArtifactFile::parse($json);
+        $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(
+            array_column($decoded['groups'], null, 'identifier'),
+            ArtifactFile::entries($document, ArtifactSection::GROUPS)
+        );
+        $this->assertSame([self::GROUP_IDENTIFIER], array_keys(ArtifactFile::entries($document, ArtifactSection::GROUPS)));
+    }
+
+    /**
+     * The reader ends every list section, so an end event must not be read as a plain value.
+     */
+    public function testAValidArtifactWithNonEmptyListSectionsParses(): void
+    {
+        $document = ArtifactFile::parse($this->encode($this->createArtifact()));
+
+        $this->assertCount(1, ArtifactFile::entries($document, ArtifactSection::KEYS));
+        $this->assertCount(1, ArtifactFile::entries($document, ArtifactSection::GROUPS));
+    }
+
+    public function testAValidArtifactWithEmptyListSectionsParses(): void
+    {
+        $artifact = $this->createArtifact();
+        $artifact['groups'] = [];
+        $artifact['keys'] = [];
+        $artifact['keyGroupRelations'] = [];
+
+        $document = ArtifactFile::parse($this->encode($artifact));
+
+        $this->assertSame([], ArtifactFile::entries($document, ArtifactSection::GROUPS));
+        $this->assertSame([], ArtifactFile::entries($document, ArtifactSection::KEYS));
+    }
+
+    public function testASectionCarriedAsAListThenAsNullIsUnseenAndRefused(): void
+    {
+        $artifact = $this->createArtifact();
+        $json = substr($this->encode($artifact), 0, -1) . ',"groups":null}';
+
+        $this->expectException(InvalidArgumentException::class);
+
+        ArtifactFile::parse($json);
     }
 
     /**
@@ -115,7 +176,7 @@ final class ArtifactParserTest extends Unit
      */
     public function testAnOmittedPerAssignmentFieldIsNotSupplied(): void
     {
-        $assignment = (new ArtifactParser())->readAssignmentEntry([
+        $assignment = (ArtifactFile::parser())->readAssignmentEntry([
             'group' => self::GROUP_IDENTIFIER,
             'key' => self::KEY_IDENTIFIER,
             'sorter' => 1,
@@ -138,7 +199,7 @@ final class ArtifactParserTest extends Unit
             'name' => 'weight',
             'type' => 'input',
         ];
-        $parser = new ArtifactParser();
+        $parser = ArtifactFile::parser();
 
         $omitted = $parser->readKeyEntry($base);
         $this->assertFalse($omitted->isCustomMetadataSupplied());
@@ -154,7 +215,7 @@ final class ArtifactParserTest extends Unit
 
     public function testAPerAssignmentFieldSuppliedAsNullIsSupplied(): void
     {
-        $assignment = (new ArtifactParser())->readAssignmentEntry([
+        $assignment = (ArtifactFile::parser())->readAssignmentEntry([
             'group' => self::GROUP_IDENTIFIER,
             'key' => self::KEY_IDENTIFIER,
             'metadata' => null,
@@ -187,7 +248,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**
@@ -230,7 +291,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**
@@ -246,9 +307,9 @@ final class ArtifactParserTest extends Unit
         ];
         $artifact[$section][] = ['identifier' => '01OTHER', 'name' => 'Other', 'customMetadata' => null];
 
-        $document = (new ArtifactParser())->parse($this->encode($artifact));
+        $document = ArtifactFile::parse($this->encode($artifact));
 
-        $entries = $document->getEntries(ArtifactSection::from($section));
+        $entries = ArtifactFile::entries($document, ArtifactSection::from($section));
 
         $this->assertSame(['indexed' => 'yes'], $entries['01ENTITY']['customMetadata']);
         $this->assertNull($entries['01OTHER']['customMetadata']);
@@ -273,7 +334,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**
@@ -287,9 +348,9 @@ final class ArtifactParserTest extends Unit
         $artifact = $this->createArtifact();
         $artifact[$section][] = ['identifier' => '01ENTITY', 'name' => 'Entity', 'customMetadata' => []];
 
-        $document = (new ArtifactParser())->parse($this->encode($artifact));
+        $document = ArtifactFile::parse($this->encode($artifact));
 
-        $this->assertSame([], $document->getEntries(ArtifactSection::from($section))['01ENTITY']['customMetadata']);
+        $this->assertSame([], ArtifactFile::entries($document, ArtifactSection::from($section))['01ENTITY']['customMetadata']);
     }
 
     /**
@@ -307,7 +368,7 @@ final class ArtifactParserTest extends Unit
         $artifact = $this->createArtifact();
         $artifact['keys'][0]['customMetadata'] = ['erp'];
 
-        $parser = new ArtifactParser();
+        $parser = ArtifactFile::parser();
 
         try {
             $parser->readKeyEntry($entry);
@@ -323,7 +384,7 @@ final class ArtifactParserTest extends Unit
 
     public function testEmptyKeyPairsAreAcceptedAndSupplied(): void
     {
-        $entry = (new ArtifactParser())->readKeyEntry([
+        $entry = (ArtifactFile::parser())->readKeyEntry([
             'identifier' => self::KEY_IDENTIFIER,
             'name' => 'weight',
             'type' => 'input',
@@ -347,7 +408,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**
@@ -381,7 +442,7 @@ final class ArtifactParserTest extends Unit
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->readKeyEntry([
+        (ArtifactFile::parser())->readKeyEntry([
             'identifier' => self::KEY_IDENTIFIER,
             'name' => 'weight',
             'type' => 'input',
@@ -393,7 +454,7 @@ final class ArtifactParserTest extends Unit
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->readAssignmentEntry([
+        (ArtifactFile::parser())->readAssignmentEntry([
             'group' => self::GROUP_IDENTIFIER,
             'key' => self::KEY_IDENTIFIER,
             'mandatory' => 'true',
@@ -405,7 +466,7 @@ final class ArtifactParserTest extends Unit
      */
     public function testAKeyEntryWithoutAnEnabledFlagReadsAsDisabled(): void
     {
-        $key = (new ArtifactParser())->readKeyEntry([
+        $key = (ArtifactFile::parser())->readKeyEntry([
             'identifier' => self::KEY_IDENTIFIER,
             'name' => 'weight',
             'type' => 'input',
@@ -427,7 +488,7 @@ final class ArtifactParserTest extends Unit
      */
     public function testTheLocalizedFlagOfAKeyEntryIsReadAsATriState(array $overrides, ?bool $expected): void
     {
-        $key = (new ArtifactParser())->readKeyEntry([
+        $key = (ArtifactFile::parser())->readKeyEntry([
             'identifier' => self::KEY_IDENTIFIER,
             'name' => 'weight',
             'type' => 'input',
@@ -457,7 +518,7 @@ final class ArtifactParserTest extends Unit
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->readKeyEntry([
+        (ArtifactFile::parser())->readKeyEntry([
             'identifier' => self::KEY_IDENTIFIER,
             'name' => 'weight',
             'type' => 'input',
@@ -479,7 +540,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**
@@ -494,7 +555,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectExceptionMessageMatches('/Spalte 4/');
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**
@@ -508,8 +569,8 @@ final class ArtifactParserTest extends Unit
             MetadataLabelCodecInterface::TITLE_PREFIX . 'vc' => 'Luxmeter',
         ];
 
-        $entries = (new ArtifactParser())->parse($this->encode($artifact))->getEntries(ArtifactSection::KEYS);
-        $labels = (new ArtifactParser())->readMetadataLabels($entries[self::KEY_IDENTIFIER], ArtifactSection::KEYS);
+        $entries = ArtifactFile::entries(ArtifactFile::parse($this->encode($artifact)), ArtifactSection::KEYS);
+        $labels = (ArtifactFile::parser())->readMetadataLabels($entries[self::KEY_IDENTIFIER], ArtifactSection::KEYS);
 
         $this->assertSame('vc', $labels[0]->getLanguage());
         $this->assertSame('Luxmeter', $labels[0]->getTitle());
@@ -523,8 +584,8 @@ final class ArtifactParserTest extends Unit
         $artifact = $this->createArtifact();
         $artifact['keys'][0]['customMetadata'] = ['title.de' => 'saddsa', 'title.vc' => 'eferwrerw'];
 
-        $entries = (new ArtifactParser())->parse($this->encode($artifact))->getEntries(ArtifactSection::KEYS);
-        $parser = new ArtifactParser();
+        $entries = ArtifactFile::entries(ArtifactFile::parse($this->encode($artifact)), ArtifactSection::KEYS);
+        $parser = ArtifactFile::parser();
 
         $this->assertSame(
             ['title.de' => 'saddsa', 'title.vc' => 'eferwrerw'],
@@ -538,11 +599,11 @@ final class ArtifactParserTest extends Unit
         $artifact = $this->createArtifact();
         $artifact['keys'][0][self::OPTION_LABELS] = ['0.001 Ix' => ['de' => '0,001 Lux'], self::OPTION_VALUE => ['fr' => 'Métal']];
 
-        $entries = (new ArtifactParser())->parse($this->encode($artifact))->getEntries(ArtifactSection::KEYS);
+        $entries = ArtifactFile::entries(ArtifactFile::parse($this->encode($artifact)), ArtifactSection::KEYS);
 
         $this->assertSame(
             ['0.001 Ix' => ['de' => '0,001 Lux'], self::OPTION_VALUE => ['fr' => 'Métal']],
-            (new ArtifactParser())->readOptionLabels($entries[self::KEY_IDENTIFIER])
+            (ArtifactFile::parser())->readOptionLabels($entries[self::KEY_IDENTIFIER])
         );
     }
 
@@ -553,7 +614,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     public function testAnOptionLabelThatIsNotAnObjectIsRefused(): void
@@ -563,7 +624,7 @@ final class ArtifactParserTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        (new ArtifactParser())->parse($this->encode($artifact));
+        ArtifactFile::parse($this->encode($artifact));
     }
 
     /**

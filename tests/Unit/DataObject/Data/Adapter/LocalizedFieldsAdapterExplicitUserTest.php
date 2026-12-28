@@ -120,7 +120,7 @@ final class LocalizedFieldsAdapterExplicitUserTest extends Unit
     {
         return $this->makeEmpty(Localizedfields::class, [
             'normalize' => ['en' => ['title' => 'Title'], 'de' => ['title' => 'Titel']],
-            'getChildren' => [$this->makeEmpty(Input::class, ['getName' => 'title'])],
+            'getFieldDefinitions' => ['title' => $this->makeEmpty(Input::class, ['getName' => 'title'])],
         ]);
     }
 

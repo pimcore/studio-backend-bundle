@@ -29,7 +29,8 @@ interface RestoreItemServiceInterface
     /**
      * Restores elements whose parent is missing into the fallback folder, the given user (default: the current
      * user) needs the publish permission on it, as core's restore requires on the parent. The user always needs the
-     * publish permission on the parent of the restored element.
+     * publish permission on the parent of the restored element. An item whose stored element, or one of its stored
+     * children, still exists is refused, because core's restore would overwrite the live element.
      *
      * @return RelocatedItem[] the elements restored into the fallback folder
      *

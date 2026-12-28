@@ -16,6 +16,8 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Property;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Property\Predefined\PredefinedResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\Hydrator\PropertyHydrator;
 use Pimcore\Bundle\StudioBackendBundle\Property\Hydrator\PropertyHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Resolver\Element\ReferenceResolverInterface;
@@ -73,9 +75,54 @@ final class PropertyHydratorTest extends Unit
     /**
      * @throws Exception
      */
-    private function getHydrator(): PropertyHydratorInterface
+    private function getHydrator(bool $viewAccess = true): PropertyHydratorInterface
     {
-        return new PropertyHydrator($this->mockPredefinedResolver(), $this->mockDataResolver());
+        return new PropertyHydrator(
+            $this->mockPredefinedResolver(),
+            $this->mockDataResolver(),
+            $this->mockElementDataService($viewAccess)
+        );
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function mockElementDataService(bool $viewAccess): ElementDataServiceInterface
+    {
+        return $this->makeEmpty(
+            ElementDataServiceInterface::class,
+            [
+                'getRelatedElementData' => new RelatedElementData(1, 'document', 'page', '/test', true, $viewAccess),
+            ]
+        );
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestrictedElementPropertyIsRedacted(): void
+    {
+        $data = $this->getHydrator(false)->hydrateElementProperty($this->getElementProperty())->getData();
+
+        $this->assertIsArray($data);
+        $this->assertSame(1, $data['id']);
+        $this->assertSame('', $data['path'] ?? '');
+        $this->assertSame('', $data['key'] ?? '');
+        $this->assertSame('', $data['fullPath'] ?? '');
+        $this->assertSame('', $data['type'] ?? '');
+        $this->assertFalse($data['hasViewAccess'] ?? null);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testViewableElementPropertyKeepsData(): void
+    {
+        $data = $this->getHydrator(true)->hydrateElementProperty($this->getElementProperty())->getData();
+
+        $this->assertSame('/test', $data['path']);
+        $this->assertSame('test', $data['key']);
+        $this->assertTrue($data['hasViewAccess'] ?? null);
     }
 
     /**

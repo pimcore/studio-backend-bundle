@@ -325,7 +325,7 @@ final readonly class ObjectBricksAdapter implements
         foreach ($collectionDef->getFieldDefinitions() as $fd) {
             $adapter = $this->dataAdapterService->tryDataAdapter($fd->getFieldType());
             $fieldName = $fd->getName();
-            if (!$adapter || !array_key_exists($fieldName, $brickValue)) {
+            if (!$adapter || !array_key_exists($fieldName, $brickValue) || $fd->getNoteditable()) {
                 continue;
             }
 

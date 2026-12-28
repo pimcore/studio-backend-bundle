@@ -21,6 +21,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\SynchronousProcessingServiceInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -32,6 +33,8 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
 use Pimcore\Model\Asset;
+use Pimcore\Model\Document\Listing as DocumentListing;
+use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\Element\Recyclebin\Item;
 use Pimcore\Model\UserInterface;
@@ -328,6 +331,96 @@ final class RestoreItemServiceTest extends Unit
     /**
      * @throws Exception
      */
+    public function testRestoreItemRefusedWhenElementStillExists(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $element = $this->makeEmpty(ElementInterface::class, ['getParent' => $parent, 'getId' => 5]);
+        $item = $this->make(Item::class, [
+            'path' => '/deleted/image.jpg',
+            'getElement' => $element,
+            'getType' => 'document',
+            'restore' => Expected::never(),
+        ]);
+        $elementService = $this->makeEmpty(ElementServiceInterface::class, [
+            'getElementById' => $this->makeEmpty(ElementInterface::class, ['getId' => 5]),
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
+            elementService: $elementService,
+        );
+
+        $this->expectException(EnvironmentException::class);
+        $service->restoreItem(7, $this->makeEmpty(UserInterface::class));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreItemAllowedWhenElementNoLongerExists(): void
+    {
+        $parent = $this->makeEmpty(ElementInterface::class);
+        $element = $this->makeEmpty(ElementInterface::class, ['getParent' => $parent, 'getId' => 5]);
+        $item = $this->make(Item::class, [
+            'path' => '/deleted/image.jpg',
+            'getElement' => $element,
+            'getType' => 'document',
+            'restore' => Expected::once(),
+        ]);
+        $elementService = $this->makeEmpty(ElementServiceInterface::class, [
+            'getElementById' => static function () {
+                throw new NotFoundException('document', 5);
+            },
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
+            elementService: $elementService,
+        );
+
+        $service->restoreItem(7, $this->makeEmpty(UserInterface::class));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRestoreItemRefusedWhenStoredChildStillExists(): void
+    {
+        $parent = $this->make(Page::class);
+        $child = $this->make(Page::class, ['getId' => 6, 'getChildren' => (new DocumentListing())->setDocuments([])]);
+        $element = $this->make(Page::class, [
+            'getId' => 5,
+            'getParent' => $parent,
+            'getChildren' => (new DocumentListing())->setDocuments([$child]),
+        ]);
+        $item = $this->make(Item::class, [
+            'path' => '/deleted/page',
+            'getElement' => $element,
+            'getType' => 'document',
+            'restore' => Expected::never(),
+        ]);
+        $elementService = $this->makeEmpty(ElementServiceInterface::class, [
+            'getElementById' => function (string $type, int $id) {
+                if ($id === 6) {
+                    return $this->makeEmpty(ElementInterface::class, ['getId' => 6]);
+                }
+
+                throw new NotFoundException($type, $id);
+            },
+        ]);
+
+        $service = $this->createService(
+            itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
+            elementService: $elementService,
+        );
+
+        $this->expectException(EnvironmentException::class);
+        $service->restoreItem(7, $this->makeEmpty(UserInterface::class));
+    }
+
+    /**
+     * @throws Exception
+     */
     private function createItemResolver(
         callable|StubMarshaler|null $restore = null,
         ?ElementInterface $parent = null
@@ -351,6 +444,7 @@ final class RestoreItemServiceTest extends Unit
         ?RestoreContextInterface $restoreContext = null,
         ?SecurityServiceInterface $securityService = null,
         ?VersionResolverInterface $versionResolver = null,
+        ?ElementServiceInterface $elementService = null,
     ): RestoreItemService {
         return new RestoreItemService(
             $itemResolver ?? $this->makeEmpty(ItemResolverInterface::class),
@@ -361,6 +455,7 @@ final class RestoreItemServiceTest extends Unit
             ]),
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
             $versionResolver ?? $this->makeEmpty(VersionResolverInterface::class),
+            $elementService ?? $this->makeEmpty(ElementServiceInterface::class),
         );
     }
 }

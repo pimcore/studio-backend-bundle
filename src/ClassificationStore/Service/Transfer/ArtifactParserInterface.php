@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 
 /**
@@ -28,12 +29,18 @@ interface ArtifactParserInterface
     public const string ENTRY_KEY_SEPARATOR = "\0";
 
     /**
-     * Reads the artifact and refuses, as one unprocessable payload, anything that is not parseable
-     * JSON or does not carry the shape an export writes.
+     * Reads the artifact file and refuses, as one unprocessable payload, anything that is not
+     * parseable JSON or does not carry the shape an export writes - a wrongly shaped entry anywhere
+     * in it included, because every entry is checked as it is read.
      *
+     * The file is read incrementally and its entries are spilled ({@see ArtifactEntryStoreInterface})
+     * as they are read, so the document holds no entry in PHP. The spill belongs to the document,
+     * which closes it ({@see ArtifactDocument::close()}); a file that is refused leaves none behind.
+     *
+     * @throws DatabaseException
      * @throws InvalidArgumentException
      */
-    public function parse(string $json): ArtifactDocument;
+    public function parse(string $path): ArtifactDocument;
 
     /**
      * @param array<string, mixed> $entry

@@ -15,8 +15,12 @@ namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfe
 
 use Closure;
 use Generator;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
+use Pimcore\Model\DataObject\Classificationstore\CollectionConfig;
+use Pimcore\Model\DataObject\Classificationstore\GroupConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use Pimcore\Model\DataObject\Classificationstore\SubGroupConfig;
 
 /**
  * One half of an apply: given an entry of the file, which existing configuration row it describes,
@@ -46,32 +50,19 @@ interface ArtifactTargetMatcherInterface
     public const array IDENTIFIER_PHASES = [true, false];
 
     /**
-     * The entry of the section that describes the row, by its key in the section, or null where the
-     * section describes no such row.
+     * The entry of the section that describes each row, in the order of the rows, or null where the
+     * section describes no such row. A chunk of rows is answered by one lookup by identifier and one
+     * by name, so that the lookups of a walk grow with its chunks and not with its rows.
      *
      * The identifier first; the name only for a row that carries no identifier of its own, which is
      * the row an identifier is adopted onto. A name hit is only ever the right row because the
      * caller has walked the identifier owners first ({@see self::IDENTIFIER_PHASES}).
      *
-     * @param array<string, array<string, mixed>> $entries
-     * @param array<string, string> $entriesByName
-     */
-    public function matchEntryKey(
-        array $entries,
-        array $entriesByName,
-        ?string $identifier,
-        string $name,
-    ): ?string;
-
-    /**
-     * The entries of a section by name, lowercased because the name columns are compared case
-     * insensitively by the database the rows live in.
+     * @param list<SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig> $targets
      *
-     * @param array<string, array<string, mixed>> $entries
-     *
-     * @return array<string, string>
+     * @return list<ArtifactStoredEntry|null>
      */
-    public function indexByName(array $entries, string $field): array;
+    public function matchEntries(ArtifactEntryStoreInterface $entries, ArtifactSection $section, array $targets): array;
 
     /**
      * The store's rows of one configuration level, a chunk at a time, taken after the id of the
@@ -79,8 +70,10 @@ interface ArtifactTargetMatcherInterface
      *
      * The cursor rather than an offset: apply writes while it walks, and an offset into an
      * identifier ordering would skip the rows an adopted identifier moved past.
+     *
+     * @return Generator<int, list<SubGroupConfig|CollectionConfig|GroupConfig|KeyConfig>>
      */
-    public function walkTargetByIdCursor(ApplyContext $context, Closure $walk): Generator;
+    public function walkTargetChunksByIdCursor(ApplyContext $context, Closure $walk): Generator;
 
     /**
      * The store's rows of one relation level, a chunk at a time, taken after the last row handed
@@ -90,8 +83,10 @@ interface ArtifactTargetMatcherInterface
      * A relation has no single row id to cursor on, so the cursor is the whole row: the identifier
      * pair its ordering is built from, with its primary key behind it. An offset would resume past
      * a row that a deletion elsewhere shifted towards the start.
+     *
+     * @return Generator<int, list<ScopedCollectionRelation|ScopedKeyAssignment>>
      */
-    public function walkTargetByRowCursor(ApplyContext $context, Closure $walk): Generator;
+    public function walkTargetChunksByRowCursor(ApplyContext $context, Closure $walk): Generator;
 
     /**
      * Whether the row's name, description and pairs are the ones the entry carries, which is everything

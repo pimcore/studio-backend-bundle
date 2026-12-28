@@ -30,6 +30,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedExcept
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Response\ElementIcon;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementIconTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
@@ -123,6 +124,7 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $adapter]),
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class, ['hasElementWorkflows' => false]),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
     }
 
@@ -377,6 +379,7 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(DataAdapterServiceInterface::class, ['tryDataAdapter' => $adapter]),
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
         );
     }
 

@@ -19,6 +19,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\ClassificationStoreFilterValueResolver;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\ClassificationStoreSegmentResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreFilterValue;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreGroupScope;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ColumnFilter;
 
 /**
@@ -47,6 +48,8 @@ trait ClassificationStoreFilterTestTrait
 
     /**
      * @param class-string<FilterInterface> $filterClass
+     * @param string|null $groupScope the raw `groupScope` of the filter value; null leaves it absent,
+     *                                which is the single-group filter the column is anchored to
      *
      * @return array<int, array{fieldName: string, group: string, locale: string|null, filter: mixed}>
      *         the recorded filter calls
@@ -57,7 +60,8 @@ trait ClassificationStoreFilterTestTrait
         string|array $value,
         ?string $variant = null,
         ?string $columnLocale = null,
-        bool $keyLocalized = false
+        bool $keyLocalized = false,
+        ?string $groupScope = null
     ): array {
         $calls = [];
         $query = null;
@@ -77,6 +81,27 @@ trait ClassificationStoreFilterTestTrait
 
                 return $query;
             },
+            // the group-spanning counterpart: no group segment, the key addressed by its own, and
+            // every condition of the column in ONE call - they are one question about one group
+            'classificationStoreKeyFilter' => function (
+                string $fieldName,
+                string $keySegment,
+                array $subModifiers,
+                ?string $locale = null,
+                ?ClassificationStoreGroupScope $groupScope = null
+            ) use (&$calls, &$query): mixed {
+                $calls[] = [
+                    'fieldName' => $fieldName,
+                    'keySegment' => $keySegment,
+                    'locale' => $locale,
+                    'subModifiers' => $subModifiers,
+                    // the sole condition, for the filters that build exactly one
+                    'filter' => $subModifiers[0],
+                    'groupScope' => $groupScope,
+                ];
+
+                return $query;
+            },
         ]);
 
         $filter = new $filterClass(
@@ -89,7 +114,13 @@ trait ClassificationStoreFilterTestTrait
         $parameter = $this->getColumnFilterMock(
             self::FIELD_NAME,
             $columnType,
-            ['groupId' => 1, 'keyId' => 2, 'value' => $value, ...($variant !== null ? ['variant' => $variant] : [])],
+            [
+                'groupId' => 1,
+                'keyId' => 2,
+                'value' => $value,
+                ...($variant !== null ? ['variant' => $variant] : []),
+                ...($groupScope !== null ? ['groupScope' => $groupScope] : []),
+            ],
             $columnLocale
         );
 

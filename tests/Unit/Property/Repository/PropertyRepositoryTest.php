@@ -18,11 +18,13 @@ use Codeception\Test\Unit;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Exception;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Property\Predefined\PredefinedResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
 use Pimcore\Bundle\StudioBackendBundle\Property\Repository\PropertyRepository;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Property;
 
@@ -181,7 +183,9 @@ final class PropertyRepositoryTest extends Unit
         $repository = new PropertyRepository(
             $this->makeEmpty(FilterMapperServiceInterface::class),
             $this->makeEmpty(PredefinedResolverInterface::class),
-            $this->makeEmpty(ListingFilterInterface::class)
+            $this->makeEmpty(ListingFilterInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(ServiceResolverInterface::class)
         );
 
         try {

@@ -45,4 +45,27 @@ final class DateTimeFilterTest extends Unit
         $this->assertSame(self::KEY_SEGMENT, $filter->getField());
         $this->assertFalse($filter->isRoundToDay());
     }
+
+    /**
+     * The same key, asked of every group it is assigned to: the group segment is gone and the key
+     * is addressed by its own segment, which is the one thing a group-less filter still knows.
+     */
+    public function testAGroupSpanningFilterAddressesTheKeyWithoutAGroup(): void
+    {
+        $calls = $this->applyFilter(
+            DateTimeFilter::class,
+            ColumnType::CLASSIFICATION_STORE_DATETIME->value,
+            ['from' => '2026-01-01T08:15:00+00:00', 'to' => '2026-01-01T17:45:00+00:00'],
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertArrayNotHasKey('group', $calls[0]);
+        self::assertSame(self::FIELD_NAME, $calls[0]['fieldName']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['keySegment']);
+        self::assertSame(self::NON_LOCALIZED_NODE, $calls[0]['locale']);
+        self::assertInstanceOf(GDIDateFilter::class, $calls[0]['filter']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['filter']->getField());
+        self::assertFalse($calls[0]['filter']->isRoundToDay());
+    }
 }

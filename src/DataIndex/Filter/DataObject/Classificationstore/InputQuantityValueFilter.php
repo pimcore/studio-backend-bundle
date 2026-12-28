@@ -28,6 +28,8 @@ use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ColumnFiltersParam
  */
 final class InputQuantityValueFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     public function __construct(
         private readonly ClassificationStoreFilterValueResolverInterface $filterValueResolver,
         private readonly ClassificationStoreSegmentResolverInterface $segmentResolver
@@ -64,17 +66,16 @@ final class InputQuantityValueFilter implements FilterInterface
                 throw new InvalidArgumentException('Value must contain valu and unitId');
             }
 
-            $query->classificationStoreFilter(
+            $this->addClassificationStoreFilters(
+                $query,
+                $filterValue,
                 $column->getKeyWithOutLocale(),
                 $group,
-                new WildcardSearch($fieldName . '.value', $value['value'], true),
-                $locale
-            );
-
-            $query->classificationStoreFilter(
-                $column->getKeyWithOutLocale(),
-                $group,
-                new WildcardSearch($fieldName . '.unitId', $value['unitId'], true),
+                $fieldName,
+                [
+                    new WildcardSearch($fieldName . '.value', $value['value'], true),
+                    new WildcardSearch($fieldName . '.unitId', $value['unitId'], true),
+                ],
                 $locale
             );
         }

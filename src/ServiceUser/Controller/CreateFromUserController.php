@@ -58,7 +58,7 @@ final class CreateFromUserController extends AbstractApiController
         requirements: ['id' => '\d+'],
         methods: ['POST']
     )]
-    #[IsGranted(UserPermissions::USER_MANAGEMENT->value)]
+    #[IsGranted(UserPermissions::PIMCORE_ADMIN->value)]
     #[Post(
         path: self::PREFIX . '/service-user/from-user/{id}',
         operationId: 'service_user_create_from_user',

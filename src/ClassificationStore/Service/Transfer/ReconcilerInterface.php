@@ -50,6 +50,9 @@ interface ReconcilerInterface
      * in the same request are about rows this rollback did not touch
      * (`SearchIndexRemapTriggerInterface::discardSince()`).
      *
+     * The document's spill is closed when the apply ends, on a commit, on a refusal that rolls back,
+     * on a dry run and on anything thrown out of a writer: the document is not read after this.
+     *
      * A null store is the console command applying a configuration to an installation that does not
      * carry it yet; the endpoint always has the store of its route.
      *

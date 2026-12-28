@@ -109,6 +109,37 @@ final class KeyLayoutTest extends Unit
     }
 
     /**
+     * The group heading members are optional, so a layout built without them reports no heading and no
+     * translation, and neither joined the required list.
+     */
+    public function testTheGroupTitleMembersAreOptionalAndNotRequired(): void
+    {
+        $layout = new KeyLayout(42, 'weight', 'The weight', new Input());
+
+        $this->assertNull($layout->getGroupTitle());
+        $this->assertFalse($layout->isGroupTitleTranslated());
+
+        $named = new KeyLayout(
+            42,
+            'weight',
+            'The weight',
+            new Input(),
+            groupTitle: 'Measurements',
+            groupTitleTranslated: true
+        );
+
+        $this->assertSame('Measurements', $named->getGroupTitle());
+        $this->assertTrue($named->isGroupTitleTranslated());
+
+        $attributes = (new ReflectionClass(KeyLayout::class))->getAttributes(Schema::class);
+
+        $this->assertSame(
+            ['id', 'name', 'description', 'definition'],
+            $attributes[0]->getArguments()['required']
+        );
+    }
+
+    /**
      * The default variant members are optional and nullable, and the `localized` description no longer
      * says the flag is not honoured by the object data endpoints.
      */

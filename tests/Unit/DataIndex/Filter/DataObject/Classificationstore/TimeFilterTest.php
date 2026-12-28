@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter\DataObj
 use Codeception\Test\Unit;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\TimeFilter as GDITimeFilter;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter\DataObject\Classificationstore\TimeFilter;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreGroupScope;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ColumnType;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter\ClassificationStoreFilterTestTrait;
 use Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataIndex\Filter\ColumnFilterMockTrait;
@@ -45,6 +46,65 @@ final class TimeFilterTest extends Unit
         $this->assertSame(self::KEY_SEGMENT, $filter->getField());
         $this->assertSame('08:15', $filter->getStartTime());
         $this->assertSame('17:45', $filter->getEndTime());
+    }
+
+    /**
+     * The same key, asked of every group it is assigned to: the group segment is gone and the key
+     * is addressed by its own segment, which is the one thing a group-less filter still knows.
+     *
+     * Every bound is covered because each builds its own query call.
+     *
+     * @dataProvider groupSpanningBoundProvider
+     */
+    public function testAGroupSpanningFilterAddressesTheKeyWithoutAGroup(array $value): void
+    {
+        $calls = $this->applyFilter(
+            TimeFilter::class,
+            ColumnType::CLASSIFICATION_STORE_TIME->value,
+            $value,
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertArrayNotHasKey('group', $calls[0]);
+        self::assertSame(self::FIELD_NAME, $calls[0]['fieldName']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['keySegment']);
+        self::assertSame(self::NON_LOCALIZED_NODE, $calls[0]['locale']);
+        self::assertInstanceOf(GDITimeFilter::class, $calls[0]['filter']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['filter']->getField());
+    }
+
+    /**
+     * The one shape that builds more than one condition: separate bounds are separate modifiers,
+     * and they are one question about one group, so they travel together.
+     */
+    public function testSeparateBoundsTravelInOneGroupSpanningCall(): void
+    {
+        $calls = $this->applyFilter(
+            TimeFilter::class,
+            ColumnType::CLASSIFICATION_STORE_TIME->value,
+            ['on' => '08:15', 'to' => '17:45'],
+            groupScope: 'all'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertCount(2, $calls[0]['subModifiers']);
+        self::assertSame(ClassificationStoreGroupScope::ALL, $calls[0]['groupScope']);
+
+        [$onCondition, $toCondition] = $calls[0]['subModifiers'];
+        self::assertSame(self::KEY_SEGMENT, $onCondition->getField());
+        self::assertSame('08:15', $onCondition->getOnTime());
+        self::assertSame('17:45', $toCondition->getEndTime());
+    }
+
+    public static function groupSpanningBoundProvider(): array
+    {
+        return [
+            'range' => [['from' => '08:15', 'to' => '17:45']],
+            'on' => [['on' => '08:15']],
+            'to' => [['to' => '17:45']],
+            'from' => [['from' => '08:15']],
+        ];
     }
 
     public function testALocalizedKeyIsFilteredUnderTheColumnLanguage(): void

@@ -30,6 +30,8 @@ use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
 use ReflectionProperty;
 use function array_keys;
 use function array_map;
+use function strpos;
+use function substr;
 
 /**
  * @internal
@@ -103,6 +105,123 @@ final class KeyGroupRelationRepositoryTest extends Unit
         $this->assertStringContainsString("name LIKE '%weight%'", $query);
         $this->assertStringContainsString(' ORDER BY `groupId` ASC, `sorter` ASC, `id` ASC', $query);
         $this->assertSame([13, 11], $this->getKeyIds($relations));
+    }
+
+    /**
+     * The default is the relation listing it has always been: one row per (key, group), paged in SQL
+     * with nothing deduplicating it.
+     */
+    public function testGetPaginatedKeyGroupRelationByStoreDeduplicatesNothingByDefault(): void
+    {
+        $this->stubDatabaseReturning([$this->createRow(keyId: 13, sorter: 0)]);
+
+        $this->createRepository()->getPaginatedKeyGroupRelationByStore(
+            self::STORE_ID,
+            new CollectionParameters(page: 1, pageSize: 10)
+        );
+
+        $query = $this->getExecutedQuery();
+        $this->assertStringNotContainsString('MIN(', $query);
+        $this->assertStringNotContainsString('GROUP BY', $query);
+        $this->assertSame([self::GROUP_ID], $this->getExecutedParameters());
+    }
+
+    /**
+     * The dedup is a SQL restriction, so LIMIT still pages over deduplicated rows: doing it in PHP
+     * after the page was cut is what splits one key across pages.
+     */
+    public function testGetPaginatedKeyGroupRelationByStorePicksOneRowPerKeyInSql(): void
+    {
+        $this->stubDatabaseReturning([$this->createRow(keyId: 13, sorter: 0)]);
+
+        $this->createRepository()->getPaginatedKeyGroupRelationByStore(
+            self::STORE_ID,
+            new CollectionParameters(page: 1, pageSize: 10),
+            distinctKeys: true
+        );
+
+        $query = $this->getExecutedQuery();
+        $this->assertStringContainsString(
+            '(classificationstore_relations.keyId, classificationstore_relations.groupId) IN '
+            . '(SELECT classificationstore_relations.keyId, MIN(classificationstore_relations.groupId)',
+            $query
+        );
+        $this->assertStringContainsString('GROUP BY classificationstore_relations.keyId', $query);
+        $this->assertStringEndsWith(' LIMIT 10', $query);
+    }
+
+    /**
+     * The representative is picked out of the rows the scope keeps, not out of the whole table:
+     * picked unscoped it could be a row the outer filter drops, and the key would vanish from a
+     * listing it belongs in. So the group restriction is bound twice, once per occurrence.
+     */
+    public function testDistinctKeysRepeatsTheGroupScopeInsideTheSubquery(): void
+    {
+        $this->stubDatabaseReturning([$this->createRow(keyId: 13, sorter: 0)]);
+
+        $this->createRepository()->getPaginatedKeyGroupRelationByStore(
+            self::STORE_ID,
+            new CollectionParameters(page: 1, pageSize: 10),
+            distinctKeys: true
+        );
+
+        $this->assertSame([self::GROUP_ID, self::GROUP_ID], $this->getExecutedParameters());
+    }
+
+    /**
+     * The search term restricts the subquery as well, and the group table it joins is declared there
+     * too - the condition names it, so the subquery has to carry it in its own FROM.
+     */
+    public function testDistinctKeysRepeatsTheSearchScopeInsideTheSubquery(): void
+    {
+        $this->stubDatabaseReturning([$this->createRow(keyId: 13, sorter: 0)]);
+
+        $this->createRepository($this->createSearchHelperService())->getPaginatedKeyGroupRelationByStore(
+            self::STORE_ID,
+            new CollectionParameters(page: 1, pageSize: 10),
+            searchTerm: 'weight',
+            distinctKeys: true
+        );
+
+        $query = $this->getExecutedQuery();
+        $subQuery = substr($query, (int) strpos($query, 'IN (SELECT'));
+        $this->assertStringContainsString("classificationstore_keys.name LIKE '%weight%'", $subQuery);
+        $this->assertStringContainsString(
+            'FROM classificationstore_relations, classificationstore_keys, classificationstore_groups',
+            $subQuery
+        );
+        $this->assertStringContainsString(
+            'classificationstore_groups.id = classificationstore_relations.groupId',
+            $subQuery
+        );
+    }
+
+    /**
+     * totalItems has to be the distinct key count, or the last page of the listing is empty and the
+     * client's paging is off by however many keys sit in more than one group.
+     */
+    public function testGetCountByStoreIdCountsOneRowPerKeyWhenDeduplicating(): void
+    {
+        $this->stubDatabaseReturning([], totalCount: 3);
+
+        $count = $this->createRepository()->getCountByStoreId(self::STORE_ID, distinctKeys: true);
+
+        $this->assertSame(3, $count);
+        $this->assertStringContainsString(
+            'GROUP BY classificationstore_relations.keyId',
+            $this->getExecutedCountQuery()
+        );
+        $this->assertSame([self::GROUP_ID, self::GROUP_ID], $this->getExecutedCountParameters());
+    }
+
+    public function testGetCountByStoreIdDeduplicatesNothingByDefault(): void
+    {
+        $this->stubDatabaseReturning([], totalCount: 5);
+
+        $count = $this->createRepository()->getCountByStoreId(self::STORE_ID);
+
+        $this->assertSame(5, $count);
+        $this->assertStringNotContainsString('GROUP BY', $this->getExecutedCountQuery());
     }
 
     /**

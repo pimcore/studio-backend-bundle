@@ -101,6 +101,19 @@ final readonly class KeyLayout
             example: true
         )]
         private bool $tooltipTranslated = false,
+        #[Property(
+            description: 'Resolved title of the group the key is laid out in; null where the group cannot be loaded',
+            type: 'string',
+            example: 'Measurements',
+            nullable: true
+        )]
+        private ?string $groupTitle = null,
+        #[Property(
+            description: 'Whether `groupTitle` came from a stored label row, so it is in the requested language',
+            type: 'boolean',
+            example: true
+        )]
+        private bool $groupTitleTranslated = false,
     ) {
     }
 
@@ -167,5 +180,15 @@ final readonly class KeyLayout
     public function isTooltipTranslated(): bool
     {
         return $this->tooltipTranslated;
+    }
+
+    public function getGroupTitle(): ?string
+    {
+        return $this->groupTitle;
+    }
+
+    public function isGroupTitleTranslated(): bool
+    {
+        return $this->groupTitleTranslated;
     }
 }

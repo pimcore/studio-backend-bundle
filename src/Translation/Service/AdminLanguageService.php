@@ -38,7 +38,7 @@ final readonly class AdminLanguageService implements AdminLanguageServiceInterfa
             $translatedLanguages = array_merge($translatedLanguages, $this->scanDirectoryForLanguages($directory));
         }
 
-        return array_unique($translatedLanguages);
+        return array_values(array_unique($translatedLanguages));
     }
 
     private function getLanguageDirectories(): array

@@ -17,6 +17,7 @@ use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Asset\SearchResult\AssetS
 use Pimcore\Bundle\GenericDataIndexBundle\SearchIndexAdapter\ElementLockServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Schema\Asset;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Hydrator\Asset\PermissionsHydratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Hydrator\Asset\ViewableMetadataTrait;
 use Pimcore\Bundle\StudioBackendBundle\Icon\Service\IconServiceInterface;
 
 /**
@@ -24,6 +25,8 @@ use Pimcore\Bundle\StudioBackendBundle\Icon\Service\IconServiceInterface;
  */
 final readonly class AssetHydrator implements AssetHydratorInterface
 {
+    use ViewableMetadataTrait;
+
     public function __construct(
         private ElementLockServiceInterface $elementLockService,
         private IconServiceInterface $iconService,
@@ -38,7 +41,7 @@ final readonly class AssetHydrator implements AssetHydratorInterface
             $item->getType(),
             $item->getKey(),
             $item->getMimeType(),
-            !empty($item->getMetaData()),
+            $this->getViewableMetaData($item) !== [],
             $item->isHasWorkflowWithPermissions(),
             $item->getFullPath(),
             $this->permissionsHydrator->hydrate($item->getPermissions()),
@@ -56,7 +59,7 @@ final readonly class AssetHydrator implements AssetHydratorInterface
             ),
             $item->getCreationDate(),
             $item->getModificationDate(),
-            $item->getMetaData(),
+            $this->getViewableMetaData($item),
             $item->getFileSize(),
         );
     }

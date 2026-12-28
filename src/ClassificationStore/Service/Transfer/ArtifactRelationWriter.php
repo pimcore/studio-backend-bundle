@@ -13,18 +13,34 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer;
 
+use Generator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\CollRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\KeyGroupRelationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ApplyOutcome;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactField;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Util\Constant\ArtifactSection;
+use Pimcore\Model\DataObject\Classificationstore\CollectionGroupRelation;
 use Pimcore\Model\DataObject\Classificationstore\KeyGroupRelation;
+use function array_map;
+use function count;
+use function is_string;
 
 /**
  * @internal
  */
 final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInterface
 {
+    /**
+     * What a relation entry is claimed by: a relation is matched by the pair of identifiers alone, so
+     * there is no row id to name.
+     */
+    private const int CLAIMED = 1;
+
+    /**
+     * How many of the entries no row matched are written between two reads of the ledger.
+     */
+    private const int REMAINDER_CHUNK = 200;
+
     public function __construct(
         private ArtifactParserInterface $artifactParser,
         private ArtifactTargetMatcherInterface $matcher,
@@ -155,61 +171,48 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
     {
         $section = ArtifactSection::COLLECTION_GROUP_RELATIONS;
         $storeId = (int) $context->getStoreId();
-        $entries = $document->getEntries($section);
-        $matched = [];
+        $entries = $document->getEntryStore();
 
         $walk = fn (?ScopedCollectionRelation $after, int $limit): array => $this->collectionRelationRepository
             ->getChunkAfter($storeId, $after, $limit);
 
-        foreach ($this->matcher->walkTargetByRowCursor($context, $walk) as $scoped) {
-            $relation = $scoped->getRelation();
-            $entryKey = $this->endpointIdentifier(
-                $context,
-                ArtifactSection::COLLECTIONS,
-                $relation->getColId(),
-                $scoped->getCollectionIdentifier()
-            )
-                . ArtifactParserInterface::ENTRY_KEY_SEPARATOR
-                . $this->endpointIdentifier(
+        foreach ($this->matcher->walkTargetChunksByRowCursor($context, $walk) as $chunk) {
+            $entryKeys = $this->collectionChunkKeys($context, $chunk);
+
+            $found = $entries->findByKeys($section, $entryKeys);
+            $claims = [];
+
+            foreach ($chunk as $position => $scoped) {
+                $entryKey = $entryKeys[$position];
+
+                if (!isset($found[$entryKey])) {
+                    $context->record(
+                        ApplyOutcome::TARGET_ONLY,
+                        $this->diagnostics->relationLabel($section, $entryKey)
+                    );
+
+                    continue;
+                }
+
+                $claims[$entryKey] = self::CLAIMED;
+                $this->updateCollectionRelation(
                     $context,
-                    ArtifactSection::GROUPS,
-                    $relation->getGroupId(),
-                    $scoped->getGroupIdentifier()
-                );
-            $label = $this->diagnostics->relationLabel($section, $entryKey);
-
-            if (!isset($entries[$entryKey])) {
-                $context->record(ApplyOutcome::TARGET_ONLY, $label);
-
-                continue;
-            }
-
-            $matched[$entryKey] = true;
-            $sorter = $this->artifactParser->readSorter($entries[$entryKey], $section);
-
-            if ($relation->getSorter() === $sorter) {
-                $context->record(ApplyOutcome::MATCHED_UNCHANGED, $label);
-
-                continue;
-            }
-
-            $context->record(ApplyOutcome::UPDATED, $label);
-
-            if (!$context->isDryRun()) {
-                $this->collectionRelationRepository->createOrUpdate(
-                    $relation->getColId(),
-                    $relation->getGroupId(),
-                    $sorter
+                    $scoped->getRelation(),
+                    $found[$entryKey]->getEntry(),
+                    $this->diagnostics->relationLabel($section, $entryKey)
                 );
             }
+
+            $entries->claim($section, $claims);
         }
 
-        foreach ($entries as $entryKey => $entry) {
-            if (isset($matched[$entryKey])) {
-                continue;
-            }
+        foreach ($this->unclaimedInChunks($entries, $section) as $remainder) {
+            $context->startChunk();
+            $this->preloadEndpoints($context, $remainder);
 
-            $this->createCollectionRelation($context, $entryKey, $entry);
+            foreach ($remainder as $entryKey => $entry) {
+                $this->createCollectionRelation($context, (string) $entryKey, $entry);
+            }
         }
     }
 
@@ -220,47 +223,216 @@ final readonly class ArtifactRelationWriter implements ArtifactRelationWriterInt
     {
         $section = ArtifactSection::KEY_GROUP_RELATIONS;
         $storeId = (int) $context->getStoreId();
-        $entries = $document->getEntries($section);
-        $matched = [];
+        $entries = $document->getEntryStore();
 
         $walk = fn (?ScopedKeyAssignment $after, int $limit): array => $this->keyGroupRelationRepository
             ->getChunkAfter($storeId, $after, $limit);
 
-        foreach ($this->matcher->walkTargetByRowCursor($context, $walk) as $scoped) {
+        foreach ($this->matcher->walkTargetChunksByRowCursor($context, $walk) as $chunk) {
+            $entryKeys = $this->keyAssignmentChunkKeys($context, $chunk);
+
+            $found = $entries->findByKeys($section, $entryKeys);
+            $claims = [];
+            $foundEntries = array_map(static fn (ArtifactStoredEntry $stored): array => $stored->getEntry(), $found);
+            $this->preloadEndpoints($context, $foundEntries);
+
+            foreach ($chunk as $position => $scoped) {
+                $entryKey = $entryKeys[$position];
+
+                if (!isset($found[$entryKey])) {
+                    $context->record(
+                        ApplyOutcome::TARGET_ONLY,
+                        $this->diagnostics->relationLabel($section, $entryKey)
+                    );
+
+                    continue;
+                }
+
+                $claims[$entryKey] = self::CLAIMED;
+                $stored = $found[$entryKey];
+                $this->writeKeyAssignment($context, $scoped->getRelation(), $stored->getEntry(), $entryKey);
+            }
+
+            $entries->claim($section, $claims);
+        }
+
+        foreach ($this->unclaimedInChunks($entries, $section) as $remainder) {
+            $context->startChunk();
+            $this->preloadEndpoints($context, $remainder);
+
+            foreach ($remainder as $entryKey => $entry) {
+                $this->writeKeyAssignment($context, null, $entry, (string) $entryKey);
+            }
+        }
+    }
+
+    /**
+     * Reads ahead the chunk's collections and groups and names each row by the entry key it matches.
+     *
+     * @param list<ScopedCollectionRelation> $chunk
+     *
+     * @return list<string>
+     */
+    private function collectionChunkKeys(ApplyContext $context, array $chunk): array
+    {
+        $context->startChunk();
+        $context->preload(
+            ArtifactSection::COLLECTIONS,
+            ids: array_map(
+                static fn (ScopedCollectionRelation $scoped): int => (int) $scoped->getRelation()->getColId(),
+                $chunk
+            )
+        );
+        $context->preload(
+            ArtifactSection::GROUPS,
+            ids: array_map(
+                static fn (ScopedCollectionRelation $scoped): int => (int) $scoped->getRelation()->getGroupId(),
+                $chunk
+            )
+        );
+
+        $entryKeys = [];
+        foreach ($chunk as $scoped) {
             $relation = $scoped->getRelation();
-            $entryKey = $this->endpointIdentifier(
+            $collection = $this->endpointIdentifier(
+                $context,
+                ArtifactSection::COLLECTIONS,
+                $relation->getColId(),
+                $scoped->getCollectionIdentifier()
+            );
+            $group = $this->endpointIdentifier(
                 $context,
                 ArtifactSection::GROUPS,
                 $relation->getGroupId(),
                 $scoped->getGroupIdentifier()
-            )
-                . ArtifactParserInterface::ENTRY_KEY_SEPARATOR
-                . $this->endpointIdentifier(
-                    $context,
-                    ArtifactSection::KEYS,
-                    $relation->getKeyId(),
-                    $scoped->getKeyIdentifier()
-                );
-
-            if (!isset($entries[$entryKey])) {
-                $context->record(
-                    ApplyOutcome::TARGET_ONLY,
-                    $this->diagnostics->relationLabel($section, $entryKey)
-                );
-
-                continue;
-            }
-
-            $matched[$entryKey] = true;
-            $this->writeKeyAssignment($context, $relation, $entries[$entryKey], $entryKey);
+            );
+            $entryKeys[] = $collection . ArtifactParserInterface::ENTRY_KEY_SEPARATOR . $group;
         }
 
-        foreach ($entries as $entryKey => $entry) {
-            if (isset($matched[$entryKey])) {
-                continue;
-            }
+        return $entryKeys;
+    }
 
-            $this->writeKeyAssignment($context, null, $entry, $entryKey);
+    /**
+     * Reads ahead the chunk's groups and keys and names each row by the entry key it matches.
+     *
+     * @param list<ScopedKeyAssignment> $chunk
+     *
+     * @return list<string>
+     */
+    private function keyAssignmentChunkKeys(ApplyContext $context, array $chunk): array
+    {
+        $context->startChunk();
+        $context->preload(
+            ArtifactSection::GROUPS,
+            ids: array_map(
+                static fn (ScopedKeyAssignment $scoped): int => (int) $scoped->getRelation()->getGroupId(),
+                $chunk
+            )
+        );
+        $context->preload(
+            ArtifactSection::KEYS,
+            ids: array_map(
+                static fn (ScopedKeyAssignment $scoped): int => (int) $scoped->getRelation()->getKeyId(),
+                $chunk
+            )
+        );
+
+        $entryKeys = [];
+        foreach ($chunk as $scoped) {
+            $relation = $scoped->getRelation();
+            $group = $this->endpointIdentifier(
+                $context,
+                ArtifactSection::GROUPS,
+                $relation->getGroupId(),
+                $scoped->getGroupIdentifier()
+            );
+            $key = $this->endpointIdentifier(
+                $context,
+                ArtifactSection::KEYS,
+                $relation->getKeyId(),
+                $scoped->getKeyIdentifier()
+            );
+            $entryKeys[] = $group . ArtifactParserInterface::ENTRY_KEY_SEPARATOR . $key;
+        }
+
+        return $entryKeys;
+    }
+
+    /**
+     * @param array<string, mixed> $entry
+     */
+    private function updateCollectionRelation(
+        ApplyContext $context,
+        CollectionGroupRelation $relation,
+        array $entry,
+        string $label,
+    ): void {
+        $sorter = $this->artifactParser->readSorter($entry, ArtifactSection::COLLECTION_GROUP_RELATIONS);
+
+        if ($relation->getSorter() === $sorter) {
+            $context->record(ApplyOutcome::MATCHED_UNCHANGED, $label);
+
+            return;
+        }
+
+        $context->record(ApplyOutcome::UPDATED, $label);
+
+        if (!$context->isDryRun()) {
+            $this->collectionRelationRepository->createOrUpdate(
+                $relation->getColId(),
+                $relation->getGroupId(),
+                $sorter
+            );
+        }
+    }
+
+    /**
+     * The entries no row matched, a chunk at a time and in the file's order.
+     *
+     * @return Generator<int, array<string, array<string, mixed>>>
+     */
+    private function unclaimedInChunks(ArtifactEntryStoreInterface $entries, ArtifactSection $section): Generator
+    {
+        $chunk = [];
+
+        foreach ($entries->unclaimed($section) as $entryKey => $entry) {
+            $chunk[$entryKey] = $entry;
+
+            if (count($chunk) === self::REMAINDER_CHUNK) {
+                yield $chunk;
+                $chunk = [];
+            }
+        }
+
+        if ($chunk !== []) {
+            yield $chunk;
+        }
+    }
+
+    /**
+     * Reads ahead what the entries' endpoints are asked about: only a saving of statements.
+     *
+     * @param array<string, array<string, mixed>> $entries
+     */
+    private function preloadEndpoints(ApplyContext $context, array $entries): void
+    {
+        $identifiers = [];
+
+        foreach ($entries as $entry) {
+            foreach ([
+                ArtifactField::COLLECTION->value => ArtifactSection::COLLECTIONS,
+                ArtifactField::GROUP->value => ArtifactSection::GROUPS,
+                ArtifactField::KEY->value => ArtifactSection::KEYS,
+                ArtifactField::SUB_GROUP->value => ArtifactSection::SUB_GROUPS,
+            ] as $field => $section) {
+                if (is_string($entry[$field] ?? null)) {
+                    $identifiers[$section->value][] = $entry[$field];
+                }
+            }
+        }
+
+        foreach ($identifiers as $section => $names) {
+            $context->preload(ArtifactSection::from($section), $names);
         }
     }
 

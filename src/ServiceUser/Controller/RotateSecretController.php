@@ -51,7 +51,7 @@ final class RotateSecretController extends AbstractApiController
         requirements: ['id' => '\d+'],
         methods: ['POST']
     )]
-    #[IsGranted(UserPermissions::USER_MANAGEMENT->value)]
+    #[IsGranted(UserPermissions::PIMCORE_ADMIN->value)]
     #[Post(
         path: self::PREFIX . '/service-user/{id}/rotate-secret',
         operationId: 'service_user_rotate_secret',

@@ -24,6 +24,7 @@ use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\Classificationstore;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\UserInterface;
 use function method_exists;
 use function sprintf;
 use function ucfirst;
@@ -62,7 +63,8 @@ final readonly class QualifiedColumnValueResolver implements QualifiedColumnValu
         ClassificationStoreConfig $config,
         string $locale,
         Data $fieldDefinition,
-        array $legacyParameters
+        array $legacyParameters,
+        ?UserInterface $user = null
     ): mixed {
         // the guard core's own read of this slot makes, so that a saved column naming a field the
         // class no longer has keeps exporting an empty cell rather than failing the export
@@ -98,7 +100,10 @@ final readonly class QualifiedColumnValueResolver implements QualifiedColumnValu
             $element,
             $fieldDefinition,
             $fieldName,
-            new FieldContextData(legacyParameters: [...$legacyParameters, 'injectedData' => $values[0]])
+            new FieldContextData(
+                legacyParameters: [...$legacyParameters, 'injectedData' => $values[0]],
+                user: $user
+            )
         );
     }
 

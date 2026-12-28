@@ -238,6 +238,56 @@ final class ServiceUserServiceTest extends Unit
         $service->createServiceUserFromUser(2, new CreateFromUserParameter(name: 'svc-admin-copy'));
     }
 
+    public function testCreateFromUserCreatesNothingWhenTheCopyIsBeyondTheCallersPrivileges(): void
+    {
+        $human = new User();
+        $human->setId(3);
+        $human->setPermissions(['system_settings']);
+
+        $service = $this->service(
+            userRepository: $this->userRepository($human),
+            updateService: $this->refusingUpdateService('denyCopyBeyondCallersOwnPrivileges'),
+        );
+
+        try {
+            $service->createServiceUserFromUser(3, new CreateFromUserParameter(name: 'svc-copy'));
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertSame([], $this->saved);
+            $this->assertSame([], $this->registered);
+        }
+    }
+
+    public function testCreateRemovesTheServiceUserWhenTheDocumentTypesAreRefused(): void
+    {
+        $service = $this->service(updateService: $this->refusingUpdateService('updateDocTypes'));
+
+        try {
+            $service->createServiceUser(new CreateParameter(name: 'svc-new', docTypes: []));
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertCount(1, $this->deleted);
+            $this->assertSame([], $this->registered);
+        }
+    }
+
+    public function testUpdateStoresNothingWhenTheDocumentTypesAreRefused(): void
+    {
+        $existing = User::newServiceUser();
+        $existing->setId(42);
+        $service = $this->service(
+            repository: $this->repository($existing),
+            updateService: $this->refusingUpdateService('updateDocTypes'),
+        );
+
+        try {
+            $service->updateServiceUser(42, new UpdateParameter(email: null, docTypes: []));
+            $this->fail('Expected ForbiddenException');
+        } catch (ForbiddenException) {
+            $this->assertSame([], $this->saved);
+        }
+    }
+
     public function testCreateFromAServiceUserIsRefused(): void
     {
         $source = User::newServiceUser();
@@ -601,11 +651,12 @@ final class ServiceUserServiceTest extends Unit
         ?bool $clientCredentialsEnabled = null,
         ?ServiceUserClientStoreInterface $clientStore = null,
         ?RoleRepositoryInterface $roleRepository = null,
+        ?UpdateServiceInterface $updateService = null,
     ): ServiceUserService {
         return new ServiceUserService(
             $repository ?? $this->repository(),
             $userRepository ?? $this->makeEmpty(UserRepositoryInterface::class),
-            $this->passThroughUpdateService(),
+            $updateService ?? $this->passThroughUpdateService(),
             $this->makeEmpty(WorkspaceCloneServiceInterface::class, [
                 'cloneAssetWorkspace' => static fn (AssetWorkspace $workspace): AssetWorkspace => clone $workspace,
             ]),
@@ -690,12 +741,28 @@ final class ServiceUserServiceTest extends Unit
         ]);
     }
 
+    private function refusingUpdateService(string $method): UpdateServiceInterface
+    {
+        return $this->makeEmpty(UpdateServiceInterface::class, [
+            'updatePermissions' => static fn (array $permissions, $user) => $user->setPermissions($permissions),
+            'updateRoles' => static fn (array $roles, $user) => $user->setRoles($roles),
+            'updateClasses' => static fn (array $classes, $user) => $user->setClasses($classes),
+            'updateAssetWorkspaces' => static fn (array $workspaces, $user) => $user,
+            'updateDataObjectWorkspaces' => static fn (array $workspaces, $user) => $user,
+            'updateDocumentWorkspaces' => static fn (array $workspaces, $user) => $user,
+            $method => static function (): void {
+                throw new ForbiddenException('refused');
+            },
+        ]);
+    }
+
     private function passThroughUpdateService(): UpdateServiceInterface
     {
         return $this->makeEmpty(UpdateServiceInterface::class, [
             'updatePermissions' => static fn (array $permissions, $user) => $user->setPermissions($permissions),
             'updateRoles' => static fn (array $roles, $user) => $user->setRoles($roles),
             'updateClasses' => static fn (array $classes, $user) => $user->setClasses($classes),
+            'updateDocTypes' => static fn (array $docTypes, $user) => $user->setDocTypes($docTypes),
             'updateAssetWorkspaces' => static fn (array $workspaces, $user) => $user,
             'updateDataObjectWorkspaces' => static fn (array $workspaces, $user) => $user,
             'updateDocumentWorkspaces' => static fn (array $workspaces, $user) => $user,

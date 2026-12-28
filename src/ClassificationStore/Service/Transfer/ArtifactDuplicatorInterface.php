@@ -38,6 +38,10 @@ interface ArtifactDuplicatorInterface
      * Only the identifiers are this method's to rewrite. Everything else of an entry is handed
      * through as the file writes it, the reserved label pairs of its `customMetadata` included: a
      * label is a translation of the entry, not of the identifier it is held under.
+     *
+     * The regenerated entries are written to a spill of their own as they are read from the
+     * document's, never held as arrays. The document it is handed is closed once the duplicate is
+     * complete; where this throws, it is not, and the caller closes it.
      */
     public function duplicate(ArtifactDocument $document): ArtifactDocument;
 }

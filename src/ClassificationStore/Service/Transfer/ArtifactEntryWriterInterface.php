@@ -73,7 +73,6 @@ interface ArtifactEntryWriterInterface
      *
      * `$write` is handed the row - typed by the caller to the level it walks - and the entry.
      *
-     * @param array<string, array<string, mixed>> $entries
      * @param list<Closure> $walks
      *
      * @throws DatabaseException
@@ -83,7 +82,7 @@ interface ArtifactEntryWriterInterface
     public function reconcileWalkedTargets(
         ApplyContext $context,
         ArtifactSection $section,
-        array $entries,
+        ArtifactEntryStoreInterface $entries,
         array $walks,
         Closure $write,
     ): void;

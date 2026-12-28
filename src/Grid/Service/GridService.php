@@ -24,6 +24,8 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnReferenceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnVariantExpanderInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLocalizationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Grid\GridSearchInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\SearchResult\SearchResultItemInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\DataObject as StudioDataObject;
@@ -57,19 +59,26 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Localization\LocaleServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
+use Pimcore\SystemSettingsConfig;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use TypeError;
 use function array_key_exists;
+use function array_shift;
+use function array_values;
+use function explode;
 use function in_array;
 use function is_array;
+use function is_int;
 use function is_string;
+use function trim;
 
 /**
  * @internal
@@ -77,6 +86,10 @@ use function is_string;
 final class GridService implements GridServiceInterface
 {
     use ElementProviderTrait;
+
+    private const string CLASSIFICATION_STORE_TYPE = 'dataobject.classificationstore';
+
+    private const string GROUP_SEPARATOR = ' - ';
 
     /**
      * The column types of the system columns of a data object. The search result entry of a row carries the
@@ -131,6 +144,9 @@ final class GridService implements GridServiceInterface
         private readonly ColumnVariantExpanderInterface $columnVariantExpander,
         private readonly KeyLocalizationResolverInterface $keyLocalizationResolver,
         private readonly SystemColumnServiceInterface $systemColumnService,
+        private readonly GroupTitleResolverInterface $groupTitleResolver,
+        private readonly LabelLanguageResolverInterface $labelLanguageResolver,
+        private readonly SystemSettingsConfig $systemSettingsConfig,
     ) {
     }
 
@@ -176,13 +192,56 @@ final class GridService implements GridServiceInterface
             return true;
         }
 
-        if (!array_key_exists($locale, $allowedView)) {
-            return false;
+        return array_key_exists($locale, $allowedView);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function areFallbackLanguagesViewableForElement(
+        ElementInterface $element,
+        ?string $locale,
+        ?UserInterface $user = null,
+        bool $isLocalizedField = false,
+    ): bool {
+        if (!$element instanceof Concrete || !$this->localizedFieldResolver->doGetFallbackValues()) {
+            return true;
         }
 
         // the language independent bucket has no fallback language
         if ($locale === MappingProperty::NOT_LOCALIZED_KEY) {
             return true;
+        }
+
+        if ($locale === null && !$isLocalizedField) {
+            return true;
+        }
+
+        $user ??= $this->securityService->getCurrentUser();
+
+        /** @var User $user */
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        $allowedView = $this->dataObjectServiceResolver->getLanguagePermissions($element, $user, 'lView');
+
+        if ($allowedView === null) {
+            return true;
+        }
+
+        if ($locale === null) {
+            $locale = $this->getImplicitReadLocale();
+        }
+
+        if ($locale === null) {
+            return true;
+        }
+
+        foreach ($this->getReachableFallbackLanguages($locale) as $language) {
+            if ($language !== $locale && !array_key_exists($language, $allowedView)) {
+                return false;
+            }
         }
 
         return !$this->isFallbackLanguageDenied($locale, $allowedView);
@@ -207,6 +266,79 @@ final class GridService implements GridServiceInterface
         return $defaultLanguage !== null
             && $defaultLanguage !== $locale
             && !array_key_exists($defaultLanguage, $allowedView);
+    }
+
+    /**
+     * All languages a fallback read of $locale can reach: the configured fallback chain
+     * (transitively, as core Localizedfield walks it) plus the default language and its chain
+     * (LocalizedValueTrait::getLocalizedValue()).
+     *
+     * @return string[]
+     */
+    private function getReachableFallbackLanguages(string $locale): array
+    {
+        $fallbackConfig = $this->systemSettingsConfig->getSystemSettingsConfig()['general']['fallback_languages']
+            ?? [];
+        if (!is_array($fallbackConfig)) {
+            $fallbackConfig = [];
+        }
+
+        $queue = [$locale];
+        $defaultLanguage = $this->toolResolver->getDefaultLanguage();
+        if ($defaultLanguage !== null && $defaultLanguage !== $locale) {
+            $queue[] = $defaultLanguage;
+        }
+
+        // The visited set makes cyclic configurations (de -> fr -> de) terminate
+        $reachable = [];
+        while ($queue !== []) {
+            $language = array_shift($queue);
+            if (in_array($language, $reachable, true)) {
+                continue;
+            }
+
+            $reachable[] = $language;
+
+            foreach ($this->getConfiguredFallbackLanguages($fallbackConfig, $language) as $fallbackLanguage) {
+                if (!in_array($fallbackLanguage, $reachable, true)) {
+                    $queue[] = $fallbackLanguage;
+                }
+            }
+        }
+
+        return $reachable;
+    }
+
+    /**
+     * Reads the fallback languages of one language the way core Tool::getFallbackLanguagesFor()
+     * does (that method is internal to core).
+     *
+     * @return string[]
+     */
+    private function getConfiguredFallbackLanguages(array $fallbackConfig, string $language): array
+    {
+        $configured = $fallbackConfig[$language] ?? null;
+        if (is_string($configured)) {
+            $configured = explode(',', $configured);
+        }
+
+        if (!is_array($configured)) {
+            return [];
+        }
+
+        $languages = [];
+        foreach ($configured as $fallbackLanguage) {
+            if (!is_string($fallbackLanguage)) {
+                continue;
+            }
+
+            $fallbackLanguage = trim($fallbackLanguage);
+            if ($fallbackLanguage !== '' && $this->toolResolver->isValidLanguage($fallbackLanguage)) {
+                $languages[] = $fallbackLanguage;
+            }
+        }
+
+        return $languages;
     }
 
     /**
@@ -527,6 +659,36 @@ final class GridService implements GridServiceInterface
 
         $resolver = $this->getColumnResolvers()[$column->getType()];
 
+        if ($databaseElement !== null
+            && !$this->areFallbackLanguagesViewableForElement(
+                $databaseElement,
+                $gateLocale,
+                $user,
+                $isLocalizedField
+            )
+        ) {
+            // A language reachable through fallback is not viewable: read without fallback values
+            $fallbackBackup = $this->localizedFieldResolver->getGetFallbackValues();
+            $this->localizedFieldResolver->setGetFallbackValues(false);
+
+            try {
+                return $this->resolveColumnData($resolver, $column, $databaseElement, $element, $isExport, $user);
+            } finally {
+                $this->localizedFieldResolver->setGetFallbackValues($fallbackBackup);
+            }
+        }
+
+        return $this->resolveColumnData($resolver, $column, $databaseElement, $element, $isExport, $user);
+    }
+
+    private function resolveColumnData(
+        ColumnResolverInterface $resolver,
+        Column $column,
+        ?ElementInterface $databaseElement,
+        ?StudioElementInterface $element,
+        bool $isExport,
+        ?UserInterface $user,
+    ): ColumnData {
         return match (true) {
             $databaseElement && $isExport && $user && $resolver instanceof ExportResolverInterface =>
                 $resolver->resolveForExport($column, $databaseElement, $user),
@@ -731,42 +893,178 @@ final class GridService implements GridServiceInterface
                 continue;
             }
 
-            $exportableColumns[] = $column;
+            $exportableColumns[] = $this->withFieldDefinitionLabels($column, $columnConfig);
         }
 
         return $this->getConfigurationFromArray($exportableColumns, $classId);
     }
 
-    public function getColumnKeys(ColumnCollection $columnCollection, bool $withGroup = false): array
-    {
-        return array_map(
-            function (Column $column) use ($withGroup): string {
-                if ($withGroup === true && !$column->getGroup()) {
-                    throw new InvalidArgumentException('Group must be set when withGroup is true');
-                }
+    public function getColumnKeys(
+        ColumnCollection $columnCollection,
+        bool $withGroup = false,
+        ?string $classId = null
+    ): array {
+        $columns = $columnCollection->getColumns();
+        $groupTitles = $this->resolveGroupTitles($columns, $classId);
 
-                $key = $this->appendLocale($this->getColumnKeyName($column, $withGroup), $column);
+        $headers = [];
+        foreach ($columns as $index => $column) {
+            if ($withGroup === true && !$column->getGroup()) {
+                throw new InvalidArgumentException('Group must be set when withGroup is true');
+            }
 
-                return ($withGroup ? ($column->getGroup()[0] ?? '') . '~' : '') . $key;
-            },
-            $columnCollection->getColumns()
-        );
+            $key = $this->appendLocale(
+                $this->getColumnKeyName($column, $withGroup, $groupTitles[$index] ?? null),
+                $column
+            );
+
+            $headers[] = ($withGroup ? ($column->getGroup()[0] ?? '') . '~' : '') . $key;
+        }
+
+        return $headers;
     }
 
     /**
-     * The column's name as an export header carries it, a variant column addressing its variant as `#variant`.
+     * The column's name as an export header carries it: the group title where the column has one, then the key
+     * part, a variant column addressing its variant as `#variant`.
      */
-    private function getColumnKeyName(Column $column, bool $withGroup): string
+    private function getColumnKeyName(Column $column, bool $withGroup, ?string $groupTitle): string
     {
         $fd = $column->getConfig()['fieldDefinition'] ?? null;
-        $field = $withGroup ? 'name' : 'title';
-        $key = $fd ? ($fd[$field] ?? $column->getKey()) : $column->getKey();
+        $titleField = $withGroup ? 'name' : 'title';
+        $title = $fd ? ($fd[$titleField] ?? null) : null;
+        $key = $title ?? $column->getKey();
 
-        if ($column->getType() === 'dataobject.classificationstore' && isset($column->getConfig()['variant'])) {
+        // an empty title is no title: a header never starts from nothing
+        if (!$withGroup && $title === '' && $column->getType() === self::CLASSIFICATION_STORE_TYPE) {
+            $key = $column->getKey();
+        }
+
+        if ($groupTitle !== null) {
+            $key = $groupTitle . self::GROUP_SEPARATOR . $key;
+        }
+
+        if ($column->getType() === self::CLASSIFICATION_STORE_TYPE && isset($column->getConfig()['variant'])) {
             $key .= '#' . $column->getConfig()['variant'];
         }
 
         return $key;
+    }
+
+    /**
+     * The group title of every Classification Store column that names a resolvable group, by column index.
+     * A column whose group cannot be resolved has no entry and keeps the header it had.
+     *
+     * @param Column[] $columns
+     *
+     * @return array<int, string>
+     */
+    private function resolveGroupTitles(array $columns, ?string $classId): array
+    {
+        $targets = [];
+        foreach ($columns as $index => $column) {
+            $groupId = $column->getType() === self::CLASSIFICATION_STORE_TYPE
+                ? $this->resolveColumnGroupId($column, $classId)
+                : null;
+
+            if ($groupId !== null) {
+                $targets[$index] = [$groupId, $this->getGroupLanguage($column)];
+            }
+        }
+
+        if ($targets === []) {
+            return [];
+        }
+
+        $this->preloadGroupTitles($targets);
+
+        $titles = [];
+        foreach ($targets as $index => [$groupId, $language]) {
+            // a group that is gone resolves to nothing; a failure of the lookup itself is not swallowed
+            $title = $this->groupTitleResolver->resolve($groupId, $language)->getValue();
+
+            if ($title !== null && $title !== '') {
+                $titles[$index] = $title;
+            }
+        }
+
+        return $titles;
+    }
+
+    /**
+     * @param array<int, array{0: int, 1: string}> $targets
+     */
+    private function preloadGroupTitles(array $targets): void
+    {
+        $idsByLanguage = [];
+        foreach ($targets as [$groupId, $language]) {
+            $idsByLanguage[$language][$groupId] = $groupId;
+        }
+
+        try {
+            foreach ($idsByLanguage as $language => $groupIds) {
+                $this->groupTitleResolver->preload(array_values($groupIds), (string)$language);
+            }
+        } catch (Exception) {
+            // a preload is an optimisation; the titles are still resolved one by one
+        }
+    }
+
+    /**
+     * The column's own locale, the label language where it carries none.
+     */
+    private function getGroupLanguage(Column $column): string
+    {
+        $locale = $column->getLocale();
+
+        return $locale === null || $locale === '' ? $this->labelLanguageResolver->getLabelLanguage() : $locale;
+    }
+
+    /**
+     * The group the column names, by the precedence the key id is read with in ColumnVariantExpander: the
+     * identifiers where they resolve, then the integer group id, and nothing where neither answers.
+     */
+    private function resolveColumnGroupId(Column $column, ?string $classId): ?int
+    {
+        $config = $column->getConfig();
+        if ($classId !== null) {
+            try {
+                $reference = $this->columnReferenceService->resolve($classId, $column->getKey(), $config);
+            } catch (InvalidArgumentException) {
+                return null;
+            }
+
+            if ($reference !== null) {
+                return $reference->getGroupId();
+            }
+        } elseif (isset($config['groupIdentifier'], $config['keyIdentifier'])) {
+            return null;
+        }
+
+        return is_int($config['groupId'] ?? null) ? $config['groupId'] : null;
+    }
+
+    /**
+     * The export request does not carry the field definition of a column, so the header title is taken from the
+     * column definition the request column was matched with. The name header keeps the request key, which is
+     * qualified for object brick columns, unlike the name of the field definition.
+     */
+    private function withFieldDefinitionLabels(array $column, ColumnConfiguration $columnConfig): array
+    {
+        $fieldDefinition = $columnConfig->getConfig()['fieldDefinition'] ?? null;
+        $config = is_array($column['config'] ?? null) ? $column['config'] : [];
+        if (!$fieldDefinition instanceof Data || isset($config['fieldDefinition'])) {
+            return $column;
+        }
+
+        $title = $fieldDefinition->getTitle();
+        if ($title === '') {
+            return $column;
+        }
+
+        $column['config'] = [...$config, 'fieldDefinition' => ['title' => $title]];
+
+        return $column;
     }
 
     private function appendLocale(string $key, Column $column): string

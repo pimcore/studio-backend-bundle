@@ -30,7 +30,12 @@ final class ElementProperty implements AdditionalAttributesInterface
     public function __construct(
         #[Property(description: 'key', type: 'string', example: 'key_of_the_property')]
         private readonly string $key,
-        #[Property(description: 'data', type: 'mixed', example: '123', nullable: true)]
+        #[Property(
+            description: 'data; for element types: id, key, path, fullPath, type, hasViewAccess (only id if no view)',
+            type: 'mixed',
+            example: '123',
+            nullable: true
+        )]
         private readonly mixed $data,
         #[Property(description: 'type', type: 'string', example: 'document')]
         private readonly string $type,

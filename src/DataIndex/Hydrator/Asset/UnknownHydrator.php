@@ -23,6 +23,8 @@ use Pimcore\Bundle\StudioBackendBundle\Icon\Service\IconServiceInterface;
  */
 final readonly class UnknownHydrator implements UnknownHydratorInterface
 {
+    use ViewableMetadataTrait;
+
     public function __construct(
         private ElementLockServiceInterface $elementLockService,
         private IconServiceInterface $iconService,
@@ -37,7 +39,7 @@ final readonly class UnknownHydrator implements UnknownHydratorInterface
             $item->getType(),
             $item->getKey(),
             $item->getMimeType(),
-            !empty($item->getMetaData()),
+            $this->getViewableMetaData($item) !== [],
             $item->isHasWorkflowWithPermissions(),
             $item->getFullPath(),
             $this->permissionsHydrator->hydrate($item->getPermissions()),
@@ -55,7 +57,7 @@ final readonly class UnknownHydrator implements UnknownHydratorInterface
             ),
             $item->getCreationDate(),
             $item->getModificationDate(),
-            $item->getMetaData(),
+            $this->getViewableMetaData($item),
             $item->getFileSize(),
         );
     }

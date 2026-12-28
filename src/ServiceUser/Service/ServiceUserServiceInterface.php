@@ -44,7 +44,8 @@ interface ServiceUserServiceInterface
     /**
      * Creates the service user and its OAuth client. The client secret is returned only here.
      *
-     * @throws ElementExistsException|InvalidArgumentException|NotFoundException|ParseException|DatabaseException
+     * @throws ElementExistsException|ForbiddenException|InvalidArgumentException|NotFoundException|ParseException
+     * @throws DatabaseException
      * @throws UnprocessableContentException when a service user is given as responsible user, or when core
      *                                       refuses the save, e.g. a responsible id deleted before the save
      */
@@ -60,7 +61,7 @@ interface ServiceUserServiceInterface
 
     /**
      * @throws InvalidArgumentException when a name, password, admin or two-factor field is sent
-     * @throws NotFoundException|ParseException|DatabaseException
+     * @throws ForbiddenException|NotFoundException|ParseException|DatabaseException
      * @throws UnprocessableContentException when a service user is given as responsible user, or when core
      *                                       refuses the save, e.g. a responsible id deleted before the save
      */

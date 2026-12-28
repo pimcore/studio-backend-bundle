@@ -134,6 +134,8 @@ final class DeleteServiceTest extends Unit
         // First step is recycling, then deletion
         $this->assertSame(RecycleBinMessage::class, $steps[0]->getMessageFQCN());
         $this->assertSame(JobSteps::ELEMENT_RECYCLING->value, $steps[0]->getName());
+        // The recycle-bin step gets the children to check them before the snapshot is written.
+        $this->assertSame([2, 3], $steps[0]->getConfig()[StepConfig::ITEMS_TO_DELETE->value]);
         $this->assertSame(ElementDeleteMessage::class, $steps[1]->getMessageFQCN());
     }
 

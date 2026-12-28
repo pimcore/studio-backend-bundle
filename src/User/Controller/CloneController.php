@@ -70,6 +70,7 @@ final class CloneController extends AbstractApiController
         example: 'Cloned User'
     )]
     #[DefaultResponses([
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::NOT_FOUND,
         HttpResponseCodes::INTERNAL_SERVER_ERROR,
     ])]

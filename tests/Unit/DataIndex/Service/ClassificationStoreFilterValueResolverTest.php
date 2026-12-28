@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnReferenceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\ClassificationStoreFilterValueResolver;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreFilterValue;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreGroupScope;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
@@ -109,6 +110,61 @@ final class ClassificationStoreFilterValueResolverTest extends Unit
         $this->expectException(InvalidArgumentException::class);
 
         $this->getValue(['value' => 'needle', ...self::IDENTIFIERS], new FilterParameter(), null);
+    }
+
+    /**
+     * @dataProvider groupScopeProvider
+     */
+    public function testTheGroupScopeIsReadFromTheRawValue(
+        array $raw,
+        ?ClassificationStoreGroupScope $expected
+    ): void {
+        $value = $this->getValue(
+            ['groupId' => 1, 'keyId' => 2, 'value' => 'needle', ...$raw],
+            $this->createParameter(),
+            null
+        );
+
+        $this->assertSame($expected, $value->getGroupScope());
+        $this->assertSame($expected !== null, $value->spansGroups());
+    }
+
+    public static function groupScopeProvider(): array
+    {
+        return [
+            'absent is the anchored group alone' => [[], null],
+            'any' => [['groupScope' => 'any'], ClassificationStoreGroupScope::ANY],
+            'all' => [['groupScope' => 'all'], ClassificationStoreGroupScope::ALL],
+        ];
+    }
+
+    /**
+     * An unknown scope is the caller's mistake, so it has to surface as a 4xx and not as the 500
+     * a \ValueError from `from()` would become.
+     *
+     * @dataProvider unknownGroupScopeProvider
+     */
+    public function testAnUnknownGroupScopeIsRefused(mixed $groupScope): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->getValue(
+            ['groupId' => 1, 'keyId' => 2, 'value' => 'needle', 'groupScope' => $groupScope],
+            $this->createParameter(),
+            null
+        );
+    }
+
+    public static function unknownGroupScopeProvider(): array
+    {
+        return [
+            'unknown word' => ['every'],
+            'wrong case' => ['ANY'],
+            'empty string' => [''],
+            'the retired boolean' => [true],
+            'a number' => [1],
+            'an array' => [['any']],
+        ];
     }
 
     private function createParameter(): FilterParameter

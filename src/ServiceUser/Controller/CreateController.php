@@ -67,6 +67,7 @@ final class CreateController extends AbstractApiController
     )]
     #[DefaultResponses([
         HttpResponseCodes::NOT_FOUND,
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::CONFLICT,
         HttpResponseCodes::UNPROCESSABLE_CONTENT,
     ])]

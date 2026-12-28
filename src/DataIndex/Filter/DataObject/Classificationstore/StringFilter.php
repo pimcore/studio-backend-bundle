@@ -29,6 +29,8 @@ use function is_string;
  */
 final class StringFilter implements FilterInterface
 {
+    use GroupScopeDispatchTrait;
+
     public function __construct(
         private readonly ClassificationStoreFilterValueResolverInterface $filterValueResolver,
         private readonly ClassificationStoreSegmentResolverInterface $segmentResolver
@@ -62,10 +64,13 @@ final class StringFilter implements FilterInterface
                 throw new InvalidArgumentException('Filter value for this filter must be a string');
             }
 
-            $query->classificationStoreFilter(
+            $this->addClassificationStoreFilters(
+                $query,
+                $filterValue,
                 $column->getKeyWithOutLocale(),
                 $group,
-                new WildcardSearch($fieldName, $filterValue->getValue(), true),
+                $fieldName,
+                [new WildcardSearch($fieldName, $filterValue->getValue(), true)],
                 $locale
             );
         }

@@ -22,7 +22,6 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\Appl
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactBuilderInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDocument;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactDuplicator;
-use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ArtifactParser;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\IdentifierGeneratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\ReconcilerInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Transfer\StoreTransferService;
@@ -115,7 +114,7 @@ final class StoreTransferServiceTest extends Unit
 
         $this->expectException(InvalidArgumentException::class);
 
-        $this->createService($storeRepository)->importStore(self::STORE_ID, '{"store": ');
+        $this->createService($storeRepository)->importStore(self::STORE_ID, ArtifactFile::write('{"store": '));
     }
 
     /**
@@ -133,7 +132,7 @@ final class StoreTransferServiceTest extends Unit
 
         $report = $this->createService($storeRepository)->importStore(
             self::STORE_ID,
-            $this->createArtifactJson()
+            ArtifactFile::write($this->createArtifactJson())
         );
 
         $this->assertTrue($this->replaced);
@@ -155,14 +154,14 @@ final class StoreTransferServiceTest extends Unit
 
         $report = $this->createService($storeRepository)->importStore(
             self::STORE_ID,
-            $this->createArtifactJson(true)
+            ArtifactFile::write($this->createArtifactJson(true))
         );
 
         $this->assertTrue($report->isReplaced());
         $this->assertTrue($this->replaced);
         $this->assertSame(
             [self::GENERATED_IDENTIFIER],
-            array_keys($this->applied?->getEntries(ArtifactSection::GROUPS) ?? [])
+            array_keys($this->applied === null ? [] : ArtifactFile::entries($this->applied, ArtifactSection::GROUPS))
         );
     }
 
@@ -178,14 +177,14 @@ final class StoreTransferServiceTest extends Unit
 
         $report = $this->createService($storeRepository)->importStore(
             self::STORE_ID,
-            $this->createArtifactJson(true)
+            ArtifactFile::write($this->createArtifactJson(true))
         );
 
         $this->assertFalse($report->isReplaced());
         $this->assertFalse($this->replaced);
         $this->assertSame(
             [self::GROUP_IDENTIFIER],
-            array_keys($this->applied?->getEntries(ArtifactSection::GROUPS) ?? [])
+            array_keys($this->applied === null ? [] : ArtifactFile::entries($this->applied, ArtifactSection::GROUPS))
         );
     }
 
@@ -204,7 +203,7 @@ final class StoreTransferServiceTest extends Unit
 
         $report = $this
             ->createService($storeRepository, $applyReport)
-            ->applyArtifact($this->createArtifactJson(), false);
+            ->applyArtifact(ArtifactFile::write($this->createArtifactJson()), false);
 
         $this->assertFalse($this->replaced);
         $this->assertSame(1, $report->getCount(ApplyOutcome::CREATED));
@@ -223,7 +222,7 @@ final class StoreTransferServiceTest extends Unit
 
         $report = $this
             ->createService($storeRepository, $applyReport)
-            ->importStore(self::STORE_ID, $this->createArtifactJson());
+            ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
 
         $this->assertSame(1, $report->getCreated());
         $this->assertSame(1, $report->getTargetOnly());
@@ -249,7 +248,7 @@ final class StoreTransferServiceTest extends Unit
         try {
             $this
                 ->createService($storeRepository, $applyReport)
-                ->importStore(self::STORE_ID, $this->createArtifactJson());
+                ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
             $this->fail('A refused configuration cannot answer with a report.');
         } catch (ConflictException $e) {
             $this->assertStringContainsString(self::FIRST_REFUSAL, $e->getMessage());
@@ -274,9 +273,9 @@ final class StoreTransferServiceTest extends Unit
         $empty = new ApplyReport();
 
         $replaced = $this->createService($storeRepository, $removing)
-            ->importStore(self::STORE_ID, $this->createArtifactJson());
+            ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
         $emptyReplace = $this->createService($storeRepository, $empty)
-            ->importStore(self::STORE_ID, $this->createArtifactJson());
+            ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
 
         $this->assertTrue($replaced->isReplaced());
         $this->assertTrue($replaced->isStoredValuesRemoved());
@@ -290,7 +289,7 @@ final class StoreTransferServiceTest extends Unit
         $storeRepository->method('getById')->willReturn($this->createStore(self::STORE_ID));
         $storeRepository->method('getByIdentifier')->willReturn($this->createStore(self::STORE_ID));
 
-        $report = $this->createService($storeRepository)->importStore(self::STORE_ID, $this->createArtifactJson());
+        $report = $this->createService($storeRepository)->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()));
 
         $this->assertFalse($report->isReplaced());
         $this->assertFalse($report->isStoredValuesRemoved());
@@ -317,7 +316,7 @@ final class StoreTransferServiceTest extends Unit
         try {
             $this
                 ->createService($storeRepository, $applyReport, $trigger)
-                ->importStore(self::STORE_ID, $this->createArtifactJson(), true);
+                ->importStore(self::STORE_ID, ArtifactFile::write($this->createArtifactJson()), true);
             $this->fail('A refused dry run cannot answer with a report.');
         } catch (ConflictException $e) {
             $this->assertSame(409, $e->getStatusCode());
@@ -412,7 +411,7 @@ final class StoreTransferServiceTest extends Unit
             new ArtifactDuplicator(
                 $this->makeEmpty(IdentifierGeneratorInterface::class, ['generate' => self::GENERATED_IDENTIFIER])
             ),
-            new ArtifactParser(),
+            ArtifactFile::parser(),
             $this->makeEmpty(KeyRelationResolverInterface::class),
             $reconciler,
             $searchIndexRemapTrigger ?? $this->makeEmpty(SearchIndexRemapTriggerInterface::class),

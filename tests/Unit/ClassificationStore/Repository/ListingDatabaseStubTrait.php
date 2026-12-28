@@ -43,6 +43,16 @@ trait ListingDatabaseStubTrait
      */
     private array $executedCountQueries = [];
 
+    /**
+     * @var list<array<mixed>>
+     */
+    private array $executedParameters = [];
+
+    /**
+     * @var list<array<mixed>>
+     */
+    private array $executedCountParameters = [];
+
     private ?KernelInterface $kernelBeforeStub = null;
 
     private bool $kernelStubbed = false;
@@ -55,14 +65,16 @@ trait ListingDatabaseStubTrait
         $connection = $this->makeEmpty(Connection::class, [
             'quoteIdentifier' => static fn (string $identifier): string => '`' . $identifier . '`',
             'quote' => static fn (string $value): string => "'" . $value . "'",
-            'fetchAllAssociative' => function (string $query) use ($rows): array {
+            'fetchAllAssociative' => function (string $query, array $parameters = []) use ($rows): array {
                 $this->executedQueries[] = $query;
+                $this->executedParameters[] = $parameters;
 
                 return $rows;
             },
             // the COUNT(*) a listing answers getTotalCount() with
-            'fetchOne' => function (string $query) use ($totalCount): int {
+            'fetchOne' => function (string $query, array $parameters = []) use ($totalCount): int {
                 $this->executedCountQueries[] = $query;
+                $this->executedCountParameters[] = $parameters;
 
                 return $totalCount;
             },
@@ -94,10 +106,34 @@ trait ListingDatabaseStubTrait
         return $this->executedCountQueries[0];
     }
 
+    /**
+     * The values bound to the statement, in the order the placeholders appear in it.
+     *
+     * @return array<mixed>
+     */
+    private function getExecutedParameters(): array
+    {
+        $this->assertCount(1, $this->executedParameters, 'Expected the entry point to run a single query.');
+
+        return $this->executedParameters[0];
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function getExecutedCountParameters(): array
+    {
+        $this->assertCount(1, $this->executedCountParameters, 'Expected the entry point to run a single count.');
+
+        return $this->executedCountParameters[0];
+    }
+
     protected function _after(): void
     {
         $this->executedQueries = [];
         $this->executedCountQueries = [];
+        $this->executedParameters = [];
+        $this->executedCountParameters = [];
 
         if (!$this->kernelStubbed) {
             return;

@@ -74,6 +74,7 @@ final class UpdateController extends AbstractApiController
     #[DefaultResponses([
         HttpResponseCodes::BAD_REQUEST,
         HttpResponseCodes::NOT_FOUND,
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::UNPROCESSABLE_CONTENT,
     ])]
     public function updateServiceUser(

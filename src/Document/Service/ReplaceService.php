@@ -27,6 +27,8 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Folder;
+use Pimcore\Model\Document\Link;
+use Pimcore\Model\Document\Page;
 use Pimcore\Model\Document\PageSnippet;
 use Pimcore\Model\Document\Service as DocumentService;
 use Pimcore\Model\User;
@@ -66,11 +68,19 @@ final class ReplaceService implements ReplaceServiceInterface
             $this->securityService->hasElementPermission($target, $user, ElementPermissions::PUBLISH_PERMISSION);
         }
 
+        $canChangeProperties = $this->hasPermission($target, $user, ElementPermissions::PROPERTIES_PERMISSION);
+        $canChangeSettings = $this->hasPermission($target, $user, ElementPermissions::SETTINGS_PERMISSION);
+
         try {
             if ($source instanceof PageSnippet && $source->getLatestVersion()) {
                 $source = $source->getLatestVersion()->loadData();
                 $source->setPublished(false);
+            } else {
+                // do not mutate the (cached) live source object
+                $source = clone $source;
             }
+
+            $this->keepRestrictedTargetValues($source, $target, $canChangeProperties, $canChangeSettings);
 
             /** @var User $user */
             (new DocumentService($user))->copyContents($target, $source);
@@ -124,6 +134,53 @@ final class ReplaceService implements ReplaceServiceInterface
         }
 
         return $element;
+    }
+
+    private function hasPermission(Document $target, UserInterface $user, string $permission): bool
+    {
+        try {
+            $this->securityService->hasElementPermission($target, $user, $permission);
+        } catch (ForbiddenException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Puts the target's own properties and settings on the source copy where the user may not change them,
+     * so that copyContents() writes them back unchanged and only applies the permitted parts of the source.
+     */
+    private function keepRestrictedTargetValues(
+        Document $source,
+        Document $target,
+        bool $canChangeProperties,
+        bool $canChangeSettings
+    ): void {
+        if (!$canChangeProperties) {
+            $source->setProperties($target->getProperties());
+        }
+
+        if ($canChangeSettings) {
+            return;
+        }
+
+        if ($source instanceof PageSnippet && $target instanceof PageSnippet) {
+            $source->setTemplate($target->getTemplate());
+            $source->setController($target->getController());
+        }
+
+        if ($source instanceof Page && $target instanceof Page) {
+            $source->setTitle($target->getTitle());
+            $source->setDescription($target->getDescription());
+        }
+
+        if ($source instanceof Link && $target instanceof Link) {
+            $source->setInternalType($target->getInternalType());
+            $source->setInternal($target->getInternal());
+            $source->setDirect($target->getDirect());
+            $source->setLinktype($target->getLinktype());
+        }
     }
 
     private function setNewTypeProperties(Document $newDocument, Document $document): void

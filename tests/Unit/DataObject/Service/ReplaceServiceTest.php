@@ -23,9 +23,8 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Schedule\Task;
-use Pimcore\Model\UserInterface;
+use Pimcore\Model\User;
 use RuntimeException;
-use Throwable;
 use function in_array;
 
 /**
@@ -62,7 +61,7 @@ final class ReplaceServiceTest extends Unit
             ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
 
         $this->securityService = $this->createMock(SecurityServiceInterface::class);
-        $this->securityService->method('getCurrentUser')->willReturn($this->createMock(UserInterface::class));
+        $this->securityService->method('getCurrentUser')->willReturn(new User());
         $this->securityService->method('hasElementPermission')
             ->willReturnCallback(function ($element, $user, string $permission): void {
                 if ($element !== $this->target) {
@@ -177,7 +176,7 @@ final class ReplaceServiceTest extends Unit
 
         try {
             $service->replaceContents(1, 2);
-        } catch (Throwable) {
+        } catch (ElementSavingFailedException) {
             // the core copy needs a booted kernel; only what happened before it matters here
         }
 
@@ -186,6 +185,80 @@ final class ReplaceServiceTest extends Unit
         $this->assertCount(1, $record['receivers']);
         $this->assertNotSame(spl_object_id($source), $record['receivers'][0]);
         $this->assertSame(0, $record['getCalls']);
+    }
+
+    public function testDeniedPropertiesKeepTargetPropertiesOnSourceCopy(): void
+    {
+        $record = $this->replaceWithPropertiesRecord(['properties']);
+
+        $this->assertSame([['tgt-prop']], $record['set']);
+        $this->assertCount(1, $record['receivers']);
+        $this->assertNotSame($record['sourceId'], $record['receivers'][0]);
+    }
+
+    public function testGrantedPropertiesAreCopiedFromSource(): void
+    {
+        $record = $this->replaceWithPropertiesRecord([]);
+
+        $this->assertSame([], $record['set']);
+    }
+
+    /**
+     * @param string[] $denied
+     */
+    private function replaceWithPropertiesRecord(array $denied): ArrayObject
+    {
+        $record = new ArrayObject(['set' => [], 'receivers' => [], 'sourceId' => 0]);
+
+        $source = new class($record) extends Concrete {
+            public function __construct(private readonly ArrayObject $record)
+            {
+            }
+
+            public function getLatestVersion(...$arguments): mixed
+            {
+                return null;
+            }
+
+            public function setProperties(?array $properties): static
+            {
+                $set = $this->record['set'];
+                $set[] = $properties;
+                $this->record['set'] = $set;
+                $receivers = $this->record['receivers'];
+                $receivers[] = spl_object_id($this);
+                $this->record['receivers'] = $receivers;
+
+                return $this;
+            }
+        };
+        $record['sourceId'] = spl_object_id($source);
+
+        $target = $this->createMock(Concrete::class);
+        $target->method('isPublished')->willReturn(false);
+        $target->method('getProperties')->willReturn(['tgt-prop']);
+
+        $objectService = $this->createMock(DataObjectServiceInterface::class);
+        $objectService->method('getDataObjectElement')
+            ->willReturnCallback(static fn ($user, int $id) => $id === 1 ? $source : $target);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->method('getCurrentUser')->willReturn(new User());
+        $securityService->method('hasElementPermission')->willReturnCallback(
+            static function ($element, $user, string $permission) use ($denied): void {
+                if (in_array($permission, $denied, true)) {
+                    throw new ForbiddenException();
+                }
+            }
+        );
+
+        try {
+            (new ReplaceService($objectService, $securityService))->replaceContents(1, 2);
+        } catch (ElementSavingFailedException) {
+            // the core copy needs a booted kernel; only what happened before it matters here
+        }
+
+        return $record;
     }
 
     public function testFullyPermittedReplaceReachesCopyStep(): void

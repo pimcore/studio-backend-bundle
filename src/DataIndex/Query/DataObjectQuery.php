@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Query;
 
 use Carbon\Carbon;
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\Search\ClassificationStoreGroupScope as IndexGroupScope;
 use Pimcore\Bundle\GenericDataIndexBundle\Enum\Search\SortDirection;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\DataObject\DataObjectSearch;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\Basic\BooleanFilter;
@@ -25,6 +26,7 @@ use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\Basic\Int
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\Basic\NumberFilter;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\BooleanMultiSelectFilter;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\ClassificationStoreFilter;
+use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\ClassificationStoreKeyFilter;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\DateFilter;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\MultiSelectFilter;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Filter\FieldType\NumberRangeFilter;
@@ -43,6 +45,7 @@ use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Sort\OrderByFiel
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Sort\Tree\OrderByFullPath;
 use Pimcore\Bundle\GenericDataIndexBundle\Model\Search\Modifier\Sort\Tree\OrderByIndexField;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\DataIndex\Utils\ClassificationStoreGroupScope;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
@@ -336,6 +339,29 @@ final class DataObjectQuery implements DataObjectQueryInterface
         return $this;
     }
 
+    /**
+     * {@inheritdoc}
+     */
+    public function classificationStoreKeyFilter(
+        string $fieldName,
+        string $keySegment,
+        array $subModifiers,
+        ?string $locale = null,
+        ClassificationStoreGroupScope $groupScope = ClassificationStoreGroupScope::ANY
+    ): self {
+        $this->search->addModifier(
+            ClassificationStoreKeyFilter::bySegment(
+                $fieldName,
+                $keySegment,
+                $subModifiers,
+                $locale,
+                $this->toIndexGroupScope($groupScope)
+            )
+        );
+
+        return $this;
+    }
+
     public function filterNumber(
         string $fieldName,
         int|float $searchTerm,
@@ -368,5 +394,17 @@ final class DataObjectQuery implements DataObjectQueryInterface
         );
 
         return $this;
+    }
+
+    /**
+     * This query is where the API's reading of a scope becomes the search index's, so that the
+     * filters above it never hold a type of the index bundle.
+     */
+    private function toIndexGroupScope(ClassificationStoreGroupScope $groupScope): IndexGroupScope
+    {
+        return match ($groupScope) {
+            ClassificationStoreGroupScope::ANY => IndexGroupScope::ANY,
+            ClassificationStoreGroupScope::ALL => IndexGroupScope::ALL,
+        };
     }
 }

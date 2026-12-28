@@ -13,16 +13,21 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\DataIndex\Filter;
 
+use Pimcore\Bundle\GenericDataIndexBundle\Enum\QueryLanguage\QueryTokenType;
+use Pimcore\Bundle\GenericDataIndexBundle\QueryLanguage\Pql\Lexer;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\AssetQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DataObjectQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\DocumentQueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Query\QueryInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Service\Filter\TreePqlServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Grid\Column\ColumnType;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\ParentIdParameterInterface;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\PqlParameterInterface;
 use Pimcore\Bundle\StudioBackendBundle\MappedParameter\Filter\SimpleColumnFiltersParameterInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\LocalizedFieldViewPermissionServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use function is_string;
 
@@ -31,8 +36,12 @@ use function is_string;
  */
 final readonly class PqlFilter implements FilterInterface
 {
+    use LocalizedFieldViewPermissionTrait;
+
     public function __construct(
         private TreePqlServiceInterface $treePqlService,
+        private SecurityServiceInterface $securityService,
+        private LocalizedFieldViewPermissionServiceInterface $localizedFieldViewPermissionService,
     ) {
     }
 
@@ -48,6 +57,8 @@ final readonly class PqlFilter implements FilterInterface
         if ($filterValue === null) {
             return $query;
         }
+
+        $this->assertPqlViewable($filterValue, $query);
 
         if ($parameters instanceof ParentIdParameterInterface && $parameters->getParentId() !== null) {
             return $this->applyTreePqlFilter($parameters->getParentId(), $filterValue, $query);
@@ -77,6 +88,43 @@ final readonly class PqlFilter implements FilterInterface
         }
 
         return $filterValue;
+    }
+
+    /**
+     * Rejects PQL that addresses localized field languages the current user may not view.
+     * Language view permissions (lView) only exist for data objects.
+     *
+     * @throws ForbiddenException
+     */
+    private function assertPqlViewable(string $pqlQuery, QueryInterface $query): void
+    {
+        if ($query instanceof AssetQueryInterface || $query instanceof DocumentQueryInterface) {
+            return;
+        }
+
+        $allowedLanguages = $this->localizedFieldViewPermissionService->getAllowedLanguages(
+            $this->resolveQueryUser($query, $this->securityService)
+        );
+        if ($allowedLanguages === null) {
+            return;
+        }
+
+        $lexer = new Lexer();
+        $lexer->setQuery($pqlQuery);
+        foreach ($lexer->getTokens() as $token) {
+            if ($token->isA(QueryTokenType::T_QUERY_STRING)) {
+                // Raw query strings are not validated and are therefore not allowed for restricted users.
+                throw $this->createLanguageForbiddenException();
+            }
+
+            if ($token->isA(QueryTokenType::T_FIELDNAME, QueryTokenType::T_RELATION_FIELD)) {
+                $this->assertFieldPathViewable(
+                    (string)$token->value,
+                    $allowedLanguages,
+                    $this->localizedFieldViewPermissionService
+                );
+            }
+        }
     }
 
     private function applyTreePqlFilter(

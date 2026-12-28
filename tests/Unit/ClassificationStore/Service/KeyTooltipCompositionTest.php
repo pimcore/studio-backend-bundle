@@ -400,7 +400,8 @@ final class KeyTooltipCompositionTest extends Unit
             new KeyQualifierResolver($serviceResolver),
             new ProvidedOptionNarrower(),
             $this->createOptionLabelLocalizer(),
-            new NullLogger()
+            new NullLogger(),
+            $this->createGroupTitleResolver()
         );
     }
 

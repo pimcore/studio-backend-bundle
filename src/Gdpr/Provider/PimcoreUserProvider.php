@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Gdpr\Provider;
 
 use Pimcore\Bundle\GenericDataIndexBundle\Enum\Search\SortDirection;
 use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Gdpr\Schema\GdprDataRow;
@@ -24,12 +25,18 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
 use Pimcore\Db;
 use Pimcore\Model\User;
 use Pimcore\Model\User\Listing;
+use function array_key_exists;
+use function is_array;
 
 /**
  * @internal
  */
 final readonly class PimcoreUserProvider implements DataProviderInterface
 {
+    private const array EXCLUDED_KEYS = ['password', 'passwordRecoveryToken'];
+
+    private const array TWO_FACTOR_EXPORT_KEYS = ['enabled', 'required', 'type'];
+
     public function __construct(
         private string $logsDir,
         private SecurityServiceInterface $securityService,
@@ -46,6 +53,10 @@ final readonly class PimcoreUserProvider implements DataProviderInterface
     {
         $listing = new Listing();
         $listing->setCondition('`type` = :type', ['type' => 'user']);
+
+        if (!$this->securityService->getCurrentUser()->isAdmin()) {
+            $listing->addConditionParam('`admin` = 0');
+        }
 
         $idFilter = $filter->getSimpleColumnFilterByType('id');
         if ($idFilter !== null) {
@@ -131,9 +142,22 @@ final readonly class PimcoreUserProvider implements DataProviderInterface
             throw new NotFoundException('Pimcore User', $id);
         }
 
+        if ($user->isAdmin() && !$this->securityService->getCurrentUser()->isAdmin()) {
+            throw new ForbiddenException('Only admins can export other admins');
+        }
+
         $userData = $user->getObjectVars();
 
-        unset($userData['password']);
+        foreach (self::EXCLUDED_KEYS as $key) {
+            unset($userData[$key]);
+        }
+
+        if (array_key_exists('twoFactorAuthentication', $userData)) {
+            $twoFactor = $userData['twoFactorAuthentication'];
+            $userData['twoFactorAuthentication'] = is_array($twoFactor)
+                ? array_intersect_key($twoFactor, array_flip(self::TWO_FACTOR_EXPORT_KEYS))
+                : [];
+        }
 
         $userData['versions'] = $this->getVersionDataForUser($user);
         $userData['usageLog'] = $this->getUsageLogDataForUser($user);

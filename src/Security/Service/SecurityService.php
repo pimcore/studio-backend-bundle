@@ -18,7 +18,6 @@ use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationR
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\TwoFactor\PendingSessionCheckerInterface;
-use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\Asset;
 use Pimcore\Model\DataObject;
@@ -32,7 +31,6 @@ use Pimcore\Workflow\Manager;
 use Scheb\TwoFactorBundle\Security\Authentication\Token\TwoFactorTokenInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
-use function in_array;
 use function sprintf;
 
 /**
@@ -98,22 +96,7 @@ final readonly class SecurityService implements SecurityServiceInterface
         UserInterface $user,
         string $permission
     ): void {
-        /** @var User $user
-         *  Because of isAllowed method in the GDI
-         * */
-        if (!$this->elementPermissionService->isAllowed(
-            $permission,
-            $element,
-            $user
-        )) {
-            throw new ForbiddenException(
-                sprintf('You dont have %s permission', $permission)
-            );
-        }
-
-        if ($this->isWorkflowGatedPermission($permission) && $this->workflowManager->isDeniedInWorkflow($element, $permission)) {
-            throw new ForbiddenException();
-        }
+        $this->hasElementPermissions($element, $user, [$permission]);
     }
 
     /**
@@ -139,15 +122,6 @@ final readonly class SecurityService implements SecurityServiceInterface
         }
     }
 
-    private function isWorkflowGatedPermission(string $permission): bool
-    {
-        return in_array(
-            $permission,
-            [ElementPermissions::PUBLISH_PERMISSION, ElementPermissions::UNPUBLISH_PERMISSION],
-            true
-        );
-    }
-
     /**
      * @throws ForbiddenException
      *
@@ -159,7 +133,25 @@ final readonly class SecurityService implements SecurityServiceInterface
         array $permissions
     ): void {
         foreach ($permissions as $permission) {
-            $this->hasElementPermission($element, $user, $permission);
+            /** @var User $user
+             *  Because of isAllowed method in the GDI
+             * */
+            if (!$this->elementPermissionService->isAllowed($permission, $element, $user)) {
+                throw new ForbiddenException(
+                    sprintf('You dont have %s permission', $permission)
+                );
+            }
+        }
+
+        // Workflow places can deny any element permission (save, rename, settings, ...), like core isAllowed().
+        // Resolved once for all permissions: each resolution scans every workflow and its marking.
+        $denied = $this->workflowManager->getDeniedActionsInWorkflow($element, $permissions);
+        foreach ($permissions as $permission) {
+            if ($denied[$permission] ?? false) {
+                throw new ForbiddenException(
+                    sprintf('You dont have %s permission', $permission)
+                );
+            }
         }
     }
 

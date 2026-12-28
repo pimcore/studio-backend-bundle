@@ -22,6 +22,8 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementSaveTasks;
 use Pimcore\Model\DataObject\Concrete;
+use Pimcore\Model\Document\Folder;
+use Pimcore\Model\Document\Hardlink;
 use Pimcore\Model\Document\Link;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\UserInterface;
@@ -154,16 +156,79 @@ final class ElementSaveServiceTest extends Unit
         $this->service->save($page, $this->user, $task);
     }
 
-    public function testDocumentWithoutVersionsIsSavedAsBefore(): void
+    /**
+     * @return array<string, array{0: class-string, 1: string|null}>
+     */
+    public static function linkTypesAndTasks(): array
     {
-        // only page snippets can hold a draft version, so other document types keep their plain save
-        $link = $this->createMock(Link::class);
-        $link->method('isPublished')->willReturn(true);
+        return [
+            'link no task' => [Link::class, null],
+            'link save task' => [Link::class, ElementSaveTasks::SAVE->value],
+            'hardlink no task' => [Hardlink::class, null],
+            'hardlink save task' => [Hardlink::class, ElementSaveTasks::SAVE->value],
+        ];
+    }
+
+    /**
+     * @dataProvider linkTypesAndTasks
+     */
+    public function testPublishedLinkWithoutPublishPermissionIsRejected(string $class, ?string $task): void
+    {
+        $document = $this->documentMock($class, published: true);
         $this->denyPublish();
 
-        $link->expects($this->once())->method('save');
+        $document->expects($this->never())->method('save');
 
-        $this->service->save($link, $this->user);
+        $this->expectException(ForbiddenException::class);
+        $this->service->save($document, $this->user, $task);
+    }
+
+    /**
+     * @dataProvider linkTypesAndTasks
+     */
+    public function testPublishedLinkWithPublishPermissionIsSavedLive(string $class, ?string $task): void
+    {
+        $document = $this->documentMock($class, published: true);
+        $this->securityService->expects($this->once())->method('hasElementPermission')
+            ->with($document, $this->user, ElementPermissions::PUBLISH_PERMISSION);
+
+        $document->expects($this->once())->method('save');
+
+        $this->service->save($document, $this->user, $task);
+    }
+
+    /**
+     * @dataProvider linkTypesAndTasks
+     */
+    public function testUnpublishedLinkWithoutPublishPermissionIsSaved(string $class, ?string $task): void
+    {
+        $document = $this->documentMock($class, published: false);
+        $this->denyPublish();
+
+        $document->expects($this->once())->method('save');
+
+        $this->service->save($document, $this->user, $task);
+    }
+
+    /**
+     * @dataProvider plainSaveTasks
+     */
+    public function testPublishedFolderWithoutPublishPermissionIsStillSaved(?string $task): void
+    {
+        $folder = $this->documentMock(Folder::class, published: true);
+        $this->denyPublish();
+
+        $folder->expects($this->once())->method('save');
+
+        $this->service->save($folder, $this->user, $task);
+    }
+
+    private function documentMock(string $class, bool $published): MockObject
+    {
+        $document = $this->createMock($class);
+        $document->method('isPublished')->willReturn($published);
+
+        return $document;
     }
 
     private function denyPublish(): void

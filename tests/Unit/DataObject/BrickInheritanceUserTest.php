@@ -129,7 +129,7 @@ final class BrickInheritanceUserTest extends Unit
         return $this->makeEmpty(Localizedfields::class, [
             'getName' => 'localizedfields',
             'getFieldType' => 'localizedfields',
-            'getChildren' => [$this->makeEmpty(Input::class, ['getName' => 'title'])],
+            'getFieldDefinitions' => ['title' => $this->makeEmpty(Input::class, ['getName' => 'title'])],
         ]);
     }
 }

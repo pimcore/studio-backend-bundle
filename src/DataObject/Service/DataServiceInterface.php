@@ -100,6 +100,11 @@ interface DataServiceInterface
      */
     public function getExportObjectData(Concrete $dataObject, ColumnCollection $columnCollection): array;
 
+    /**
+     * Targets of element reference fields (relations, images, galleries) that the user of $contextData may not
+     * view are left out. Without such a user the current security user is used; without any user these targets
+     * are left out.
+     */
     public function getExportFieldValue(
         Concrete $dataObject,
         Data $fieldDefinition,

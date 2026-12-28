@@ -84,6 +84,47 @@ final class NumberFilterTest extends Unit
     }
 
     /**
+     * The same key, asked of every group it is assigned to: the group segment is gone and the key
+     * is addressed by its own segment, which is the one thing a group-less filter still knows.
+     *
+     * Every setting is covered because each builds its own query call.
+     *
+     * @dataProvider groupSpanningSettingProvider
+     */
+    public function testAGroupSpanningFilterAddressesTheKeyWithoutAGroup(
+        array $value,
+        string $filterClass,
+        string $fieldAccessor
+    ): void {
+        $calls = $this->applyFilter(
+            NumberFilter::class,
+            ColumnType::CLASSIFICATION_STORE_NUMBER->value,
+            $value,
+            groupScope: 'any'
+        );
+
+        self::assertCount(1, $calls);
+        self::assertArrayNotHasKey('group', $calls[0]);
+        self::assertSame(self::FIELD_NAME, $calls[0]['fieldName']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['keySegment']);
+        self::assertSame(self::NON_LOCALIZED_NODE, $calls[0]['locale']);
+        self::assertInstanceOf($filterClass, $calls[0]['filter']);
+        self::assertSame(self::KEY_SEGMENT, $calls[0]['filter']->{$fieldAccessor}());
+    }
+
+    public static function groupSpanningSettingProvider(): array
+    {
+        $range = [NumberRangeFilter::class, 'getField'];
+
+        return [
+            'is' => [['setting' => 'is', 'is' => 5], IntegerFilter::class, 'getFieldName'],
+            'less' => [['setting' => 'less', 'to' => 10], ...$range],
+            'more' => [['setting' => 'more', 'from' => 3], ...$range],
+            'between' => [['setting' => 'between', 'from' => 3, 'to' => 10], ...$range],
+        ];
+    }
+
+    /**
      * @dataProvider invalidValueProvider
      */
     public function testInvalidValuesThrow(array $value): void

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Grid\Service;
 
+use ArrayObject;
 use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Lib\Cache\RuntimeCacheResolverInterface;
@@ -27,6 +28,8 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnVariant
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ColumnVariantExpanderInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLocalizationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\DataObjectSearchResult;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Grid\GridSearchInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\DataObject as StudioDataObject;
@@ -69,13 +72,17 @@ use Pimcore\Model\DataObject\AbstractObject;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore as ClassificationstoreField;
+use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Localizedfields;
 use Pimcore\Model\DataObject\Classificationstore\KeyConfig;
+use Pimcore\Model\DataObject\Classificationstore\ResolvedLabel;
 use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\Document;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
+use Pimcore\SystemSettingsConfig;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function array_map;
 use function count;
@@ -85,6 +92,12 @@ use function count;
  */
 final class GridServiceTest extends Unit
 {
+    private const int GROUP_A = 3;
+
+    private const int GROUP_B = 4;
+
+    private const string LABEL_LANGUAGE = 'en';
+
     /**
      * A classification store column filter resolves its identifiers in the store of the field of the
      * filtered class, which it can only find when the filter carries the class id and not just the class
@@ -328,7 +341,7 @@ final class GridServiceTest extends Unit
             ]),
         );
 
-        self::assertFalse($service->isLocaleViewableForElement($element, 'en', $user));
+        self::assertTrue($service->isLocaleViewableForElement($element, 'en', $user));
     }
 
     /**
@@ -689,6 +702,180 @@ final class GridServiceTest extends Unit
     }
 
     /**
+     * @param array<string, string> $chain
+     * @param array<string, int>|null $allowed
+     *
+     * @return array{0: mixed, 1: ArrayObject, 2: object}
+     */
+    private function runLocalizedColumn(
+        array $chain,
+        ?array $allowed,
+        string $locale,
+        string $defaultLanguage,
+        bool $isAdmin = false,
+        bool $throwInResolver = false,
+    ): array {
+        $state = new ArrayObject(['fallback' => true, 'seen' => null]);
+        $resolver = new class($state, $throwInResolver) implements
+            ColumnResolverInterface,
+            CoreElementColumnResolverInterface {
+            public bool $wasCalled = false;
+
+            public function __construct(private ArrayObject $state, private bool $throw)
+            {
+            }
+
+            public function getType(): string
+            {
+                return 'dataobject.input';
+            }
+
+            public function supportedElementTypes(): array
+            {
+                return [ElementTypes::TYPE_OBJECT];
+            }
+
+            public function resolveForCoreElement(Column $column, ElementInterface $element): ColumnData
+            {
+                $this->wasCalled = true;
+                $this->state['seen'] = $this->state['fallback'];
+                if ($this->throw) {
+                    throw new RuntimeException('boom');
+                }
+
+                return new ColumnData(key: 'title', locale: $column->getLocale(), value: 'text', fieldType: 'input');
+            }
+        };
+
+        $user = $this->buildUser(isAdmin: $isAdmin);
+        $column = new Column(key: 'title', locale: $locale, type: 'dataobject.input', group: null, config: []);
+
+        $service = $this->createService(
+            serviceResolver: $this->makeEmpty(ServiceResolverInterface::class, [
+                'getElementById' => $this->makeEmpty(Concrete::class),
+            ]),
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'getLanguagePermissions' => $allowed,
+            ]),
+            columnResolverLoader: $this->makeEmpty(ColumnResolverLoaderInterface::class, [
+                'loadColumnResolvers' => ['dataobject.input' => $resolver],
+            ]),
+            localizedFieldResolver: $this->makeEmpty(LocalizedFieldResolverInterface::class, [
+                'doGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'getGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'setGetFallbackValues' => static function (bool $value) use ($state): void {
+                    $state['fallback'] = $value;
+                },
+            ]),
+            toolResolver: $this->makeEmpty(ToolResolverInterface::class, [
+                'isValidLanguage' => true,
+                'getDefaultLanguage' => $defaultLanguage,
+            ]),
+            fallbackChain: $chain,
+        );
+
+        $data = null;
+
+        try {
+            $data = $service->getGridDataForElement(
+                new ColumnCollection([$column]),
+                null,
+                ElementTypes::TYPE_OBJECT,
+                1,
+                false,
+                $user,
+            );
+        } catch (RuntimeException $exception) {
+            if (!$throwInResolver) {
+                throw $exception;
+            }
+        }
+
+        return [$data === null ? null : $data['columns'][0]->getValue(), $state, $resolver];
+    }
+
+    public function testFallbackIsDisabledWhenFallbackLanguageIsNotViewable(): void
+    {
+        [$value, $state, $resolver] = $this->runLocalizedColumn(['de' => 'fr'], ['en' => 1, 'de' => 1], 'de', 'en');
+
+        self::assertTrue($resolver->wasCalled);
+        self::assertSame('text', $value);
+        self::assertFalse($state['seen'], 'fallback values must be off while resolving');
+        self::assertTrue($state['fallback'], 'the fallback flag must be restored');
+    }
+
+    public function testFallbackIsDisabledForTransitiveChain(): void
+    {
+        [, $state] = $this->runLocalizedColumn(
+            ['de' => 'it', 'it' => 'fr'],
+            ['en' => 1, 'de' => 1, 'it' => 1],
+            'de',
+            'en'
+        );
+
+        self::assertFalse($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackIsDisabledWhenDefaultLanguageIsDenied(): void
+    {
+        [$value, $state, $resolver] = $this->runLocalizedColumn([], ['en' => 1], 'en', 'de');
+
+        self::assertTrue($resolver->wasCalled);
+        self::assertSame('text', $value);
+        self::assertFalse($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackIsDisabledWhenDefaultLanguageChainIsDenied(): void
+    {
+        [, $state] = $this->runLocalizedColumn(['de' => 'fr'], ['en' => 1, 'de' => 1], 'en', 'de');
+
+        self::assertFalse($state['seen']);
+    }
+
+    public function testFallbackFlagIsRestoredWhenResolverThrows(): void
+    {
+        [, $state] = $this->runLocalizedColumn(
+            ['de' => 'fr'],
+            ['en' => 1, 'de' => 1],
+            'de',
+            'en',
+            throwInResolver: true
+        );
+
+        self::assertFalse($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackStaysOnWhenAllReachableLanguagesAreViewable(): void
+    {
+        [, $state] = $this->runLocalizedColumn(
+            ['de' => 'fr', 'fr' => 'de'],
+            ['en' => 1, 'de' => 1, 'fr' => 1],
+            'de',
+            'en'
+        );
+
+        self::assertTrue($state['seen']);
+        self::assertTrue($state['fallback']);
+    }
+
+    public function testFallbackStaysOnForAdmin(): void
+    {
+        [, $state] = $this->runLocalizedColumn(['de' => 'fr'], ['en' => 1], 'de', 'en', isAdmin: true);
+
+        self::assertTrue($state['seen']);
+    }
+
+    public function testFallbackStaysOnWithoutLanguageRestrictions(): void
+    {
+        [, $state] = $this->runLocalizedColumn(['de' => 'fr'], null, 'de', 'en');
+
+        self::assertTrue($state['seen']);
+    }
+
+    /**
      * A Classification Store column gates on the language when a key of its store is localized, even
      * where the class field is not: the keys decide their own languages. Without a locale the gate
      * is the implicit read locale, which is the language the cell is then read for.
@@ -841,6 +1028,90 @@ final class GridServiceTest extends Unit
         }
 
         self::assertSame([false, true, true], $outcomes);
+    }
+
+    /**
+     * The fallback check follows the language the cell is read for: a column of a localized key with an
+     * empty locale is read for the implicit read locale, so the fallback chain of that locale decides,
+     * not the chain of the default language alone.
+     */
+    public function testAClassificationStoreColumnWithAnEmptyLocaleChecksTheFallbackChainOfTheImplicitLocale(): void
+    {
+        $field = new ClassificationstoreField();
+        $field->setName('cs');
+        $classDefinition = new ClassDefinition();
+        $classDefinition->addFieldDefinition('cs', $field);
+        $element = $this->makeEmpty(Concrete::class, ['getClass' => $classDefinition, 'getClassId' => 'cs-class']);
+        $keyLocalization = new InMemoryKeyLocalizationResolver();
+        $keyLocalization->flagKeyId(1, true);
+        $column = new Column(
+            key: 'cs',
+            locale: '',
+            type: 'dataobject.classificationstore',
+            group: null,
+            config: ['keyId' => 1]
+        );
+
+        $state = new ArrayObject(['fallback' => true, 'seen' => null]);
+        $resolver = new class($state) implements ColumnResolverInterface, CoreElementColumnResolverInterface {
+            public function __construct(private ArrayObject $state)
+            {
+            }
+
+            public function getType(): string
+            {
+                return 'dataobject.classificationstore';
+            }
+
+            public function supportedElementTypes(): array
+            {
+                return [ElementTypes::TYPE_OBJECT];
+            }
+
+            public function resolveForCoreElement(Column $column, ElementInterface $element): ColumnData
+            {
+                $this->state['seen'] = $this->state['fallback'];
+
+                return new ColumnData(key: 'cs', locale: $column->getLocale(), value: 'text', fieldType: 'input');
+            }
+        };
+
+        $service = $this->createService(
+            serviceResolver: $this->makeEmpty(ServiceResolverInterface::class, ['getElementById' => $element]),
+            columnResolverLoader: $this->makeEmpty(ColumnResolverLoaderInterface::class, [
+                'loadColumnResolvers' => ['dataobject.classificationstore' => $resolver],
+            ]),
+            dataObjectServiceResolver: $this->makeEmpty(DataObjectServiceResolverInterface::class, [
+                'getLanguagePermissions' => ['en' => 1, 'de' => 1],
+            ]),
+            securityService: $this->makeEmpty(SecurityServiceInterface::class),
+            localizedFieldResolver: $this->makeEmpty(LocalizedFieldResolverInterface::class, [
+                'doGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'getGetFallbackValues' => static fn (): bool => $state['fallback'],
+                'setGetFallbackValues' => static function (bool $value) use ($state): void {
+                    $state['fallback'] = $value;
+                },
+            ]),
+            toolResolver: $this->makeEmpty(ToolResolverInterface::class, [
+                'isValidLanguage' => true,
+                'getDefaultLanguage' => 'en',
+            ]),
+            localeService: $this->makeEmpty(LocaleServiceInterface::class, ['getLocale' => 'de']),
+            keyLocalizationResolver: $keyLocalization,
+            fallbackChain: ['de' => 'fr'],
+        );
+
+        $service->getGridDataForElement(
+            new ColumnCollection([$column]),
+            null,
+            ElementTypes::TYPE_OBJECT,
+            1,
+            false,
+            $this->buildUser(isAdmin: false),
+        );
+
+        self::assertFalse($state['seen'], 'fallback values must be off: de falls back to fr, which is not viewable');
+        self::assertTrue($state['fallback'], 'the fallback flag must be restored');
     }
 
     private function createRecordingResolver(): ColumnResolverInterface&CoreElementColumnResolverInterface
@@ -1265,6 +1536,94 @@ final class GridServiceTest extends Unit
         $columns = $result->getColumns();
         $this->assertCount(1, $columns);
         $this->assertSame([], $columns[0]->getConfig());
+    }
+
+    /**
+     * The export request carries no field definition, the header title and name come from the matched definition.
+     */
+    public function testExportColumnKeysUseTheFieldDefinitionOfTheColumnDefinition(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('productName');
+        $fieldDefinition->setTitle('Product Name');
+        $definition = new ColumnConfiguration(
+            'productName',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [['key' => 'productName', 'type' => 'dataobject.adapter', 'group' => ['data_object'], 'config' => []]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['Product Name'], $service->getColumnKeys($collection));
+        $this->assertSame(['data_object~productName'], $service->getColumnKeys($collection, true));
+    }
+
+    public function testExportColumnKeysKeepAFieldTitleOfZero(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('productName');
+        $fieldDefinition->setTitle('0');
+        $definition = new ColumnConfiguration(
+            'productName',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [['key' => 'productName', 'type' => 'dataobject.adapter', 'group' => ['data_object'], 'config' => []]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['0'], $service->getColumnKeys($collection));
+    }
+
+    public function testExportColumnKeysKeepTheQualifiedKeyOfObjectBrickColumnsForNames(): void
+    {
+        $fieldDefinition = new Input();
+        $fieldDefinition->setName('attribute');
+        $fieldDefinition->setTitle('Attribute');
+        $definition = new ColumnConfiguration(
+            'outerBrick.BrickType.attribute',
+            ['data_object'],
+            false,
+            false,
+            true,
+            false,
+            false,
+            null,
+            'dataobject.adapter',
+            'input',
+            ['fieldDefinition' => $fieldDefinition],
+        );
+        $service = $this->createService();
+        $columns = [[
+            'key' => 'outerBrick.BrickType.attribute',
+            'type' => 'dataobject.adapter',
+            'group' => ['data_object'],
+            'config' => [],
+        ]];
+
+        $collection = $service->getConfigurationForExport($columns, [$definition]);
+
+        $this->assertSame(['Attribute'], $service->getColumnKeys($collection));
+        $this->assertSame(['data_object~outerBrick.BrickType.attribute'], $service->getColumnKeys($collection, true));
     }
 
     public static function invalidColumnConfigProvider(): array
@@ -1815,17 +2174,60 @@ final class GridServiceTest extends Unit
     private function createVariantService(
         string $type,
         string $definition,
-        ?ColumnReferenceServiceInterface $reference = null
+        ?ColumnReferenceServiceInterface $reference = null,
+        ?GroupTitleResolverInterface $groupTitleResolver = null,
+        ?LabelLanguageResolverInterface $labelLanguageResolver = null
     ): GridService {
         $keyConfig = new KeyConfig();
         $keyConfig->setType($type);
         $keyConfig->setDefinition($definition);
 
-        return $this->createService(columnVariantExpander: new ColumnVariantExpander(
-            $this->makeEmpty(KeyConfigResolverInterface::class, ['getById' => $keyConfig]),
-            new KeyQualifierResolver(new MultiValueServiceResolver()),
-            $reference ?? $this->makeEmpty(ColumnReferenceServiceInterface::class)
-        ));
+        return $this->createService(
+            columnVariantExpander: new ColumnVariantExpander(
+                $this->makeEmpty(KeyConfigResolverInterface::class, ['getById' => $keyConfig]),
+                new KeyQualifierResolver(new MultiValueServiceResolver()),
+                $reference ?? $this->makeEmpty(ColumnReferenceServiceInterface::class)
+            ),
+            groupTitleResolver: $groupTitleResolver,
+            labelLanguageResolver: $labelLanguageResolver,
+            columnReferenceService: $reference
+        );
+    }
+
+    /**
+     * @param array<int, array<string, string>> $labels group id => language => stored label
+     * @param array<int, string> $names group id => technical name, the answer where no label row is stored
+     */
+    private function createGroupTitleResolver(array $labels = [], array $names = []): GroupTitleResolverInterface
+    {
+        if (!class_exists(ResolvedLabel::class)) {
+            $this->markTestSkipped('The resolved core does not ship ResolvedLabel.');
+        }
+
+        return $this->makeEmpty(GroupTitleResolverInterface::class, [
+            'resolve' => static fn (int $groupId, string $language): ResolvedLabel => match (true) {
+                isset($labels[$groupId][$language]) => ResolvedLabel::fromLabelRow($labels[$groupId][$language]),
+                isset($names[$groupId]) => ResolvedLabel::fromOwnColumn($names[$groupId]),
+                default => ResolvedLabel::none(),
+            },
+            'preload' => null,
+        ]);
+    }
+
+    private function createLabelLanguage(string $language): LabelLanguageResolverInterface
+    {
+        return $this->makeEmpty(LabelLanguageResolverInterface::class, ['getLabelLanguage' => $language]);
+    }
+
+    /**
+     * The group of the saved columns below, with a stored label for two languages.
+     */
+    private function createGroupATitleResolver(): GroupTitleResolverInterface
+    {
+        return $this->createGroupTitleResolver(
+            [self::GROUP_A => ['en' => 'Group A', 'de' => 'Gruppe A', 'fr' => 'Groupe A']],
+            [self::GROUP_A => 'group_a']
+        );
     }
 
     public function testAColumnNamingItsKeyByIdentifiersIsExpandedByTheKeyTheyResolveTo(): void
@@ -1873,7 +2275,8 @@ final class GridServiceTest extends Unit
     {
         $service = $this->createVariantService(
             MultiValueServiceResolver::MULTI_VALUE_TYPE,
-            '{"variants":["Metric","Imperial"],"multiValue":false}'
+            '{"variants":["Metric","Imperial"],"multiValue":false}',
+            groupTitleResolver: $this->createGroupATitleResolver()
         );
 
         $columns = $service->getConfigurationForExport(
@@ -1883,7 +2286,7 @@ final class GridServiceTest extends Unit
 
         $this->assertCount(3, $columns->getColumns());
         $this->assertSame(
-            ['Length#Metric (en)', 'Length#Imperial (en)', 'Length (en)'],
+            ['Group A - Length#Metric (en)', 'Group A - Length#Imperial (en)', 'Group A - Length (en)'],
             $service->getColumnKeys($columns)
         );
         $this->assertSame(
@@ -1909,14 +2312,187 @@ final class GridServiceTest extends Unit
 
     public function testTheHeaderOfAColumnOfAKeyThatIsNotMultiValueIsUnchanged(): void
     {
-        $service = $this->createVariantService('input', '{"fieldtype":"input","variants":["Metric"]}');
+        $service = $this->createVariantService(
+            'input',
+            '{"fieldtype":"input","variants":["Metric"]}',
+            groupTitleResolver: $this->createGroupATitleResolver()
+        );
 
         $columns = $service->getConfigurationForExport(
             $this->savedColumn(['groupId' => 3, 'keyId' => 7], 'en', 'Length'),
             [$this->createExportableColumnConfiguration()]
         );
 
-        $this->assertSame(['Length (en)'], $service->getColumnKeys($columns));
+        $this->assertSame(['Group A - Length (en)'], $service->getColumnKeys($columns));
+    }
+
+    public function testTheHeadersOfAColumnWhoseGroupCannotBeResolvedAreExactlyWhatTheyWereBeforeTheGroupJoinedThem(): void
+    {
+        $multiValue = $this->createVariantService(
+            MultiValueServiceResolver::MULTI_VALUE_TYPE,
+            '{"variants":["Metric","Imperial"],"multiValue":false}'
+        );
+        $columns = $multiValue->getConfigurationForExport(
+            $this->savedColumn(['groupId' => 3, 'keyId' => 7], 'en', 'Length'),
+            [$this->createExportableColumnConfiguration()]
+        );
+
+        $this->assertSame(
+            ['Length#Metric (en)', 'Length#Imperial (en)', 'Length (en)'],
+            $multiValue->getColumnKeys($columns)
+        );
+
+        $single = $this->createVariantService('input', '{"fieldtype":"input","variants":["Metric"]}');
+        $columns = $single->getConfigurationForExport(
+            $this->savedColumn(['groupId' => 3, 'keyId' => 7], 'en', 'Length'),
+            [$this->createExportableColumnConfiguration()]
+        );
+
+        $this->assertSame(['Length (en)'], $single->getColumnKeys($columns));
+    }
+
+    public function testAnEmptyStoredTitleExportsTheColumnKeyAfterTheGroup(): void
+    {
+        $service = $this->createVariantService(
+            'input',
+            '{"fieldtype":"input"}',
+            groupTitleResolver: $this->createGroupATitleResolver()
+        );
+
+        $columns = $service->getConfigurationForExport(
+            $this->savedColumn(['groupId' => 3, 'keyId' => 7], 'en', ''),
+            [$this->createExportableColumnConfiguration()]
+        );
+
+        $this->assertSame(['Group A - cs (en)'], $service->getColumnKeys($columns));
+    }
+
+    public function testTheGroupPartIsResolvedInTheColumnsLocaleThenTheTechnicalNameThenTheLabelLanguage(): void
+    {
+        $service = $this->createVariantService(
+            'input',
+            '{"fieldtype":"input"}',
+            groupTitleResolver: $this->createGroupTitleResolver(
+                [self::GROUP_A => ['de' => 'Gruppe A', 'fr' => 'Groupe A']],
+                [self::GROUP_A => 'group_a']
+            ),
+            labelLanguageResolver: $this->createLabelLanguage('fr')
+        );
+
+        foreach ([
+            'a row for the column locale' => ['de', 'Gruppe A - Length (de)'],
+            'no row for the column locale' => ['en', 'group_a - Length (en)'],
+            'a column with no locale' => [null, 'Groupe A - Length'],
+        ] as $case => [$locale, $expected]) {
+            $columns = $service->getConfigurationForExport(
+                $this->savedColumn(['groupId' => 3, 'keyId' => 7], $locale, 'Length'),
+                [$this->createExportableColumnConfiguration()]
+            );
+
+            $this->assertSame([$expected], $service->getColumnKeys($columns), $case);
+        }
+    }
+
+    public function testAColumnWhoseGroupCannotBeResolvedExportsItsUnprefixedHeader(): void
+    {
+        if (!class_exists(ResolvedLabel::class)) {
+            $this->markTestSkipped('The resolved core does not ship ResolvedLabel.');
+        }
+
+        $identifiersOnly = ['groupIdentifier' => 'g', 'keyIdentifier' => 'k'];
+
+        foreach ([
+            'no group id' => [['keyId' => 7], $this->createGroupATitleResolver(), null],
+            'identifiers without a class id' => [$identifiersOnly, $this->createGroupATitleResolver(), null],
+            'identifiers that do not resolve' => [$identifiersOnly, $this->createGroupATitleResolver(), 'class'],
+        ] as $case => [$config, $resolver, $classId]) {
+            $service = $this->createVariantService(
+                'input',
+                '{"fieldtype":"input"}',
+                $this->makeEmpty(ColumnReferenceServiceInterface::class, [
+                    'resolve' => static fn (): never => throw new InvalidArgumentException('unknown identifier'),
+                ]),
+                $resolver
+            );
+
+            $columns = $service->getConfigurationForExport(
+                $this->savedColumn($config, 'en', 'Length'),
+                [$this->createExportableColumnConfiguration()],
+                $classId
+            );
+
+            $this->assertSame(['Length (en)'], $service->getColumnKeys($columns, false, $classId), $case);
+        }
+    }
+
+    public function testAFailingGroupTitleLookupIsNotSwallowedIntoAnUnprefixedHeader(): void
+    {
+        if (!class_exists(ResolvedLabel::class)) {
+            $this->markTestSkipped('The resolved core does not ship ResolvedLabel.');
+        }
+
+        $throwing = $this->makeEmpty(GroupTitleResolverInterface::class, [
+            'resolve' => static fn (): ResolvedLabel => throw new RuntimeException('database is down'),
+            'preload' => null,
+        ]);
+        $service = $this->createVariantService('input', '{"fieldtype":"input"}', groupTitleResolver: $throwing);
+        $columns = $service->getConfigurationForExport(
+            $this->savedColumn(['groupId' => 3, 'keyId' => 7], 'en', 'Length'),
+            [$this->createExportableColumnConfiguration()]
+        );
+
+        $this->expectException(RuntimeException::class);
+        $service->getColumnKeys($columns);
+    }
+
+    public function testTheGroupIdIsReadFromTheIdentifiersWhereTheyResolve(): void
+    {
+        $service = $this->createVariantService(
+            'input',
+            '{"fieldtype":"input"}',
+            $this->makeEmpty(ColumnReferenceServiceInterface::class, [
+                'resolve' => new ClassificationStoreConfig(self::GROUP_A, 7),
+            ]),
+            $this->createGroupATitleResolver()
+        );
+
+        // the integer pair is stale: it names another group than the identifiers do
+        $columns = $service->getConfigurationForExport(
+            $this->savedColumn(
+                ['groupId' => self::GROUP_B, 'keyId' => 7, 'groupIdentifier' => 'g', 'keyIdentifier' => 'k'],
+                'en',
+                'Length'
+            ),
+            [$this->createExportableColumnConfiguration()],
+            'class'
+        );
+
+        $this->assertSame(['Group A - Length (en)'], $service->getColumnKeys($columns, false, 'class'));
+    }
+
+    public function testTheSameKeyReachedThroughTwoGroupsExportsTwoDistinctHeaders(): void
+    {
+        $service = $this->createVariantService(
+            'input',
+            '{"fieldtype":"input"}',
+            groupTitleResolver: $this->createGroupTitleResolver([
+                self::GROUP_A => ['en' => 'Group A'],
+                self::GROUP_B => ['en' => 'Group B'],
+            ])
+        );
+
+        $columns = $service->getConfigurationForExport(
+            [
+                ...$this->savedColumn(['groupId' => self::GROUP_A, 'keyId' => 7], 'en', 'Length'),
+                ...$this->savedColumn(['groupId' => self::GROUP_B, 'keyId' => 7], 'en', 'Length'),
+            ],
+            [$this->createExportableColumnConfiguration()]
+        );
+
+        $this->assertSame(
+            ['Group A - Length (en)', 'Group B - Length (en)'],
+            $service->getColumnKeys($columns)
+        );
     }
 
     private function createExportableColumnConfiguration(): ColumnConfiguration
@@ -2068,6 +2644,9 @@ final class GridServiceTest extends Unit
         );
     }
 
+    /**
+     * @param array<string, string> $fallbackChain general.fallback_languages
+     */
     private function createService(
         ?GridSearchInterface $gridSearch = null,
         ?ServiceResolverInterface $serviceResolver = null,
@@ -2085,6 +2664,10 @@ final class GridServiceTest extends Unit
         ?ColumnVariantExpanderInterface $columnVariantExpander = null,
         ?KeyLocalizationResolverInterface $keyLocalizationResolver = null,
         ?SystemColumnServiceInterface $systemColumnService = null,
+        ?GroupTitleResolverInterface $groupTitleResolver = null,
+        ?LabelLanguageResolverInterface $labelLanguageResolver = null,
+        ?ColumnReferenceServiceInterface $columnReferenceService = null,
+        array $fallbackChain = [],
     ): GridService {
         return new GridService(
             $this->makeEmpty(ColumnDefinitionLoaderInterface::class),
@@ -2106,7 +2689,7 @@ final class GridServiceTest extends Unit
             $toolResolver ?? $this->makeEmpty(ToolResolverInterface::class),
             $localeService ?? $this->makeEmpty(LocaleServiceInterface::class),
             $runtimeCacheResolver ?? $this->makeEmpty(RuntimeCacheResolverInterface::class),
-            $this->makeEmpty(ColumnReferenceServiceInterface::class),
+            $columnReferenceService ?? $this->makeEmpty(ColumnReferenceServiceInterface::class),
             $columnVariantExpander ?? new ColumnVariantExpander(
                 $this->makeEmpty(KeyConfigResolverInterface::class),
                 new KeyQualifierResolver(new MultiValueServiceResolver()),
@@ -2114,6 +2697,11 @@ final class GridServiceTest extends Unit
             ),
             $keyLocalizationResolver ?? new InMemoryKeyLocalizationResolver(),
             $systemColumnService ?? new SystemColumnService(new ColumnMapper()),
+            $groupTitleResolver ?? $this->createGroupTitleResolver(),
+            $labelLanguageResolver ?? $this->createLabelLanguage(self::LABEL_LANGUAGE),
+            $this->makeEmpty(SystemSettingsConfig::class, [
+                'getSystemSettingsConfig' => ['general' => ['fallback_languages' => $fallbackChain]],
+            ]),
         );
     }
 }

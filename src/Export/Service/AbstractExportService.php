@@ -135,7 +135,8 @@ abstract readonly class AbstractExportService implements ExportServiceInterface
 
         return $this->gridService->getColumnKeys(
             $columnCollection,
-            $withGroup
+            $withGroup,
+            $classId
         );
     }
 
