@@ -18,9 +18,9 @@ use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 use function array_keys;
+use function hash;
 use function implode;
 use function json_encode;
-use function sha1;
 use function sort;
 use const JSON_THROW_ON_ERROR;
 
@@ -66,7 +66,7 @@ final readonly class CachedWorkflowGraphService implements WorkflowGraphServiceI
         sort($places);
         $name = $workflow->getName();
 
-        return self::CACHE_KEY_PREFIX . sha1(
+        return self::CACHE_KEY_PREFIX . hash('sha256', 
             $name . '|' . implode(',', $places) . '|' . $format . '|' .
             json_encode($this->workflowsConfig[$name] ?? [], JSON_THROW_ON_ERROR)
         );
