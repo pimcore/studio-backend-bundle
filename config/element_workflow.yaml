@@ -25,6 +25,13 @@ services:
   Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowGraphServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowGraphService
 
+  Pimcore\Bundle\StudioBackendBundle\Workflow\Service\CachedWorkflowGraphService:
+    decorates: Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowGraphServiceInterface
+    arguments:
+      $inner: '@.inner'
+      $cache: '@cache.app'
+      $workflowsConfig: '%pimcore.workflow%'
+
   Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowElementsServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowElementsService
 
