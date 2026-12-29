@@ -54,7 +54,7 @@ final readonly class InheritanceService implements InheritanceServiceInterface
             false,
             function () use ($object, $fieldDefinitions, $resolveInheritedValues, $user) {
                 $inheritanceData = [];
-                if (!$object->getParent() instanceof Concrete) {
+                if (!$object->getNextParentForInheritance() instanceof Concrete) {
                     return $inheritanceData;
                 }
 
