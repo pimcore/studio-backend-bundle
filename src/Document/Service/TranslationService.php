@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Translation\TranslationLi
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Translation\TranslationLinks;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\Translation\TranslationParent;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DatabaseException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -27,6 +28,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\DatabaseErrorTrait;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Service as DocumentService;
+use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function sprintf;
 
@@ -99,6 +101,11 @@ final class TranslationService implements TranslationServiceInterface
         }
 
         foreach ($links as $linkLanguage => $documentId) {
+            // Links to documents the user cannot open are left out; the requested document itself always stays
+            if ($documentId !== $document->getId() && !$this->isViewable($user, $documentId)) {
+                continue;
+            }
+
             $translationLinks[] = new TranslationLink($linkLanguage, $documentId);
         }
 
@@ -129,13 +136,7 @@ final class TranslationService implements TranslationServiceInterface
         }
 
         if ($targetTranslationSource !== $target->getId()) {
-            throw new InvalidArgumentException(
-                sprintf(
-                    'Target Document is already linked to Source Document(ID: %s).' .
-                    'Please unlink existing relation first.',
-                    $targetTranslationSource,
-                )
-            );
+            throw new InvalidArgumentException($this->getAlreadyLinkedMessage($user, (int)$targetTranslationSource));
         }
 
         $this->coreDocumentService->addTranslation($source, $target);
@@ -155,6 +156,32 @@ final class TranslationService implements TranslationServiceInterface
         } catch (Exception $exception) {
             throw new DatabaseException($exception->getMessage(), previous: $this->databaseCause($exception));
         }
+    }
+
+    private function getAlreadyLinkedMessage(UserInterface $user, int $sourceId): string
+    {
+        // The id of a document the user cannot view must not appear in the message
+        if (!$this->isViewable($user, $sourceId)) {
+            return 'Target Document is already linked to another document. ' .
+                'Please unlink the existing relation first.';
+        }
+
+        return sprintf(
+            'Target Document is already linked to Source Document(ID: %s). ' .
+            'Please unlink existing relation first.',
+            $sourceId,
+        );
+    }
+
+    private function isViewable(UserInterface $user, int $documentId): bool
+    {
+        try {
+            $this->documentService->getDocumentElement($user, $documentId);
+        } catch (ForbiddenException|NotFoundException) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
