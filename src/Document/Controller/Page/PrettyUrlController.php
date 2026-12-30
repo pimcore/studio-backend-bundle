@@ -17,6 +17,7 @@ use OpenApi\Attributes\Post;
 use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
 use Pimcore\Bundle\StudioBackendBundle\Document\Schema\CheckPrettyUrlParameters;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\PageServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ValidationFailedException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Path\IdParameter;
@@ -48,7 +49,7 @@ final class PrettyUrlController extends AbstractApiController
     }
 
     /**
-     * @throws NotFoundException|ValidationFailedException
+     * @throws NotFoundException|ValidationFailedException|ForbiddenException
      */
     #[Route(self::ROUTE, name: 'pimcore_studio_api_page_check_pretty_url', methods: ['POST'])]
     #[IsGranted(UserPermissions::DOCUMENTS->value)]
@@ -64,6 +65,7 @@ final class PrettyUrlController extends AbstractApiController
     #[ReferenceRequestBody(CheckPrettyUrlParameters::class)]
     #[DefaultResponses([
         HttpResponseCodes::UNAUTHORIZED,
+        HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::NOT_FOUND,
     ])]
     public function checkPrettyUrl(

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Document\Service;
 
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ValidationFailedException;
 
@@ -22,7 +23,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ValidationFailedException;
 interface PageServiceInterface
 {
     /**
-     * @throws ValidationFailedException|NotFoundException
+     * @throws ValidationFailedException|NotFoundException|ForbiddenException
      */
     public function checkPrettyUrl(string $prettyUrl, int $documentId): void;
 }
