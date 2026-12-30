@@ -56,6 +56,9 @@ services:
   Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\CloneJobFactoryInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\CloneJobFactory
 
+  Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipArchiveExtractorInterface:
+    class: Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipArchiveExtractor
+
   Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipServiceInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipService
 

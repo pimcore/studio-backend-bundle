@@ -61,6 +61,9 @@ interface ZipServiceInterface
      */
     public function addFile(ZipArchive $archive, Asset $asset, string $basePath = '/'): bool;
 
+    /**
+     * @throws EnvironmentException|MaxFileSizeExceededException when the archive is empty, invalid or too big
+     */
     public function extractArchiveFiles(
         ZipArchive $archive,
         string $targetPath

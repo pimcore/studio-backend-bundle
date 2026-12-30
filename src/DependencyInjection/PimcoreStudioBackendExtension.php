@@ -18,6 +18,7 @@ use InvalidArgumentException;
 use Pimcore\Bundle\CoreBundle\DependencyInjection\ConfigurationHelper;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Encoder\TextEncoderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\DownloadServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipArchiveExtractorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Service\CreateServiceInterface;
@@ -142,6 +143,9 @@ class PimcoreStudioBackendExtension extends Extension implements PrependExtensio
 
         $definition = $container->getDefinition(ZipServiceInterface::class);
         $definition->setArgument('$downloadLimits', $config['asset_download_settings']);
+
+        $definition = $container->getDefinition(ZipArchiveExtractorInterface::class);
+        $definition->setArgument('$uploadLimits', $config['asset_upload_settings']);
 
         $definition = $container->getDefinition(TextEncoderInterface::class);
         $definition->setArgument('$maxFileSize', $config['asset_text_settings']['max_file_size']);

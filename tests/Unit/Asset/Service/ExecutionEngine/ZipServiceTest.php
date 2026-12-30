@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Asset\Service\ExecutionE
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Agent\JobExecutionAgentInterface;
+use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipArchiveExtractor;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipService;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\UploadServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Grid\GridSearchInterface;
@@ -47,6 +48,18 @@ final class ZipServiceTest extends Unit
         if ($this->zipPath !== '' && file_exists($this->zipPath)) {
             unlink($this->zipPath);
         }
+    }
+
+    public function testExtractArchiveFilesRejectsEmptyArchive(): void
+    {
+        $this->zipPath = tempnam(sys_get_temp_dir(), 'zip_test_') . '.zip';
+        file_put_contents($this->zipPath, "PK\x05\x06" . str_repeat("\0", 18));
+        $archive = new ZipArchive();
+        $archive->open($this->zipPath);
+
+        $this->expectException(EnvironmentException::class);
+
+        $this->createService()->extractArchiveFiles($archive, sys_get_temp_dir());
     }
 
     public function testSameFilenameInDifferentFoldersWithCommonBasePath(): void
@@ -213,6 +226,7 @@ final class ZipServiceTest extends Unit
             $this->makeEmpty(UploadServiceInterface::class),
             $this->makeEmpty(GridSearchInterface::class),
             [],
+            new ZipArchiveExtractor($this->makeEmpty(UploadServiceInterface::class)),
         );
     }
 

@@ -3,6 +3,16 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2027.1.0
+- [Assets] Added: the extraction of an uploaded ZIP file (`POST /pimcore-studio/api/assets/add-zip/{parentId}`) is
+  bound by the new configuration node `pimcore_studio_backend.asset_upload_settings`: `zip_entry_limit` (default
+  `10000` entries), `zip_size_limit` (default 10 GiB of extracted data) and `zip_ratio_limit` (default `200`, the
+  ratio of the extracted size to the size of the ZIP file, checked above 100 MiB extracted). The size is also bound
+  while extracting, whatever size the ZIP file announces. An upload above a limit, an empty ZIP file and an entry with a
+  path outside the extraction folder (`../`) abort the upload job with the message `Zip file could not be uploaded: ...`
+  and create no assets. Before, the ZIP file was extracted without a limit, and an empty ZIP file ended the job with an
+  unhandled error. Who is affected: installations that upload ZIP files with more than 10000 entries, more than
+  10 GiB extracted or a ratio above 200. What to do: raise the limits in `asset_upload_settings`. Entries below
+  `__MACOSX/` and `Thumbs.db` files are skipped during the extraction (they were never created as assets).
 - [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
   of holding it in memory, so peak memory no longer scales with the size of the file; it needs the
   `CREATE TEMPORARY TABLES` privilege on the application's database connection, and under the `dev` environment

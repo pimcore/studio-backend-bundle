@@ -65,6 +65,7 @@ final readonly class ZipService implements ZipServiceInterface
         private UploadServiceInterface $uploadService,
         private GridSearchInterface $gridSearch,
         private array $downloadLimits,
+        private ZipArchiveExtractorInterface $archiveExtractor,
     ) {
     }
 
@@ -101,26 +102,7 @@ final readonly class ZipService implements ZipServiceInterface
         ZipArchive $archive,
         string $targetPath
     ): array {
-        $files = [];
-        $fileCount = $archive->count();
-        if (!$archive->extractTo($targetPath)) {
-            throw new EnvironmentException('Failed to extract zip archive.');
-        }
-
-        foreach (range(0, $fileCount - 1) as $i) {
-            $path = $this->uploadService->sanitizeFileToUpload($archive->getNameIndex($i));
-            if ($path !== null) {
-                $sourcePath = $targetPath . '/' . $path;
-                $files[] = [
-                    'name' => basename($path),
-                    'path' => $path,
-                    'sourcePath' => $sourcePath,
-                    'type' => is_dir($sourcePath) ? ElementTypes::TYPE_FOLDER : ElementTypes::TYPE_ASSET,
-                ];
-            }
-        }
-
-        return $files;
+        return $this->archiveExtractor->extract($archive, $targetPath);
     }
 
     /**
