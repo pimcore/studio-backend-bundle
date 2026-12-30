@@ -3,6 +3,15 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2027.1.0
+- [Documents] Changed: the document translation list (`GET /documents/translations/{id}`) leaves out linked documents
+  the user may not view, and the error of `POST /documents/translations/{id}/add/{translationId}` for a target that is
+  already linked names the existing source document only when the user may view it (otherwise: `Target Document is
+  already linked to another document. Please unlink the existing relation first.`). `POST
+  /documents/{id}/page/check-pretty-url` requires the `view` and `settings` permissions on the document `{id}` and
+  answers `403` or `404` for a document the user may not edit, before any answer about the URL. `GET
+  /documents/get-available-controllers`, `GET /documents/get-available-templates` and `GET
+  /documents/doc-types/types` answer `403` unless the user has the `documents` or the `document_types` permission.
+  `PageService` (`@internal`) takes `SecurityServiceInterface` as a new last constructor argument.
 - [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
   of holding it in memory, so peak memory no longer scales with the size of the file; it needs the
   `CREATE TEMPORARY TABLES` privilege on the application's database connection, and under the `dev` environment
