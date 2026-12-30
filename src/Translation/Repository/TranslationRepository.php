@@ -49,6 +49,7 @@ final class TranslationRepository implements TranslationRepositoryInterface
         private readonly Connection $db,
         private readonly SecurityServiceInterface $securityService,
         private readonly Config $config,
+        private readonly bool $autoCreateMissingKeys = true,
     ) {
     }
 
@@ -57,16 +58,10 @@ final class TranslationRepository implements TranslationRepositoryInterface
      */
     public function createTranslations(bool $throwError, array $translationData): void
     {
-        $hasPermissions = $this->securityService->getCurrentUser()->isAllowed(UserPermissions::TRANSLATIONS->value);
+        $this->assertCreatePermissions($translationData);
 
         /** @var CreateTranslationData $translation */
         foreach ($translationData as $translation) {
-            $domain = $translation->getDomain();
-            if ($domain !== TranslatorServiceInterface::DOMAIN && $hasPermissions === false
-            ) {
-                throw new ForbiddenException('You do not have required permissions for this action');
-            }
-
             if ($this->getTranslationByKey($translation->getKey(), $translation->getDomain()) !== null) {
                 if ($throwError) {
                     throw new ElementExistsException(
@@ -82,6 +77,30 @@ final class TranslationRepository implements TranslationRepositoryInterface
                 $translation->getType(),
                 $translation->getDomain()
             );
+        }
+    }
+
+    /**
+     * The Studio UI reports missing keys of the `studio` domain for every user, so that domain stays open
+     * as long as `auto_create_missing_keys` is on. Everything else needs the `translations` permission.
+     * Nothing is written before every entry passed.
+     *
+     * @param CreateTranslationData[] $translationData
+     */
+    private function assertCreatePermissions(array $translationData): void
+    {
+        $hasPermissions = $this->securityService->getCurrentUser()->isAllowed(UserPermissions::TRANSLATIONS->value);
+        if ($hasPermissions) {
+            return;
+        }
+
+        foreach ($translationData as $translation) {
+            $isOpenStudioDomain = $this->autoCreateMissingKeys
+                && $translation->getDomain() === TranslatorServiceInterface::DOMAIN;
+
+            if (!$isOpenStudioDomain) {
+                throw new ForbiddenException('You do not have required permissions for this action');
+            }
         }
     }
 

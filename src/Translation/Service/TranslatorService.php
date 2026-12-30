@@ -76,6 +76,11 @@ final readonly class TranslatorService implements TranslatorServiceInterface
      */
     public function createTranslations(CreateTranslation $parameter): void
     {
+        // Checked for every domain before the first row is written, so a refused payload creates nothing
+        foreach ($parameter->getTranslationData() as $translationData) {
+            $this->assertDomainAccess($translationData->getDomain());
+        }
+
         $this->translationRepository->createTranslations(
             $parameter->isErrorOnDuplicate(),
             $parameter->getTranslationData()
@@ -268,10 +273,20 @@ final readonly class TranslatorService implements TranslatorServiceInterface
      */
     private function getAllowedLanguages(string $domain): array
     {
+        $this->assertDomainAccess($domain);
+
         return $this->languageService->getTranslationAllowedLanguages(
             $this->securityService->getCurrentUser(),
             $domain
         );
+    }
+
+    /**
+     * The `admin` domain needs the `admin_translations` permission on top of `translations`.
+     */
+    private function assertDomainAccess(string $domain): void
+    {
+        $this->languageService->validateAdminPermission($this->securityService->getCurrentUser(), $domain);
     }
 
     private function getTranslatorBag(): TranslatorBagInterface

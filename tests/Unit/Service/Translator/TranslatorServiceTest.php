@@ -17,6 +17,7 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Lib\CacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Lib\ToolResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\ListingFilterInterface;
@@ -27,6 +28,8 @@ use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface
 use Pimcore\Bundle\StudioBackendBundle\Translation\Hydrator\TranslationsHydrator;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Hydrator\TranslationsHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Repository\TranslationRepositoryInterface;
+use Pimcore\Bundle\StudioBackendBundle\Translation\Schema\CreateTranslation;
+use Pimcore\Bundle\StudioBackendBundle\Translation\Schema\CreateTranslationData;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Schema\Translations;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Service\TranslatorService;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Service\TranslatorServiceInterface;
@@ -357,6 +360,99 @@ final class TranslatorServiceTest extends Unit
             $listing,
             $translatorService->getTranslationList('messages', new CollectionFilterParameter())
         );
+    }
+
+    /**
+     * The admin domain needs admin_translations: the list and the create ask the language service
+     * for the current user and stop before the repository is reached
+     *
+     * @throws Exception
+     */
+    public function testListOfADomainTheUserMayNotAccessIsRefused(): void
+    {
+        $user = $this->makeEmpty(UserInterface::class);
+        $languageService = $this->createMock(LanguageServiceInterface::class);
+        $languageService->expects($this->once())
+            ->method('validateAdminPermission')
+            ->with($user, 'admin')
+            ->willThrowException(new ForbiddenException('User does not have permission: admin_translations'));
+        $languageService->expects($this->never())->method('getTranslationAllowedLanguages');
+
+        $repository = $this->createMock(TranslationRepositoryInterface::class);
+        $repository->expects($this->never())->method('getTranslationList');
+
+        $translatorService = $this->mockTranslatorService(
+            repository: $repository,
+            securityService: $this->makeEmpty(SecurityServiceInterface::class, [
+                'isLoggedIn' => true,
+                'getCurrentUser' => $user,
+            ]),
+            languageService: $languageService,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $translatorService->listTranslations('admin', new CollectionFilterParameter());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCreateOfADomainTheUserMayNotAccessWritesNothing(): void
+    {
+        $user = $this->makeEmpty(UserInterface::class);
+        $languageService = $this->createMock(LanguageServiceInterface::class);
+        $languageService->method('validateAdminPermission')
+            ->willReturnCallback(static function (UserInterface $user, string $domain): void {
+                if ($domain === 'admin') {
+                    throw new ForbiddenException('User does not have permission: admin_translations');
+                }
+            });
+
+        $repository = $this->createMock(TranslationRepositoryInterface::class);
+        $repository->expects($this->never())->method('createTranslations');
+
+        $translatorService = $this->mockTranslatorService(
+            repository: $repository,
+            securityService: $this->makeEmpty(SecurityServiceInterface::class, [
+                'isLoggedIn' => true,
+                'getCurrentUser' => $user,
+            ]),
+            languageService: $languageService,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $translatorService->createTranslations(new CreateTranslation(false, [
+            new CreateTranslationData('pme_key', 'simple', 'studio'),
+            new CreateTranslationData('pme_key_2', 'simple', 'admin'),
+        ]));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCreateOfAllowedDomainsReachesTheRepository(): void
+    {
+        $user = $this->makeEmpty(UserInterface::class);
+        $data = [
+            new CreateTranslationData('pme_key', 'simple', 'studio'),
+            new CreateTranslationData('pme_key_2', 'simple', 'admin'),
+        ];
+        $languageService = $this->createMock(LanguageServiceInterface::class);
+        $languageService->expects($this->exactly(2))->method('validateAdminPermission');
+
+        $repository = $this->createMock(TranslationRepositoryInterface::class);
+        $repository->expects($this->once())->method('createTranslations')->with(true, $data);
+
+        $translatorService = $this->mockTranslatorService(
+            repository: $repository,
+            securityService: $this->makeEmpty(SecurityServiceInterface::class, [
+                'isLoggedIn' => true,
+                'getCurrentUser' => $user,
+            ]),
+            languageService: $languageService,
+        );
+
+        $translatorService->createTranslations(new CreateTranslation(true, $data));
     }
 
     /**
