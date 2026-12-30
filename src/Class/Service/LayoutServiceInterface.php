@@ -15,6 +15,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Class\Service;
 
 use Pimcore\Bundle\StudioBackendBundle\Class\MappedParameter\TextLayoutPreviewParameters;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\LayoutCompact;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\Layout;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 
@@ -32,4 +33,9 @@ interface LayoutServiceInterface
      * @throws ForbiddenException|NotFoundException
      */
     public function getTextLayoutPreview(TextLayoutPreviewParameters $parameters): string;
+
+    /**
+     * @throws NotFoundException
+     */
+    public function getClassLayout(string $classId): Layout;
 }
