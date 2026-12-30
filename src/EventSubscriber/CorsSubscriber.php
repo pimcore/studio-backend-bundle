@@ -53,7 +53,7 @@ final readonly class CorsSubscriber implements EventSubscriberInterface
 
         $request = $event->getRequest();
 
-        if (!$this->isStudioBackendPath($request->getPathInfo(), $this->urlPrefix)) {
+        if (!$this->isStudioBackendPath($this->routedPath($request), $this->urlPrefix)) {
             return;
         }
 
@@ -88,7 +88,7 @@ final readonly class CorsSubscriber implements EventSubscriberInterface
     {
         $request = $event->getRequest();
 
-        if (!$this->isStudioBackendPath($request->getPathInfo(), $this->urlPrefix)) {
+        if (!$this->isStudioBackendPath($this->routedPath($request), $this->urlPrefix)) {
             return;
         }
         // Run CORS check in here to ensure domain is in the system

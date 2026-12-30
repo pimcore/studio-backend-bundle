@@ -31,92 +31,123 @@ final class ApiContextSubscriberTest extends Unit
 {
     private const string URL_PREFIX = '/pimcore-studio/api';
 
-    /**
-     * @return array<string, array{string}>
-     */
-    public static function matchingPaths(): array
+    private PimcoreResolverInterface&MockObject $pimcoreResolver;
+
+    private DataObjectResolverInterface&MockObject $dataObjectResolver;
+
+    private DocumentResolverInterface&MockObject $documentResolver;
+
+    private LocalizedFieldResolverInterface&MockObject $localizedFieldResolver;
+
+    protected function _before(): void
     {
-        return [
-            'mcp' => ['/pimcore-mcp/studio/objects-read'],
-            'mcp encoded' => ['/%70imcore-mcp/studio/x'],
-            'studio' => ['/pimcore-studio/api/data-objects/1'],
-            'studio encoded' => ['/%70imcore-studio/api/data-objects/1'],
-        ];
+        $this->pimcoreResolver = $this->createMock(PimcoreResolverInterface::class);
+        $this->dataObjectResolver = $this->createMock(DataObjectResolverInterface::class);
+        $this->documentResolver = $this->createMock(DocumentResolverInterface::class);
+        $this->localizedFieldResolver = $this->createMock(LocalizedFieldResolverInterface::class);
+    }
+
+    public function testStudioPathSetsTheDataContext(): void
+    {
+        $this->expectContextToBeSet();
+
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/pimcore-studio/api/data-objects/1'));
     }
 
     /**
-     * @return array<string, array{string}>
+     * The router matches the decoded path, so an encoded prefix still reaches the Studio API.
      */
-    public static function otherPaths(): array
+    public function testPercentEncodedPrefixSetsTheDataContext(): void
     {
-        return [
-            'similar mcp' => ['/pimcore-mcp-something-else/x'],
-            'frontend' => ['/en/page'],
-        ];
+        $this->expectContextToBeSet();
+
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/pimcore-studio/%61pi/data-objects/1'));
     }
 
-    /**
-     * @dataProvider matchingPaths
-     */
-    public function testContextIsAppliedOnMainRequest(string $path): void
+    public function testFullyEncodedPrefixSetsTheDataContext(): void
     {
-        [$subscriber, $pimcore, $object, $document, $localized] = $this->build();
-        $pimcore->expects($this->once())->method('setAdminMode');
-        $object->expects($this->once())->method('setHideUnpublished')->with(false);
-        $document->expects($this->once())->method('setHideUnpublished')->with(false);
-        $localized->expects($this->once())->method('setGetFallbackValues')->with(false);
+        $this->expectContextToBeSet();
 
-        $subscriber->onKernelRequest($this->event($path, HttpKernelInterface::MAIN_REQUEST));
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/%70imcore-studio/api/data-objects/1'));
     }
 
-    /**
-     * @dataProvider otherPaths
-     */
-    public function testContextIsNotAppliedOnOtherPaths(string $path): void
+    public function testMcpPathSetsTheDataContext(): void
     {
-        [$subscriber, $pimcore, $object, $document, $localized] = $this->build();
-        $pimcore->expects($this->never())->method('setAdminMode');
-        $object->expects($this->never())->method('setHideUnpublished');
-        $document->expects($this->never())->method('setHideUnpublished');
-        $localized->expects($this->never())->method('setGetFallbackValues');
+        $this->expectContextToBeSet();
 
-        $subscriber->onKernelRequest($this->event($path, HttpKernelInterface::MAIN_REQUEST));
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/pimcore-mcp/studio/objects-read'));
     }
 
-    public function testContextIsNotAppliedOnSubRequest(): void
+    public function testPercentEncodedMcpPathSetsTheDataContext(): void
     {
-        [$subscriber, $pimcore, $object, $document, $localized] = $this->build();
-        $pimcore->expects($this->never())->method('setAdminMode');
-        $object->expects($this->never())->method('setHideUnpublished');
-        $document->expects($this->never())->method('setHideUnpublished');
-        $localized->expects($this->never())->method('setGetFallbackValues');
+        $this->expectContextToBeSet();
 
-        $subscriber->onKernelRequest($this->event('/pimcore-mcp/studio/x', HttpKernelInterface::SUB_REQUEST));
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/%70imcore-mcp/studio/x'));
     }
 
-    /**
-     * @return array{ApiContextSubscriber, MockObject, MockObject, MockObject, MockObject}
-     */
-    private function build(): array
+    public function testSimilarMcpPathLeavesTheContextAlone(): void
     {
-        $object = $this->createMock(DataObjectResolverInterface::class);
-        $document = $this->createMock(DocumentResolverInterface::class);
-        $localized = $this->createMock(LocalizedFieldResolverInterface::class);
-        $pimcore = $this->createMock(PimcoreResolverInterface::class);
+        $this->expectContextNotToBeSet();
 
-        return [
-            new ApiContextSubscriber(self::URL_PREFIX, $object, $document, $localized, $pimcore),
-            $pimcore,
-            $object,
-            $document,
-            $localized,
-        ];
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/pimcore-mcp-something-else/x'));
     }
 
-    private function event(string $path, int $type): RequestEvent
+    public function testDoubleEncodedPrefixIsNotClaimed(): void
     {
-        $kernel = $this->createMock(HttpKernelInterface::class);
+        $this->expectContextNotToBeSet();
 
-        return new RequestEvent($kernel, Request::create($path), $type);
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/pimcore-studio/%2561pi/data-objects/1'));
+    }
+
+    public function testOtherPathLeavesTheContextAlone(): void
+    {
+        $this->expectContextNotToBeSet();
+
+        $this->createSubscriber()->onKernelRequest($this->createEvent('/some/%61pi/page'));
+    }
+
+    public function testSubRequestLeavesTheContextAlone(): void
+    {
+        $this->expectContextNotToBeSet();
+
+        $this->createSubscriber()->onKernelRequest(
+            $this->createEvent('/pimcore-studio/api/data-objects/1', HttpKernelInterface::SUB_REQUEST)
+        );
+    }
+
+    private function expectContextToBeSet(): void
+    {
+        $this->pimcoreResolver->expects($this->once())->method('setAdminMode');
+        $this->dataObjectResolver->expects($this->once())->method('setHideUnpublished')->with(false);
+        $this->documentResolver->expects($this->once())->method('setHideUnpublished')->with(false);
+        $this->localizedFieldResolver->expects($this->once())->method('setGetFallbackValues')->with(false);
+    }
+
+    private function expectContextNotToBeSet(): void
+    {
+        $this->pimcoreResolver->expects($this->never())->method('setAdminMode');
+        $this->dataObjectResolver->expects($this->never())->method('setHideUnpublished');
+        $this->documentResolver->expects($this->never())->method('setHideUnpublished');
+        $this->localizedFieldResolver->expects($this->never())->method('setGetFallbackValues');
+    }
+
+    private function createSubscriber(): ApiContextSubscriber
+    {
+        return new ApiContextSubscriber(
+            self::URL_PREFIX,
+            $this->dataObjectResolver,
+            $this->documentResolver,
+            $this->localizedFieldResolver,
+            $this->pimcoreResolver,
+        );
+    }
+
+    private function createEvent(string $path, int $type = HttpKernelInterface::MAIN_REQUEST): RequestEvent
+    {
+        return new RequestEvent(
+            $this->createMock(HttpKernelInterface::class),
+            Request::create($path),
+            $type
+        );
     }
 }
