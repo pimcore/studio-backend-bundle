@@ -26,6 +26,9 @@ The following steps are necessary during updating to newer versions.
   It is `true` for a version that is newer than the saved state of the element and is not an auto-save version, the
   version `POST /pimcore-studio/api/versions/{id}` publishes in place. `Version` (schema) has the optional constructor
   argument `draft` and `isDraft()`.
+- [Users] Changed: changing a password (`PUT /user/{id}/password`) or the email of a user (`PUT /user/{id}`, `PUT
+  /user/update-profile`) discards an issued login token, so a reset or invitation link mailed before the change no
+  longer logs in. Saving with the stored email keeps the token.
 
 ## Upgrade to 2026.4.1
 - [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the

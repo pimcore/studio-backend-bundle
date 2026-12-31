@@ -390,6 +390,107 @@ final class UserUpdateServiceTest extends Unit
         $this->assertSame('new@example.com', $target->getEmail());
     }
 
+    public function testPasswordChangeRevokesAnIssuedLoginToken(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false)->setPasswordRecoveryToken('issued-token');
+        $service = $this->createPasswordService($target, $this->createNonAdmin(id: 42));
+
+        $service->updatePasswordById($this->createPasswordParams(), 42);
+
+        $this->assertNull($target->getPasswordRecoveryToken());
+    }
+
+    public function testPasswordChangeOfAnotherUserByAnAdminRevokesAnIssuedLoginToken(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false)->setPasswordRecoveryToken('issued-token');
+        $admin = $this->makeEmpty(UserInterface::class, ['isAdmin' => true, 'getId' => 1]);
+        $service = $this->createPasswordService($target, $admin);
+
+        $service->updatePasswordById($this->createPasswordParams(), 42);
+
+        $this->assertNull($target->getPasswordRecoveryToken());
+    }
+
+    public function testRefusedPasswordChangeKeepsTheLoginToken(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false)->setPasswordRecoveryToken('issued-token');
+        $service = $this->createPasswordService($target, $this->createNonAdmin(id: 7));
+
+        try {
+            $service->updatePasswordById($this->createPasswordParams(), 42);
+            $this->fail('Expected a ForbiddenException');
+        } catch (ForbiddenException) {
+        }
+
+        $this->assertSame('issued-token', $target->getPasswordRecoveryToken());
+    }
+
+    public function testEmailChangeByUserUpdateRevokesAnIssuedLoginToken(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false)->setPasswordRecoveryToken('issued-token');
+        $admin = $this->makeEmpty(UserInterface::class, ['isAdmin' => true, 'getId' => 1]);
+        $service = $this->createService($target, $admin);
+
+        $service->updateUserById($this->createUpdateParams(email: 'new@example.com'), 42);
+
+        $this->assertNull($target->getPasswordRecoveryToken());
+    }
+
+    public function testSaveWithUnchangedEmailKeepsTheLoginToken(): void
+    {
+        $target = $this->createTargetUser(isAdmin: false)->setPasswordRecoveryToken('issued-token');
+        $admin = $this->makeEmpty(UserInterface::class, ['isAdmin' => true, 'getId' => 1]);
+        $service = $this->createService($target, $admin);
+
+        $service->updateUserById($this->createUpdateParams(), 42);
+
+        $this->assertSame('issued-token', $target->getPasswordRecoveryToken());
+    }
+
+    /**
+     * @dataProvider emptyEmailsProvider
+     */
+    public function testSaveWithAnEmptyEmailEquivalentKeepsTheLoginToken(?string $stored, string $sent): void
+    {
+        $target = $this->createTargetUser(isAdmin: false)
+            ->setEmail($stored)
+            ->setPasswordRecoveryToken('issued-token');
+        $admin = $this->makeEmpty(UserInterface::class, ['isAdmin' => true, 'getId' => 1]);
+        $service = $this->createService($target, $admin);
+
+        $service->updateUserById($this->createUpdateParams(email: $sent), 42);
+
+        $this->assertSame('issued-token', $target->getPasswordRecoveryToken());
+    }
+
+    public static function emptyEmailsProvider(): array
+    {
+        return [
+            'none stored, empty sent' => [null, ''],
+            'empty stored, empty sent' => ['', ''],
+        ];
+    }
+
+    public function testEmailChangeInTheProfileRevokesAnIssuedLoginToken(): void
+    {
+        $user = $this->createTargetUser(isAdmin: false)->setPasswordRecoveryToken('issued-token');
+        $service = $this->createService($user, $user);
+
+        $service->updateUserProfile($user, $this->createProfileParams(null, 'new@example.com'));
+
+        $this->assertNull($user->getPasswordRecoveryToken());
+    }
+
+    public function testProfileSaveWithUnchangedEmailKeepsTheLoginToken(): void
+    {
+        $user = $this->createTargetUser(isAdmin: false)->setPasswordRecoveryToken('issued-token');
+        $service = $this->createService($user, $user);
+
+        $service->updateUserProfile($user, $this->createProfileParams(null));
+
+        $this->assertSame('issued-token', $user->getPasswordRecoveryToken());
+    }
+
     public function testNonAdminCannotClearRequiredTwoFactorOfAnotherUser(): void
     {
         $target = $this->createTargetUser(isAdmin: false);
@@ -544,12 +645,14 @@ final class UserUpdateServiceTest extends Unit
         );
     }
 
-    private function createProfileParams(?string $welcomeScreenTarget): UpdateUserProfile
-    {
+    private function createProfileParams(
+        ?string $welcomeScreenTarget,
+        string $email = 'test@example.com'
+    ): UpdateUserProfile {
         return new UpdateUserProfile(
             firstname: 'Test',
             lastname: 'User',
-            email: 'test@example.com',
+            email: $email,
             language: 'en',
             dateTimeLocale: null,
             welcomeScreen: true,
