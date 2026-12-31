@@ -30,7 +30,11 @@ The following steps are necessary during updating to newer versions.
   every username, whether the account exists, is active or has an email address. The lookup, the token and the mail run
   in a Messenger worker (`ResetPasswordMailMessage`, routed to `pimcore_core`), so the `pimcore_core` worker must run,
   as for the notification mails. A mail that cannot be sent is logged and no longer answers `500`
-  (`SendMailException`, `DomainConfigurationException`).
+  (`SendMailException`, `DomainConfigurationException`). The `pimcore.studio.login.lostpassword` event
+  (`LostPasswordEvent`) is dispatched from the worker, so its listeners run without an HTTP request: they must not rely
+  on the request stack, the request locale or the current security context. A project that wants to keep reset mails
+  apart from the other `pimcore_core` messages routes `ResetPasswordMailMessage` to a transport of its own in the
+  `framework.messenger.routing` configuration.
 - [Users] Changed: changing a password (`PUT /user/{id}/password`) or the email of a user (`PUT /user/{id}`, `PUT
   /user/update-profile`) discards an issued login token, so a reset or invitation link mailed before the change no
   longer logs in. Saving with the stored email keeps the token.
