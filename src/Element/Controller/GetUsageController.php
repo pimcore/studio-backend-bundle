@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\MappedParameter\UsageParameter;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsage;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Path\ElementTypeParameter;
@@ -52,7 +53,7 @@ final class GetUsageController extends AbstractApiController
     }
 
     /**
-     * @throws ForbiddenException|UserNotFoundException|NotFoundException
+     * @throws ForbiddenException|UserNotFoundException|NotFoundException|InvalidArgumentException
      */
     #[Route(
         '/elements/usage/{elementType}/{id}',
@@ -70,7 +71,7 @@ final class GetUsageController extends AbstractApiController
     #[IdParameter]
     #[ElementTypeParameter]
     #[PageParameter]
-    #[PageSizeParameter]
+    #[PageSizeParameter(50, UsageParameter::MAX_PAGE_SIZE)]
     #[SortOrderParameter]
     #[SortByParameter(['id', 'path', 'type'])]
     #[SuccessResponse(
@@ -81,6 +82,7 @@ final class GetUsageController extends AbstractApiController
         HttpResponseCodes::FORBIDDEN,
         HttpResponseCodes::NOT_FOUND,
         HttpResponseCodes::UNAUTHORIZED,
+        HttpResponseCodes::UNPROCESSABLE_CONTENT,
     ])]
     public function getUsageAction(
         int $id,

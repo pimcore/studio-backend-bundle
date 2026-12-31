@@ -56,6 +56,8 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
 {
     use ElementProviderTrait;
 
+    private const int MIN_SCAN_BATCH_SIZE = 100;
+
     public function __construct(
         private EventDispatcherInterface $eventDispatcher,
         private ServiceResolverInterface $serviceResolver,
@@ -195,35 +197,9 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
             $elementId
         );
 
-        $hydratedUsageItems = [];
-        $hasHidden = false;
-        $limit = $usageParameter->getPageSize();
-        $queryLimit = $limit;
         $total = $element->getDependencies()->getRequiredByTotalCount();
-        $queryOffset = $this->getOffset($limit, $usageParameter->getPage());
 
-        while (
-            $this->continueCollectingUsageItems(
-                $hydratedUsageItems,
-                $limit,
-                $queryOffset,
-                $total
-            )
-        ) {
-            $elements = $element->getDependencies()
-                ->getRequiredByWithPath(
-                    $queryOffset,
-                    $queryLimit,
-                    $usageParameter->getSortBy(),
-                    $usageParameter->getSortOrder()
-                );
-
-            [$hydratedUsageItems, $currentHasHiddenValue] = $this->processElementUsage($elements);
-            $hasHidden = $hasHidden || $currentHasHiddenValue;
-
-            $queryOffset += count($elements);
-            $queryLimit = $limit - count($hydratedUsageItems);
-        }
+        [$hydratedUsageItems, $hasHidden] = $this->collectUsageItems($element, $usageParameter, $total);
 
         $hydratedUsageCollection = $this->elementUsageHydrator->hydrateUsage(
             $hydratedUsageItems,
@@ -240,51 +216,79 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
     }
 
     /**
-     * @param array<ElementInterface> $elements
+     * Pages over the usages the user may list: the dependency rows are scanned from the start in batches,
+     * the visible ones of the previous pages are skipped and the next page is filled with visible ones.
+     * Paging over the raw rows would repeat or skip items as soon as some of them are filtered out.
      *
      * @return array{array<ElementUsageItem>, bool}
      */
-    private function processElementUsage(array $elements): array
-    {
-        $hydratedUsageItems = [];
+    private function collectUsageItems(
+        ElementInterface $element,
+        UsageParameter $usageParameter,
+        int $total
+    ): array {
+        $limit = $usageParameter->getPageSize();
+        $visibleToSkip = ($usageParameter->getPage() - 1) * $limit;
+        $batchSize = max($limit, self::MIN_SCAN_BATCH_SIZE);
+        $items = [];
         $hasHidden = false;
+        $offset = 0;
 
-        foreach ($elements as $el) {
-            $item = $this->getElement(
-                $this->serviceResolver,
-                $el['type'],
-                $el['id']
+        while (count($items) < $limit && $offset < $total) {
+            $rows = $element->getDependencies()->getRequiredByWithPath(
+                $offset,
+                $batchSize,
+                $usageParameter->getSortBy(),
+                $usageParameter->getSortOrder()
             );
 
-            if ($item->isAllowed('list')) {
-                $hydratedUsageItem = $this->elementUsageHydrator->hydrateUsageItem($item);
+            // The total counts dependency rows without an existing source too, they are never returned.
+            if ($rows === []) {
+                break;
+            }
 
-                $this->eventDispatcher->dispatch(
-                    new ElementUsageItemEvent($hydratedUsageItem),
-                    ElementUsageItemEvent::EVENT_NAME
-                );
+            $offset += count($rows);
 
-                $hydratedUsageItems[] = $hydratedUsageItem;
-            } else {
-                $hasHidden = true;
+            foreach ($rows as $row) {
+                $usedBy = $this->getElement($this->serviceResolver, $row['type'], $row['id']);
+
+                if (!$usedBy->isAllowed('list')) {
+                    $hasHidden = true;
+
+                    continue;
+                }
+
+                if ($visibleToSkip > 0) {
+                    $visibleToSkip--;
+
+                    continue;
+                }
+
+                $items[] = $this->hydrateUsageItem($usedBy);
+
+                if (count($items) === $limit) {
+                    break 2;
+                }
+            }
+
+            if (count($rows) < $batchSize) {
+                break;
             }
         }
 
-        return [$hydratedUsageItems, $hasHidden];
+        return [$items, $hasHidden];
     }
 
-    private function continueCollectingUsageItems(
-        array $collectedItems,
-        int $maxItemsToCollect,
-        int $currentOffset,
-        int $totalDependencies
-    ): bool {
-        return count($collectedItems) < $maxItemsToCollect && $currentOffset < $totalDependencies;
-    }
-
-    private function getOffset(int $limit, int $page): int
+    private function hydrateUsageItem(ElementInterface $element): ElementUsageItem
     {
-        return ($page - 1) * $limit;
+        $hydratedUsageItem = $this->elementUsageHydrator->hydrateUsageItem($element);
+
+        $this->eventDispatcher->dispatch(
+            new ElementUsageItemEvent($hydratedUsageItem),
+            ElementUsageItemEvent::EVENT_NAME
+        );
+
+        return $hydratedUsageItem;
     }
 
     /**
