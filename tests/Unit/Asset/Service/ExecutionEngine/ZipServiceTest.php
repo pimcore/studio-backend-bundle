@@ -14,7 +14,10 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Asset\Service\ExecutionEngine;
 
 use Codeception\Test\Unit;
+use League\Flysystem\FilesystemOperator;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Agent\JobExecutionAgentInterface;
+use Pimcore\Bundle\GenericExecutionEngineBundle\Entity\JobRun;
+use Pimcore\Bundle\GenericExecutionEngineBundle\Model\Job;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipService;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\UploadServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataIndex\Grid\GridSearchInterface;
@@ -23,7 +26,9 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Model\Asset;
+use Pimcore\Model\UserInterface;
 use ReflectionMethod;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use ZipArchive;
 
 /**
@@ -155,6 +160,40 @@ final class ZipServiceTest extends Unit
         $service->addFile($archive, $asset);
     }
 
+    public function testUploadZipAssetsUsesUniqueArchiveIdForUploadsToTheSameParentInTheSameSecond(): void
+    {
+        $jobs = [];
+        $writtenFolders = [];
+        $storage = $this->makeEmpty(FilesystemOperator::class, [
+            'createDirectory' => static function (string $folder) use (&$writtenFolders): void {
+                $writtenFolders[] = $folder;
+            },
+        ]);
+        $agent = $this->makeEmpty(JobExecutionAgentInterface::class, [
+            'startJobExecution' => function (Job $job) use (&$jobs): JobRun {
+                $jobs[] = $job;
+
+                return $this->makeEmpty(JobRun::class, ['getId' => 1]);
+            },
+        ]);
+        $service = $this->createService($agent, $this->makeEmpty(StorageServiceInterface::class, [
+            'getTempStorage' => $storage,
+        ]));
+        $user = $this->makeEmpty(UserInterface::class, ['getId' => 1]);
+
+        $service->uploadZipAssets($user, $this->createUploadedZip(), 429);
+        $service->uploadZipAssets($user, $this->createUploadedZip(), 429);
+
+        $this->assertCount(2, $jobs);
+        $firstId = $jobs[0]->getSelectedElements()[0]->getType();
+        $secondId = $jobs[1]->getSelectedElements()[0]->getType();
+
+        $this->assertNotSame($firstId, $secondId);
+        $this->assertMatchesRegularExpression('/^429-[0-9a-f]{32}$/', $firstId);
+        $this->assertMatchesRegularExpression('/^429-[0-9a-f]{32}$/', $secondId);
+        $this->assertSame(['upload-zip-' . $firstId, 'upload-zip-' . $secondId], $writtenFolders);
+    }
+
     public function testResolveCommonBasePathSingleFolder(): void
     {
         $result = $this->invokeResolveCommonBasePath(['/photos/vacation']);
@@ -203,13 +242,24 @@ final class ZipServiceTest extends Unit
         return $method->invoke($service, $folderPaths);
     }
 
-    private function createService(): ZipService
+    private function createUploadedZip(): UploadedFile
     {
+        $file = tempnam(sys_get_temp_dir(), 'upload_zip_test_');
+        file_put_contents($file, 'zip content');
+        $this->tempFiles[] = $file;
+
+        return new UploadedFile($file, 'archive.zip', null, null, true);
+    }
+
+    private function createService(
+        ?JobExecutionAgentInterface $agent = null,
+        ?StorageServiceInterface $storageService = null
+    ): ZipService {
         return new ZipService(
             $this->makeEmpty(AssetSearchServiceInterface::class),
-            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $agent ?? $this->makeEmpty(JobExecutionAgentInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class),
-            $this->makeEmpty(StorageServiceInterface::class),
+            $storageService ?? $this->makeEmpty(StorageServiceInterface::class),
             $this->makeEmpty(UploadServiceInterface::class),
             $this->makeEmpty(GridSearchInterface::class),
             [],
