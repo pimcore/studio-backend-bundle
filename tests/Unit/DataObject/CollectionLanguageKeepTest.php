@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Cache\RuntimeCache;
 use Pimcore\Loader\ImplementationLoader\LoaderInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
@@ -52,6 +53,8 @@ use function substr;
  */
 final class CollectionLanguageKeepTest extends Unit
 {
+    private const array ALLOWED_TYPES = ['nested', 'other'];
+
     private Input $title;
 
     private Localizedfields $localizedDefinition;
@@ -65,6 +68,26 @@ final class CollectionLanguageKeepTest extends Unit
             'getFieldDefinition' => $this->title,
             'getFieldDefinitions' => ['title' => $this->title],
         ]);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (self::ALLOWED_TYPES as $type) {
+            RuntimeCache::getInstance()->offsetUnset('fieldcollection_' . $type);
+        }
+        parent::tearDown();
+    }
+
+    private function makeFieldDefinition(): Fieldcollections
+    {
+        // setAllowedTypes() drops a type that has no definition
+        foreach (self::ALLOWED_TYPES as $type) {
+            $definition = new FieldCollectionDefinition();
+            $definition->setKey($type);
+            RuntimeCache::set('fieldcollection_' . $type, $definition);
+        }
+
+        return (new Fieldcollections())->setName('items')->setAllowedTypes(self::ALLOWED_TYPES);
     }
 
     public function testAC4TheAdapterExposesTheKeepItemLanguagesMarker(): void
@@ -222,7 +245,7 @@ final class CollectionLanguageKeepTest extends Unit
 
         $result = $this->createCollectionAdapter()->getDataForSetter(
             $element,
-            (new Fieldcollections())->setName('items'),
+            $this->makeFieldDefinition(),
             'items',
             ['items' => $data],
             $this->makeEmpty(UserInterface::class, ['isAdmin' => false])
