@@ -16,12 +16,16 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Element\Service;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Agent\JobExecutionAgentInterface;
+use Pimcore\Bundle\GenericExecutionEngineBundle\Entity\JobRun;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Hydrator\ElementUsageHydratorInterface;
+use Pimcore\Bundle\StudioBackendBundle\Element\MappedParameter\ReplaceAssignmentParameter;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageService;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
@@ -33,6 +37,7 @@ use Pimcore\Model\Document\Link;
 use Pimcore\Model\Document\Page;
 use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
+use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function in_array;
 
@@ -472,18 +477,148 @@ final class ElementUsageServiceTest extends Unit
     }
 
     /**
+     * @dataProvider hiddenElementProvider
+     *
+     * @throws Exception
+     */
+    public function testReplaceJobIsNotCreatedForAHiddenSourceOrTarget(int $hiddenId): void
+    {
+        $agentCalled = false;
+        $service = $this->createService(
+            serviceResolver: $this->resolverOf([13, 14]),
+            securityService: $this->securityHiding($hiddenId),
+            jobExecutionAgent: $this->agentMarking($agentCalled),
+        );
+
+        try {
+            $service->createReplaceUsageJobRun('object', 14, $this->replaceParameter(13));
+            $this->fail('A hidden element must not be accepted');
+        } catch (ForbiddenException) {
+            $this->assertFalse($agentCalled);
+        }
+    }
+
+    public static function hiddenElementProvider(): array
+    {
+        return ['hidden source' => [14], 'hidden target' => [13]];
+    }
+
+    /**
+     * @dataProvider missingElementProvider
+     *
+     * @throws Exception
+     */
+    public function testReplaceJobIsNotCreatedForAMissingSourceOrTarget(array $existing): void
+    {
+        $agentCalled = false;
+        $service = $this->createService(
+            serviceResolver: $this->resolverOf($existing),
+            securityService: $this->securityHiding(0),
+            jobExecutionAgent: $this->agentMarking($agentCalled),
+        );
+
+        try {
+            $service->createReplaceUsageJobRun('object', 14, $this->replaceParameter(13));
+            $this->fail('A missing element must not be accepted');
+        } catch (NotFoundException) {
+            $this->assertFalse($agentCalled);
+        }
+    }
+
+    public static function missingElementProvider(): array
+    {
+        return ['missing source' => [[13]], 'missing target' => [[14]]];
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testReplaceJobChecksTheViewPermissionOfSourceAndTarget(): void
+    {
+        $checked = [];
+        $service = $this->createService(
+            serviceResolver: $this->resolverOf([13, 14]),
+            securityService: $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => new User(),
+                'hasElementPermission' => static function (
+                    ElementInterface $element,
+                    UserInterface $user,
+                    string $permission
+                ) use (&$checked): void {
+                    $checked[] = [$element->getId(), $permission];
+                },
+            ]),
+            jobExecutionAgent: $this->makeEmpty(JobExecutionAgentInterface::class, [
+                'startJobExecution' => $this->makeEmpty(JobRun::class, ['getId' => 77]),
+            ]),
+        );
+
+        $this->assertSame(77, $service->createReplaceUsageJobRun('object', 14, $this->replaceParameter(13)));
+        $this->assertSame([[14, 'view'], [13, 'view']], $checked);
+    }
+
+    private function replaceParameter(int $targetId): ReplaceAssignmentParameter
+    {
+        return new ReplaceAssignmentParameter('object', $targetId, []);
+    }
+
+    /**
+     * @param int[] $existing
+     *
+     * @throws Exception
+     */
+    private function resolverOf(array $existing): ServiceResolverInterface
+    {
+        return $this->makeEmpty(ServiceResolverInterface::class, [
+            'getElementById' => fn (string $type, int $id): ?ElementInterface => in_array($id, $existing, true)
+                ? $this->makeObject($id)
+                : null,
+        ]);
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function securityHiding(int $hiddenId): SecurityServiceInterface
+    {
+        return $this->makeEmpty(SecurityServiceInterface::class, [
+            'getCurrentUser' => new User(),
+            'hasElementPermission' => static function (ElementInterface $element) use ($hiddenId): void {
+                if ($element->getId() === $hiddenId) {
+                    throw new ForbiddenException('You dont have view permission');
+                }
+            },
+        ]);
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function agentMarking(bool &$called): JobExecutionAgentInterface
+    {
+        return $this->makeEmpty(JobExecutionAgentInterface::class, [
+            'startJobExecution' => static function () use (&$called): void {
+                $called = true;
+            },
+        ]);
+    }
+
+    /**
      * @throws Exception
      */
     private function createService(
         ?AssetServiceResolverInterface $assetServiceResolver = null,
         ?DataObjectServiceResolverInterface $dataObjectServiceResolver = null,
+        ?ServiceResolverInterface $serviceResolver = null,
+        ?SecurityServiceInterface $securityService = null,
+        ?JobExecutionAgentInterface $jobExecutionAgent = null,
     ): ElementUsageService {
         return new ElementUsageService(
             $this->makeEmpty(EventDispatcherInterface::class),
-            $this->makeEmpty(ServiceResolverInterface::class),
+            $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
             $this->makeEmpty(ElementUsageHydratorInterface::class),
-            $this->makeEmpty(SecurityServiceInterface::class),
-            $this->makeEmpty(JobExecutionAgentInterface::class),
+            $securityService ?? $this->makeEmpty(SecurityServiceInterface::class),
+            $jobExecutionAgent ?? $this->makeEmpty(JobExecutionAgentInterface::class),
             $assetServiceResolver ?? $this->makeEmpty(AssetServiceResolverInterface::class),
             $this->makeEmpty(DocumentServiceResolverInterface::class),
             $dataObjectServiceResolver ?? $this->makeEmpty(DataObjectServiceResolverInterface::class),

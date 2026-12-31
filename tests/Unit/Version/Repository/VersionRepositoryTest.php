@@ -192,6 +192,88 @@ final class VersionRepositoryTest extends Unit
         $repository->getElementFromVersion($version, $user);
     }
 
+    public function testElementFromAnotherUsersAutoSaveIsDeniedBeforeAnyElementIsLoaded(): void
+    {
+        $element = $this->createMock(Concrete::class);
+        $version = $this->createVersionWithData($element)->setAutoSave(true);
+        $this->setVersionUserId($version, 99);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->expects($this->never())->method('hasElementModulePermission');
+        $securityService->expects($this->never())->method('hasElementPermission');
+
+        $repository = new VersionRepository(
+            $securityService,
+            $this->createMock(VersionResolverInterface::class),
+            $this->mcpCallContext,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $repository->getElementFromVersion($version, $this->userWithId(7));
+    }
+
+    public function testElementFromAnAutoSaveWithoutAUserIsDenied(): void
+    {
+        $version = $this->createVersionWithData($this->createMock(Concrete::class))->setAutoSave(true);
+
+        $repository = new VersionRepository(
+            $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(VersionResolverInterface::class),
+            $this->mcpCallContext,
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $repository->getElementFromVersion($version, $this->userWithId(7));
+    }
+
+    public function testElementFromTheUsersOwnAutoSaveIsReturned(): void
+    {
+        $element = $this->createMock(Concrete::class);
+        $version = $this->createVersionWithData($element)->setAutoSave(true);
+        $this->setVersionUserId($version, 7);
+
+        $securityService = $this->createMock(SecurityServiceInterface::class);
+        $securityService->expects($this->once())->method('hasElementPermission')
+            ->with($element, $this->anything(), ElementPermissions::VERSIONS_PERMISSION);
+
+        $repository = new VersionRepository(
+            $securityService,
+            $this->createMock(VersionResolverInterface::class),
+            $this->mcpCallContext,
+        );
+
+        $this->assertSame($element, $repository->getElementFromVersion($version, $this->userWithId(7)));
+    }
+
+    public function testElementFromAnotherUsersRegularVersionIsStillReturned(): void
+    {
+        $element = $this->createMock(Concrete::class);
+        $version = $this->createVersionWithData($element)->setAutoSave(false);
+        $this->setVersionUserId($version, 99);
+
+        $repository = new VersionRepository(
+            $this->createMock(SecurityServiceInterface::class),
+            $this->createMock(VersionResolverInterface::class),
+            $this->mcpCallContext,
+        );
+
+        $this->assertSame($element, $repository->getElementFromVersion($version, $this->userWithId(7)));
+    }
+
+    private function userWithId(int $id): UserInterface
+    {
+        $user = $this->createMock(UserInterface::class);
+        $user->method('getId')->willReturn($id);
+
+        return $user;
+    }
+
+    private function setVersionUserId(Version $version, int $userId): void
+    {
+        // setUserId() would load the user from the database, so write the property directly
+        (new ReflectionClass(Version::class))->getProperty('userId')->setValue($version, $userId);
+    }
+
     /**
      * Version is final and its constructor needs the kernel: build it without the constructor.
      */

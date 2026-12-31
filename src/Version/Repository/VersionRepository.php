@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Version\Repository;
 
 use Closure;
+use Error;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\Version\VersionResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
@@ -106,6 +107,11 @@ final readonly class VersionRepository implements VersionRepositoryInterface
         Version $version,
         UserInterface $user
     ): ElementInterface {
+        // an auto-save draft belongs to its user: the version list hides it from everyone else, so does access by id
+        if ($version->isAutoSave() && $this->getOwnerId($version) !== $user->getId()) {
+            throw new ForbiddenException('You are not allowed to access this version');
+        }
+
         $element = $version->getData();
         $this->securityService->hasElementModulePermission($element, $user);
         $this->securityService->hasElementPermission(
@@ -115,6 +121,18 @@ final readonly class VersionRepository implements VersionRepositoryInterface
         );
 
         return $element;
+    }
+
+    /**
+     * The core leaves the user of a version unset when it has none (saved without a user) or the user is gone.
+     */
+    private function getOwnerId(Version $version): ?int
+    {
+        try {
+            return $version->getUserId();
+        } catch (Error) {
+            return null;
+        }
     }
 
     /**

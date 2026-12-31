@@ -216,9 +216,51 @@ final class ElementPlacementPermissionServiceTest extends Unit
         $this->check(Concrete::class, ['parentId' => self::NEW_PARENT_ID, 'index' => 1], ['settings']);
     }
 
-    private function check(string $class, array $data, array $denied = []): void
+    /**
+     * @dataProvider lockedDataProvider
+     */
+    public function testLockedElementIsNeitherRenamedNorMoved(string $class, array $data): void
     {
-        $element = $this->element($class, 2);
+        $this->expectException(ForbiddenException::class);
+        $this->expectExceptionMessage('Element 2 is locked');
+
+        $this->check($class, $data, locked: true);
+    }
+
+    public static function lockedDataProvider(): iterable
+    {
+        foreach (self::elementProvider() as $name => [$class]) {
+            yield $name . ' renamed' => [$class, ['key' => 'other']];
+            yield $name . ' moved' => [$class, ['parentId' => self::NEW_PARENT_ID]];
+            // unlocking and moving in one request does not get around the check, it runs before the patch
+            yield $name . ' unlocked and moved' => [$class, ['locked' => false, 'parentId' => self::NEW_PARENT_ID]];
+        }
+    }
+
+    /**
+     * @dataProvider elementProvider
+     */
+    public function testLockedElementMayBeChangedWithoutRenameOrMove(string $class): void
+    {
+        $this->check($class, ['key' => self::KEY, 'parentId' => self::PARENT_ID, 'locked' => false], locked: true);
+
+        $this->assertSame([[2, 'settings']], $this->checks);
+    }
+
+    /**
+     * The missing permission is reported first, a user who may not rename is not told about the lock.
+     */
+    public function testMissingPermissionIsReportedBeforeTheLock(): void
+    {
+        $this->expectException(ForbiddenException::class);
+        $this->expectExceptionMessage('denied');
+
+        $this->check(Page::class, ['key' => 'other'], ['rename'], true);
+    }
+
+    private function check(string $class, array $data, array $denied = [], bool $locked = false): void
+    {
+        $element = $this->element($class, 2, $locked);
         $parent = $this->element($class, self::NEW_PARENT_ID);
 
         $securityService = $this->makeEmpty(SecurityServiceInterface::class, [
@@ -241,10 +283,11 @@ final class ElementPlacementPermissionServiceTest extends Unit
             ->checkPlacementPermissions($element, $data, $this->makeEmpty(UserInterface::class));
     }
 
-    private function element(string $class, int $id): ElementInterface
+    private function element(string $class, int $id, bool $locked = false): ElementInterface
     {
         return $this->makeEmpty($class, [
             'getId' => $id,
+            'isLocked' => $locked,
             'getParentId' => self::PARENT_ID,
             'getKey' => self::KEY,
         ]);

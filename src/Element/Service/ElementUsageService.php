@@ -85,6 +85,16 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
             throw new InvalidArgumentException('Source and target element cannot be the same.');
         }
 
+        // the job walks the dependants of the source and rewrites them to the target: both must be viewable
+        $user = $this->securityService->getCurrentUser();
+        foreach ([$elementId, $targetId] as $id) {
+            $this->securityService->hasElementPermission(
+                $this->getElement($this->serviceResolver, $elementType, $id),
+                $user,
+                ElementPermissions::VIEW_PERMISSION
+            );
+        }
+
         $elements  = $replaceAssignmentParameter->getElements();
 
         return $this->executeReplaceUsageJobRun(

@@ -24,6 +24,7 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\UserInterface;
 use function array_intersect_key;
 use function array_key_exists;
+use function sprintf;
 
 /**
  * @internal
@@ -59,6 +60,7 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
 
         if (isset($data[self::KEY]) && (string) $data[self::KEY] !== (string) $element->getKey()) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::RENAME_PERMISSION);
+            $this->checkNotLocked($element);
         }
 
         if (!isset($data[self::PARENT_ID]) || (int) $data[self::PARENT_ID] === $element->getParentId()) {
@@ -66,6 +68,7 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
         }
 
         $this->checkMovePermission($element, $user);
+        $this->checkNotLocked($element);
 
         $parent = $this->getElement(
             $this->serviceResolver,
@@ -88,6 +91,20 @@ final readonly class ElementPlacementPermissionService implements ElementPlaceme
 
         if ($setsPosition || array_key_exists(self::LOCKED, $data)) {
             $this->securityService->hasElementPermission($element, $user, ElementPermissions::SETTINGS_PERMISSION);
+        }
+    }
+
+    /**
+     * A locked element (its own flag or one inherited from a parent) is neither renamed nor moved, the same rule as
+     * for a delete. It is unlocked first, which has its own permission check. The check runs before the patch is
+     * applied, so `locked: false` and a new parent or key in one request are refused too.
+     *
+     * @throws ForbiddenException
+     */
+    private function checkNotLocked(ElementInterface $element): void
+    {
+        if ($element->isLocked()) {
+            throw new ForbiddenException(sprintf('Element %s is locked', $element->getId()));
         }
     }
 

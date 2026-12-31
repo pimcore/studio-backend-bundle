@@ -20,6 +20,8 @@ use Pimcore\Bundle\StudioBackendBundle\Element\Schema\EditLock;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\RequestTrait;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ValidateElementTypeTrait;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -69,7 +71,7 @@ final readonly class EditLockService implements EditLockServiceInterface
     {
         $sessionId = $this->getCurrentSession($this->requestStack)->getId();
         $this->validateStudioTypes($elementType);
-        $this->checkElementAccess($id, $elementType);
+        $this->checkElementWriteAccess($id, $elementType);
         $elementType = $this->getCoreElementType($elementType);
         $this->editLockResolver->lock($id, $elementType, $sessionId);
     }
@@ -80,6 +82,26 @@ final readonly class EditLockService implements EditLockServiceInterface
         $this->checkElementAccess($id, $elementType);
         $elementType = $this->getCoreElementType($elementType);
         $this->editLockResolver->unlock($id, $elementType);
+    }
+
+    /**
+     * Setting an edit lock keeps other users out of the element, so it needs the right to change it: save, and
+     * publish for assets (they have no save permission).
+     *
+     * @throws NotFoundException|ForbiddenException
+     */
+    private function checkElementWriteAccess(int $id, string $elementType): void
+    {
+        $user = $this->securityService->getCurrentUser();
+        $element = $this->elementService->getAllowedElementById($elementType, $id, $user);
+
+        $this->securityService->hasElementPermission(
+            $element,
+            $user,
+            $elementType === ElementTypes::TYPE_ASSET
+                ? ElementPermissions::PUBLISH_PERMISSION
+                : ElementPermissions::SAVE_PERMISSION
+        );
     }
 
     /**
