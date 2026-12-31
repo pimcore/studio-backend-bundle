@@ -35,3 +35,7 @@ services:
 
   Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingRepositoryInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingRepository
+
+  # copied by bin/console pimcore:config:copy-to-settings-store; argument set and, on a
+  # pimcore/pimcore without that command, removed in PimcoreStudioBackendExtension
+  Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingsStoreCopyProvider: ~
