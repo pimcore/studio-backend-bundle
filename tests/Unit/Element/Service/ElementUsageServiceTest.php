@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Element\Service;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\GenericExecutionEngineBundle\Agent\JobExecutionAgentInterface;
+use Pimcore\Bundle\GenericExecutionEngineBundle\Entity\JobRun;
 use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Document\DocumentServiceResolverInterface;
@@ -38,7 +39,6 @@ use Pimcore\Model\Element\ElementInterface;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
-use Throwable;
 use function in_array;
 
 /**
@@ -548,14 +548,12 @@ final class ElementUsageServiceTest extends Unit
                     $checked[] = [$element->getId(), $permission];
                 },
             ]),
+            jobExecutionAgent: $this->makeEmpty(JobExecutionAgentInterface::class, [
+                'startJobExecution' => $this->makeEmpty(JobRun::class, ['getId' => 77]),
+            ]),
         );
 
-        // the job itself needs the execution engine: the checks have passed once it is asked for the job
-        try {
-            $service->createReplaceUsageJobRun('object', 14, $this->replaceParameter(13));
-        } catch (Throwable) {
-        }
-
+        $this->assertSame(77, $service->createReplaceUsageJobRun('object', 14, $this->replaceParameter(13)));
         $this->assertSame([[14, 'view'], [13, 'view']], $checked);
     }
 
