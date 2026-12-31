@@ -15,7 +15,6 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\User\Service;
 
 use Codeception\Test\Unit;
 use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Document\Repository\SiteRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
@@ -23,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\SendMailException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SettingsProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Messenger\ResetPasswordMailMessage;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\ResetPassword;
 use Pimcore\Bundle\StudioBackendBundle\User\Service\MailServiceInterface;
@@ -30,12 +30,12 @@ use Pimcore\Bundle\StudioBackendBundle\User\Service\UserLoginService;
 use Pimcore\Model\Site;
 use Pimcore\Model\User;
 use Pimcore\Model\UserInterface;
-use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionNamedType;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
 use function strlen;
@@ -45,17 +45,23 @@ use function strlen;
  */
 final class UserLoginServiceTest extends Unit
 {
+    /**
+     * @var list<object>
+     */
+    private array $dispatched = [];
+
     public function testResetPasswordAcceptsMixedCaseScheme(): void
     {
         $service = $this->createService(
             mainDomain: 'mysite.com',
             sites: [],
-            userExists: true,
         );
 
         $resetPassword = new ResetPassword('testuser', 'HTTPS://mysite.com/reset-password/');
 
         $service->resetPassword($resetPassword);
+
+        $this->assertCount(1, $this->dispatched);
     }
 
     public function testServiceDoesNotDependOnTheCurrentRequest(): void
@@ -94,12 +100,13 @@ final class UserLoginServiceTest extends Unit
         $service = $this->createService(
             mainDomain: 'mysite.com',
             sites: [],
-            userExists: true,
         );
 
         $resetPassword = new ResetPassword('testuser', 'https://mysite.com/reset-password/');
 
         $service->resetPassword($resetPassword);
+
+        $this->assertCount(1, $this->dispatched);
     }
 
     public function testResetPasswordAcceptsSiteMainDomain(): void
@@ -111,12 +118,13 @@ final class UserLoginServiceTest extends Unit
         $service = $this->createService(
             mainDomain: 'admin.example.com',
             sites: [$site],
-            userExists: true,
         );
 
         $resetPassword = new ResetPassword('testuser', 'https://shop.example.com/reset-password/');
 
         $service->resetPassword($resetPassword);
+
+        $this->assertCount(1, $this->dispatched);
     }
 
     public function testResetPasswordAcceptsSiteAliasDomain(): void
@@ -128,12 +136,13 @@ final class UserLoginServiceTest extends Unit
         $service = $this->createService(
             mainDomain: 'admin.example.com',
             sites: [$site],
-            userExists: true,
         );
 
         $resetPassword = new ResetPassword('testuser', 'https://store.example.com/reset-password/');
 
         $service->resetPassword($resetPassword);
+
+        $this->assertCount(1, $this->dispatched);
     }
 
     public function testResetPasswordRejectsUnregisteredDomain(): void
@@ -254,45 +263,49 @@ final class UserLoginServiceTest extends Unit
         }
     }
 
-    public function testResetPasswordLogsTheCauseOfAFailedMail(): void
+    public function testResetPasswordQueuesAMessageWithoutAToken(): void
     {
-        $user = new User();
-        $user->setName('testuser');
-        $user->setEmail('test@example.com');
-        $user->setActive(true);
-        $user->setPassword('hashed-password');
+        $service = $this->createService(mainDomain: 'mysite.com', sites: []);
 
-        $exception = new SendMailException(new RuntimeException('SMTP connection refused'));
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('error')->with(
-            'Error sending password recovery email',
-            ['error' => 'SMTP connection refused']
-        );
-
-        $service = new UserLoginService(
-            $this->makeEmpty(AuthenticationResolverInterface::class, [
-                'generateTokenByUser' => 'test-token-123',
-            ]),
-            $this->makeEmpty(MailServiceInterface::class, [
-                'sendResetPasswordMail' => static fn () => throw $exception,
-            ]),
-            $logger,
-            $this->makeEmpty(UrlGeneratorInterface::class),
-            $this->makeEmpty(UserRepositoryInterface::class),
-            $this->makeEmpty(UserResolverInterface::class, [
-                'getByName' => $user,
-            ]),
-            $this->makeEmpty(SecurityServiceInterface::class),
-            $this->makeEmpty(SettingsProviderInterface::class, [
-                'getSettings' => ['main_domain' => 'mysite.com'],
-            ]),
-            $this->makeEmpty(SiteRepositoryInterface::class, [
-                'listSites' => [],
-            ]),
-        );
-
-        $this->expectExceptionObject($exception);
         $service->resetPassword(new ResetPassword('testuser', 'https://mysite.com/reset-password/'));
+
+        $this->assertCount(1, $this->dispatched);
+        $message = $this->dispatched[0];
+        $this->assertInstanceOf(ResetPasswordMailMessage::class, $message);
+        $this->assertSame('testuser', $message->getUsername());
+        $this->assertSame('https://mysite.com/reset-password/', $message->getResetPasswordUrl());
+        $properties = array_map(
+            static fn ($property): string => $property->getName(),
+            (new ReflectionClass($message))->getProperties()
+        );
+        $this->assertSame(['username', 'resetPasswordUrl'], $properties, 'The message must carry no token.');
+    }
+
+    /**
+     * The service never looks the account up: every username gets the same work and the same answer.
+     */
+    public function testResetPasswordAnswersTheSameForEveryUsername(): void
+    {
+        $service = $this->createService(mainDomain: 'mysite.com', sites: []);
+
+        foreach (['existing', 'unknown-user', 'inactive-user', 'no-email-user', ''] as $username) {
+            $service->resetPassword(new ResetPassword($username, 'https://mysite.com/reset-password/'));
+        }
+
+        $this->assertCount(5, $this->dispatched);
+    }
+
+    public function testResetPasswordQueuesNothingForARejectedUrl(): void
+    {
+        $service = $this->createService(mainDomain: 'mysite.com', sites: []);
+
+        try {
+            $service->resetPassword(new ResetPassword('testuser', 'https://unknown.com/capture'));
+            $this->fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException) {
+        }
+
+        $this->assertSame([], $this->dispatched);
     }
 
     public function testResetPasswordRejectsWhenNoDomainConfig(): void
@@ -317,12 +330,13 @@ final class UserLoginServiceTest extends Unit
         $service = $this->createService(
             mainDomain: 'localhost:8080',
             sites: [],
-            userExists: true,
         );
 
         $resetPassword = new ResetPassword('testuser', 'http://localhost:8080/pimcore-studio/reset-password/');
 
         $service->resetPassword($resetPassword);
+
+        $this->assertCount(1, $this->dispatched);
     }
 
     public function testResetPasswordRejectsOtherHostWhenMainDomainHasPort(): void
@@ -330,7 +344,6 @@ final class UserLoginServiceTest extends Unit
         $service = $this->createService(
             mainDomain: 'mysite.com:8443',
             sites: [],
-            userExists: true,
         );
 
         $this->expectException(InvalidArgumentException::class);
@@ -343,12 +356,13 @@ final class UserLoginServiceTest extends Unit
         $service = $this->createService(
             mainDomain: 'localhost',
             sites: [],
-            userExists: true,
         );
 
         $resetPassword = new ResetPassword('testuser', 'http://localhost/pimcore-studio/reset-password/');
 
         $service->resetPassword($resetPassword);
+
+        $this->assertCount(1, $this->dispatched);
     }
 
     public function testNoLoginLinkForAServiceUser(): void
@@ -648,7 +662,7 @@ final class UserLoginServiceTest extends Unit
                     $sentUrls[] = $invitationUrl;
                 },
             ]),
-            $this->makeEmpty(LoggerInterface::class),
+            $this->createBus(),
             $this->makeEmpty(UrlGeneratorInterface::class, [
                 'generate' => 'https://' . $requestHost . ':8443/cms/pimcore-studio/api/login/token',
                 'getContext' => new RequestContext('/cms', 'POST', $requestHost, 'https', 80, 8443),
@@ -659,7 +673,6 @@ final class UserLoginServiceTest extends Unit
                     $calls[] = 'updateUser:' . $saved->getPassword();
                 },
             ]),
-            $this->makeEmpty(UserResolverInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $this->makeEmpty(UserInterface::class, [
                     'isAdmin' => $currentUserIsAdmin,
@@ -692,7 +705,7 @@ final class UserLoginServiceTest extends Unit
                 'generateTokenByUser' => 'test-token-123',
             ]),
             $this->makeEmpty(MailServiceInterface::class),
-            $this->makeEmpty(LoggerInterface::class),
+            $this->createBus(),
             $this->makeEmpty(UrlGeneratorInterface::class, [
                 'generate' => 'https://mysite.com:8443/cms/pimcore-studio/api/login/token',
                 'getContext' => new RequestContext('/cms'),
@@ -700,7 +713,6 @@ final class UserLoginServiceTest extends Unit
             $this->makeEmpty(UserRepositoryInterface::class, [
                 'getPersonById' => $targetUser,
             ]),
-            $this->makeEmpty(UserResolverInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class, [
                 'getCurrentUser' => $currentUser,
             ]),
@@ -709,32 +721,30 @@ final class UserLoginServiceTest extends Unit
         );
     }
 
+    private function createBus(): MessageBusInterface
+    {
+        return $this->makeEmpty(MessageBusInterface::class, [
+            'dispatch' => function (object $message): Envelope {
+                $this->dispatched[] = $message;
+
+                return new Envelope($message);
+            },
+        ]);
+    }
+
     private function createService(
         string $mainDomain,
         array $sites,
-        bool $userExists = false,
         ?UserRepositoryInterface $userRepository = null,
     ): UserLoginService {
-        $user = null;
-        if ($userExists) {
-            $user = new User();
-            $user->setName('testuser');
-            $user->setEmail('test@example.com');
-            $user->setActive(true);
-            $user->setPassword('hashed-password');
-        }
-
         return new UserLoginService(
             $this->makeEmpty(AuthenticationResolverInterface::class, [
                 'generateTokenByUser' => 'test-token-123',
             ]),
             $this->makeEmpty(MailServiceInterface::class),
-            $this->makeEmpty(LoggerInterface::class),
+            $this->createBus(),
             $this->makeEmpty(UrlGeneratorInterface::class),
             $userRepository ?? $this->makeEmpty(UserRepositoryInterface::class),
-            $this->makeEmpty(UserResolverInterface::class, [
-                'getByName' => $user,
-            ]),
             $this->makeEmpty(SecurityServiceInterface::class),
             $this->makeEmpty(SettingsProviderInterface::class, [
                 'getSettings' => ['main_domain' => $mainDomain],

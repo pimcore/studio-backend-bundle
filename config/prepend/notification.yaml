@@ -4,3 +4,6 @@ framework:
     messenger:
         routing:
             Pimcore\Bundle\StudioBackendBundle\Notification\Dispatch\Channel\Messenger\SendNotificationEmailMessage: pimcore_core
+            # The reset mail looks the user up and sends from the worker, so the anonymous request answers
+            # every username alike and never waits for the mail server.
+            Pimcore\Bundle\StudioBackendBundle\User\Messenger\ResetPasswordMailMessage: pimcore_core

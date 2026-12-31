@@ -26,6 +26,11 @@ The following steps are necessary during updating to newer versions.
   It is `true` for a version that is newer than the saved state of the element and is not an auto-save version, the
   version `POST /pimcore-studio/api/versions/{id}` publishes in place. `Version` (schema) has the optional constructor
   argument `draft` and `isDraft()`.
+- [Users] Changed: `POST /user/reset-password` checks the URL and queues the mail, then answers an empty `200` for
+  every username, whether the account exists, is active or has an email address. The lookup, the token and the mail run
+  in a Messenger worker (`ResetPasswordMailMessage`, routed to `pimcore_core`), so the `pimcore_core` worker must run,
+  as for the notification mails. A mail that cannot be sent is logged and no longer answers `500`
+  (`SendMailException`, `DomainConfigurationException`).
 - [Users] Changed: changing a password (`PUT /user/{id}/password`) or the email of a user (`PUT /user/{id}`, `PUT
   /user/update-profile`) discards an issued login token, so a reset or invitation link mailed before the change no
   longer logs in. Saving with the stored email keeps the token.
