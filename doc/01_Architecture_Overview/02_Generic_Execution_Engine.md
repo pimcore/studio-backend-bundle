@@ -20,6 +20,21 @@ The Studio Backend uses the Execution Engine for these operations:
 
 ### Asset ZIP Upload
 When uploading a ZIP file containing assets, the ZIP file is extracted and the assets are created in the background.
+The extraction is bound by limits, so that a small ZIP file cannot fill the temporary and the asset storage. An upload
+that exceeds a limit, or an empty ZIP file, is aborted with a message and creates no assets.
+The limits can be configured in the `config.yaml` file.
+
+```yaml
+pimcore_studio_backend:
+    asset_upload_settings:
+        # Maximum number of entries (files and folders) in the ZIP file. Default value is 10000.
+        zip_entry_limit: 10000
+        # Maximum size of all extracted files together in bytes. Default value is 10 GiB.
+        zip_size_limit: 10737418240
+        # Maximum ratio of the extracted size to the size of the ZIP file. It is checked for ZIP files that extract
+        # to more than 100 MiB. Default value is 200.
+        zip_ratio_limit: 200
+```
 
 ### Asset ZIP Download
 When downloading a multiple assets as a ZIP file, this ZIP file is created in the background and can then be downloaded once the processing is finished.

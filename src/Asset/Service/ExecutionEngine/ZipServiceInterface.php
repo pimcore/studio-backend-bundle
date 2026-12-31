@@ -61,11 +61,6 @@ interface ZipServiceInterface
      */
     public function addFile(ZipArchive $archive, Asset $asset, string $basePath = '/'): bool;
 
-    public function extractArchiveFiles(
-        ZipArchive $archive,
-        string $targetPath
-    ): array;
-
     /**
      * @throws EnvironmentException|ForbiddenException|NotFoundException
      */

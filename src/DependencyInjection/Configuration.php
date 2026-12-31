@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Util\Config\ConfigKeyMapper;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Asset\DownloadLimits;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Asset\MimeTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Asset\ResizeModes;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Asset\UploadLimits;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\Document\DocumentTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementIconTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
@@ -114,6 +115,7 @@ class Configuration implements ConfigurationInterface
         $this->addRecycleBinThreshold($rootNode);
         $this->addMercureConfiguration($rootNode);
         $this->addAssetDownloadLimits($rootNode);
+        $this->addAssetUploadLimits($rootNode);
         $this->addAssetTextSettings($rootNode);
         $this->addCsvSettings($rootNode);
         $this->addGridConfiguration($rootNode);
@@ -428,6 +430,31 @@ class Configuration implements ConfigurationInterface
                     ->integerNode(DownloadLimits::MAX_ZIP_FILE_AMOUNT->value)
                         ->info('The maximum amount of assets that can be downloaded at once.')
                         ->defaultValue(1000)
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    private function addAssetUploadLimits(ArrayNodeDefinition $node): void
+    {
+        $node->children()
+            ->arrayNode('asset_upload_settings')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->integerNode(UploadLimits::MAX_ZIP_ENTRIES->value)
+                        ->info('The maximum amount of entries a ZIP file can contain that is uploaded.')
+                        ->defaultValue(UploadLimits::MAX_ZIP_ENTRIES->defaultValue())
+                        ->min(1)
+                    ->end()
+                    ->integerNode(UploadLimits::MAX_ZIP_EXTRACTED_SIZE->value)
+                        ->info('The maximum size in bytes of all files together in an uploaded ZIP file.')
+                        ->defaultValue(UploadLimits::MAX_ZIP_EXTRACTED_SIZE->defaultValue())
+                        ->min(1)
+                    ->end()
+                    ->integerNode(UploadLimits::MAX_ZIP_COMPRESSION_RATIO->value)
+                        ->info('The maximum size ratio of extracted to compressed data of an uploaded ZIP file.')
+                        ->defaultValue(UploadLimits::MAX_ZIP_COMPRESSION_RATIO->defaultValue())
+                        ->min(1)
                     ->end()
                 ->end()
             ->end();

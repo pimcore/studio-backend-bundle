@@ -97,32 +97,6 @@ final readonly class ZipService implements ZipServiceInterface
         return true;
     }
 
-    public function extractArchiveFiles(
-        ZipArchive $archive,
-        string $targetPath
-    ): array {
-        $files = [];
-        $fileCount = $archive->count();
-        if (!$archive->extractTo($targetPath)) {
-            throw new EnvironmentException('Failed to extract zip archive.');
-        }
-
-        foreach (range(0, $fileCount - 1) as $i) {
-            $path = $this->uploadService->sanitizeFileToUpload($archive->getNameIndex($i));
-            if ($path !== null) {
-                $sourcePath = $targetPath . '/' . $path;
-                $files[] = [
-                    'name' => basename($path),
-                    'path' => $path,
-                    'sourcePath' => $sourcePath,
-                    'type' => is_dir($sourcePath) ? ElementTypes::TYPE_FOLDER : ElementTypes::TYPE_ASSET,
-                ];
-            }
-        }
-
-        return $files;
-    }
-
     /**
      * @throws EnvironmentException|ForbiddenException|NotFoundException
      */
