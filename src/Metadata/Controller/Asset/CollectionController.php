@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\OpenApi\Config\Tags;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseCodes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\UserPermissions;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -75,8 +76,8 @@ final class CollectionController extends AbstractApiController
     )]
     #[DefaultResponses([HttpResponseCodes::UNAUTHORIZED])]
     public function getAssetPredefinedMetadata(
-        ?string $subType = null,
-        ?string $group = null,
+        #[MapQueryParameter] ?string $subType = null,
+        #[MapQueryParameter] ?string $group = null,
     ): JsonResponse {
         return $this->jsonResponse(
             ['items' => $this->metadataService->getAssetPredefinedMetadata($subType, $group)]

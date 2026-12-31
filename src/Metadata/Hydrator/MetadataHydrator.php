@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Metadata\Hydrator;
 
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Schema\CustomMetadata;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Schema\PredefinedMetadata;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Service\DataResolverServiceInterface;
@@ -68,9 +69,22 @@ final readonly class MetadataHydrator implements MetadataHydratorInterface
         }
 
         return match ($type) {
-            'asset', 'document', 'object' => $this->referenceResolver->resolveData($type, (int)$data),
+            'asset', 'document', 'object' => $this->resolveReference($type, (int)$data),
             'checkbox' => (bool)$data,
             default => $data
         };
+    }
+
+    /**
+     * A default element that was deleted since the definition was saved is an empty default,
+     * it must not fail the whole list of definitions.
+     */
+    private function resolveReference(string $type, int $id): mixed
+    {
+        try {
+            return $this->referenceResolver->resolveData($type, $id);
+        } catch (NotFoundException) {
+            return null;
+        }
     }
 }

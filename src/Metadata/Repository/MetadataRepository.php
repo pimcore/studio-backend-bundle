@@ -166,7 +166,7 @@ final readonly class MetadataRepository implements MetadataRepositoryInterface
     ): array {
         $list = (new Listing())->load();
 
-        return array_filter($list, static function (Predefined $item) use ($subType, $group) {
+        return array_values(array_filter($list, static function (Predefined $item) use ($subType, $group) {
             if ($subType !== null) {
                 $itemSubType = $item->getTargetSubtype();
                 if (!empty($itemSubType) && $itemSubType !== $subType) {
@@ -182,7 +182,7 @@ final readonly class MetadataRepository implements MetadataRepositoryInterface
             }
 
             return true;
-        });
+        }));
     }
 
     /**
