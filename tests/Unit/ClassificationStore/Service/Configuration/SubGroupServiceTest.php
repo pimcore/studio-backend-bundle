@@ -17,7 +17,6 @@ use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\Configuration\SubGroupHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydrator;
@@ -35,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationRe
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LabelLanguageResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LayoutObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
 use Pimcore\Bundle\StudioBackendBundle\Filter\MappedParameter\FilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Listing\Service\FilterMapperServiceInterface;
@@ -237,7 +237,7 @@ final class SubGroupServiceTest extends Unit
         $groupTitleResolver->method('resolve')->willReturn(ResolvedLabel::none());
 
         return new GroupService(
-            $this->createMock(ConcreteObjectResolverInterface::class),
+            $this->createMock(LayoutObjectResolverInterface::class),
             $groupConfigRepository,
             $this->createMock(EventDispatcherInterface::class),
             $this->createMock(GroupHydratorInterface::class),

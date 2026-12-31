@@ -159,8 +159,25 @@ final readonly class LayoutService implements LayoutServiceInterface
         return match ($layoutId) {
             '0' => $class->getLayoutDefinitions(),
             '-1' => $this->dataObjectServiceResolver->getSuperLayoutDefinition($dataObject),
-            default => $this->customLayoutRepository->getCustomLayout($layoutId)->getLayoutDefinitions(),
+            default => $this->getCustomLayoutDefinitions($class, $layoutId),
         };
+    }
+
+    /**
+     * A custom layout belongs to one class: one of another class is answered like a missing one, since its
+     * fields do not exist on the object.
+     *
+     * @throws NotFoundException
+     */
+    private function getCustomLayoutDefinitions(ClassDefinition $class, string $layoutId): CoreLayout
+    {
+        $customLayout = $this->customLayoutRepository->getCustomLayout($layoutId);
+
+        if ((string) $customLayout->getClassId() !== (string) $class->getId()) {
+            throw new NotFoundException('Layout', $layoutId);
+        }
+
+        return $customLayout->getLayoutDefinitions();
     }
 
     private function getLayoutFromWorkflow(ElementInterface $element, UserInterface $user): ?string

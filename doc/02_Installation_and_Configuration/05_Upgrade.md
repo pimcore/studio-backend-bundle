@@ -3,6 +3,17 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2027.1.0
+- [Classification Store, Data Objects, Classes] Changed: four class and store metadata routes apply the current
+  user's rights.
+  - `GET /classification-store/layout-by-key/{keyId}/{groupId}`, `layout-by-group/{groupId}` and
+    `layout-by-collection/{collectionId}` answer `404` for an `objectId` the user may not list, like for one that does
+    not exist, and `403` for one the user may list but not view. Without an `objectId` nothing changes.
+  - `GET /class/folder/{folderId}` answers `404` for a folder the user may neither list nor view. The root folder is
+    not checked.
+  - `GET /data-objects/{id}/layout` with a custom `layoutId` that belongs to another class than the object answers `404`
+    (before, `500` or a layout of the wrong class).
+  - `GET /classification-store/config/collection` answers `403` for a user who holds none of the `classes`,
+    `classificationstore` and `objects` permissions.
 - [Classification Store] Changed: applying or importing a store configuration spills it to a `TEMPORARY` table instead
   of holding it in memory, so peak memory no longer scales with the size of the file; it needs the
   `CREATE TEMPORARY TABLES` privilege on the application's database connection, and under the `dev` environment

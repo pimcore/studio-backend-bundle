@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service;
 
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Event\GroupEvent;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Event\GroupLayoutEvent;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
@@ -40,7 +39,7 @@ use function count;
 final readonly class GroupService implements GroupServiceInterface
 {
     public function __construct(
-        private ConcreteObjectResolverInterface $concreteObjectResolver,
+        private LayoutObjectResolverInterface $layoutObjectResolver,
         private GroupConfigRepositoryInterface $groupConfigRepository,
         private EventDispatcherInterface $eventDispatcher,
         private GroupHydratorInterface $groupHydrator,
@@ -118,18 +117,9 @@ final readonly class GroupService implements GroupServiceInterface
      */
     public function getLayoutDefinition(int $groupId, LayoutParameter $layoutParameter): GroupLayout
     {
+        // the object first: a hidden one is refused before anything of the group is read
+        $object = $this->layoutObjectResolver->resolve($layoutParameter->getObjectId());
         $keys = $this->keyRelationResolver->getByGroup($groupId);
-
-        $object = null;
-        // `!== null`, not truthiness: only an omitted objectId is served without an object in
-        // context. An objectId of 0 was supplied and does not resolve, so it is still a 404.
-        if ($layoutParameter->getObjectId() !== null) {
-            $object = $this->concreteObjectResolver->getById($layoutParameter->getObjectId());
-
-            if (!$object) {
-                throw new NotFoundException('object', $layoutParameter->getObjectId());
-            }
-        }
 
         $language = $this->labelLanguageResolver->getLabelLanguage();
 

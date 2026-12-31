@@ -19,8 +19,6 @@ use OpenApi\Attributes\Schema;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\LayoutParameter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Repository\Configuration\SubGroupRepositoryInterface;
@@ -36,6 +34,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyLabels;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\KeyTitleResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LayoutObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
@@ -294,7 +293,7 @@ final class GroupServiceTest extends Unit
         $keyGroupLayoutService = new KeyGroupLayoutService(
             $serviceResolver,
             $keyRelationResolver,
-            new ConcreteObjectResolver(),
+            $this->createMock(LayoutObjectResolverInterface::class),
             $keyConfigResolver,
             $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver([]),
@@ -534,7 +533,7 @@ final class GroupServiceTest extends Unit
         $keyGroupLayoutService = new KeyGroupLayoutService(
             $serviceResolver,
             $keyRelationResolver,
-            new ConcreteObjectResolver(),
+            $this->createMock(LayoutObjectResolverInterface::class),
             $keyConfigResolver,
             $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver($labels, [], $descriptions),
@@ -683,17 +682,17 @@ final class GroupServiceTest extends Unit
     public function testAnObjectIdThatDoesNotResolveIsStillNotFound(): void
     {
         foreach ([999999, 0] as $objectId) {
-            $concreteObjectResolver = $this->createMock(ConcreteObjectResolverInterface::class);
-            $concreteObjectResolver
+            $layoutObjectResolver = $this->createMock(LayoutObjectResolverInterface::class);
+            $layoutObjectResolver
                 ->expects($this->once())
-                ->method('getById')
+                ->method('resolve')
                 ->with($objectId)
-                ->willReturn(null);
+                ->willThrowException(new NotFoundException('Object', $objectId));
 
             $service = $this->createService(
                 $this->createMock(KeyRelationResolverInterface::class),
                 $this->createMock(KeyGroupLayoutServiceInterface::class),
-                $concreteObjectResolver
+                $layoutObjectResolver
             );
 
             try {
@@ -748,17 +747,18 @@ final class GroupServiceTest extends Unit
     private function createService(
         KeyRelationResolverInterface $keyRelationResolver,
         KeyGroupLayoutServiceInterface $keyGroupLayoutService,
-        ?ConcreteObjectResolverInterface $concreteObjectResolver = null,
+        ?LayoutObjectResolverInterface $layoutObjectResolver = null,
         ?SubGroupRepositoryInterface $subGroupRepository = null,
         ?KeyTitleResolverInterface $keyTitleResolver = null,
         array $groupLabels = [],
     ): GroupService {
-        if (!$concreteObjectResolver) {
-            $concreteObjectResolver = $this->createMock(ConcreteObjectResolverInterface::class);
-            $concreteObjectResolver
-                ->method('getById')
-                ->with(self::OBJECT_ID)
-                ->willReturn($this->createMock(Concrete::class));
+        if (!$layoutObjectResolver) {
+            $layoutObjectResolver = $this->createMock(LayoutObjectResolverInterface::class);
+            $layoutObjectResolver
+                ->method('resolve')
+                ->willReturnCallback(
+                    fn (?int $objectId): ?Concrete => $objectId === null ? null : $this->createMock(Concrete::class)
+                );
         }
 
         $group = new GroupConfig();
@@ -775,7 +775,7 @@ final class GroupServiceTest extends Unit
             ->willReturn($group);
 
         return new GroupService(
-            $concreteObjectResolver,
+            $layoutObjectResolver,
             $groupConfigRepository,
             $this->createMock(EventDispatcherInterface::class),
             $this->createMock(GroupHydratorInterface::class),

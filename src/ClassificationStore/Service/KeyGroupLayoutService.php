@@ -17,12 +17,10 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\LayoutParameter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\VariantLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField;
 use Pimcore\Model\DataObject\ClassDefinition\Data\FieldDefinitionEnrichmentInterface;
@@ -52,7 +50,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
     public function __construct(
         private ServiceResolverInterface $serviceResolver,
         private KeyRelationResolverInterface $keyRelationResolver,
-        private ConcreteObjectResolver $concreteObjectResolver,
+        private LayoutObjectResolverInterface $layoutObjectResolver,
         private KeyConfigResolverInterface $keyConfigResolver,
         private DefinitionCacheResolverInterface $definitionCacheResolver,
         private ResolvedLabelProviderInterface $labelResolver,
@@ -175,16 +173,7 @@ final readonly class KeyGroupLayoutService implements KeyGroupLayoutServiceInter
         int $groupId
     ): KeyLayout {
 
-        $object = null;
-        // `!== null`, not truthiness: only an omitted objectId is served without an object in
-        // context. An objectId of 0 was supplied and does not resolve, so it is still a 404.
-        if ($layoutParameter->getObjectId() !== null) {
-            $object = $this->concreteObjectResolver->getById($layoutParameter->getObjectId());
-
-            if (!$object) {
-                throw new NotFoundException('Object', $layoutParameter->getObjectId());
-            }
-        }
+        $object = $this->layoutObjectResolver->resolve($layoutParameter->getObjectId());
 
         $key = $this->keyRelationResolver->getByGroupAndKey($groupId, $keyId);
         $definition = $this->getLayoutDefinition($key, $layoutParameter->getFieldName(), $object);
