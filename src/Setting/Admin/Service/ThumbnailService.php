@@ -18,7 +18,6 @@ use Pimcore\Bundle\StaticResolverBundle\Models\Asset\AssetResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\MappedParameter\ImageDownloadConfigParameter;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ThumbnailServiceInterface as AssetThumbnailServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Hydrator\SettingsHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Repository\SettingRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Schema\ThumbnailPaths;
@@ -83,8 +82,9 @@ final readonly class ThumbnailService implements ThumbnailServiceInterface
             $assetData->getId()
         );
 
+        // A deleted or non-image asset is shown as not set (default login screen branding).
         if (!$asset instanceof Image) {
-            throw new InvalidElementTypeException($asset->getType());
+            return null;
         }
 
         $thumbnail = $this->assetThumbnailService->getThumbnailFromConfiguration(

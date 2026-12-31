@@ -16,11 +16,15 @@ namespace Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Hydrator;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\RelatedElementData;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementDataServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidElementTypeException;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Schema\Assets;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Schema\Branding;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Schema\Settings;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Admin\Schema\UpdateSettings;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
+use Pimcore\Model\Asset\Image;
 
 /**
  * @internal
@@ -60,6 +64,9 @@ final readonly class SettingsHydrator implements SettingsHydratorInterface
         );
     }
 
+    /**
+     * @throws NotFoundException|InvalidElementTypeException
+     */
     public function dehydrate(UpdateSettings $adminSettings): array
     {
         $branding = $adminSettings->getBranding();
@@ -89,24 +96,51 @@ final readonly class SettingsHydrator implements SettingsHydratorInterface
             return null;
         }
 
+        $this->assertImageAsset($relatedElementData);
+
         return [
             'type' => $relatedElementData->getType(),
             'id' => $relatedElementData->getId(),
         ];
     }
 
+    /**
+     * The branding images are shown on the public login screen: they have to be existing image assets.
+     *
+     * @throws NotFoundException|InvalidElementTypeException
+     */
+    private function assertImageAsset(RelatedElementData $relatedElementData): void
+    {
+        if ($relatedElementData->getType() !== ElementTypes::TYPE_ASSET) {
+            throw new InvalidElementTypeException($relatedElementData->getType());
+        }
+
+        $asset = $this->getElement($this->serviceResolver, ElementTypes::TYPE_ASSET, $relatedElementData->getId());
+        if (!$asset instanceof Image) {
+            throw new InvalidElementTypeException($asset->getType(), ElementTypes::TYPE_ASSET);
+        }
+    }
+
+    /**
+     * A reference to an element that does not exist any more (deleted asset) is treated as not set,
+     * so that the settings and the login screen keep working.
+     */
     private function getRelatedElementData(?array $elementData): ?RelatedElementData
     {
         if ($elementData === null || !isset($elementData['type'], $elementData['id'])) {
             return null;
         }
 
-        return $this->elementDataService->getRelatedElementData(
-            $this->getElement(
+        try {
+            $element = $this->getElement(
                 $this->serviceResolver,
                 $elementData['type'],
                 $elementData['id']
-            )
-        );
+            );
+        } catch (NotFoundException) {
+            return null;
+        }
+
+        return $this->elementDataService->getRelatedElementData($element);
     }
 }
