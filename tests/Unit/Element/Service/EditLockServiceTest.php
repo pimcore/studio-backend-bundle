@@ -98,14 +98,61 @@ final class EditLockServiceTest extends Unit
     /**
      * @throws Exception
      */
-    public function testLockElementWithViewPermissionLocks(): void
+    public function testLockElementWithWritePermissionLocks(): void
     {
         $service = $this->createService();
 
         $service->lockElement(self::ELEMENT_ID, ElementTypes::TYPE_DATA_OBJECT);
 
         $this->assertSame(['lock:' . self::ELEMENT_ID . ':object'], $this->calls);
-        $this->assertSame($this->expectedChecks('object'), $this->checks);
+        $this->assertSame($this->expectedChecks('object', write: 'save'), $this->checks);
+    }
+
+    /**
+     * @dataProvider writePermissionProvider
+     *
+     * @throws Exception
+     */
+    public function testLockElementWithViewPermissionOnlyIsForbidden(string $type, string $core, string $write): void
+    {
+        $service = $this->createService(deniedPermission: $write);
+
+        $this->expectException(ForbiddenException::class);
+
+        try {
+            $service->lockElement(self::ELEMENT_ID, $type);
+        } finally {
+            $this->assertSame([], $this->calls);
+            $this->assertSame($this->expectedChecks($core, write: $write), $this->checks);
+        }
+    }
+
+    /**
+     * @dataProvider writePermissionProvider
+     *
+     * @throws Exception
+     */
+    public function testLockElementChecksTheWritePermissionOfTheElementType(
+        string $type,
+        string $core,
+        string $write
+    ): void {
+        $service = $this->createService();
+
+        $service->lockElement(self::ELEMENT_ID, $type);
+
+        $this->assertSame(['lock:' . self::ELEMENT_ID . ':' . $core], $this->calls);
+        $this->assertSame($this->expectedChecks($core, write: $write), $this->checks);
+    }
+
+    public static function writePermissionProvider(): array
+    {
+        return [
+            'data object' => [ElementTypes::TYPE_DATA_OBJECT, 'object', 'save'],
+            'document' => [ElementTypes::TYPE_DOCUMENT, 'document', 'save'],
+            // assets have no save permission, saving an asset needs publish
+            'asset' => [ElementTypes::TYPE_ASSET, 'asset', 'publish'],
+        ];
     }
 
     /**
@@ -257,8 +304,11 @@ final class EditLockServiceTest extends Unit
     /**
      * @throws Exception
      */
-    private function createService(bool $forbidden = false, bool $elementFound = true): EditLockService
-    {
+    private function createService(
+        bool $forbidden = false,
+        bool $elementFound = true,
+        ?string $deniedPermission = null
+    ): EditLockService {
         $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
             'getElementById' => function (string $type, int $id) use ($elementFound): ?ElementInterface {
                 $this->checks[] = 'load:' . $type . ':' . $id;
@@ -275,9 +325,9 @@ final class EditLockServiceTest extends Unit
                 ElementInterface $element,
                 UserInterface $user,
                 string $permission
-            ) use ($forbidden): void {
+            ) use ($forbidden, $deniedPermission): void {
                 $this->checks[] = 'permission:' . $this->elementTypeOf($element) . ':' . $permission;
-                if ($forbidden) {
+                if ($forbidden || $permission === $deniedPermission) {
                     throw new ForbiddenException('You dont have view permission');
                 }
             },
@@ -330,11 +380,15 @@ final class EditLockServiceTest extends Unit
     /**
      * @return string[]
      */
-    private function expectedChecks(string $type, bool $loaded = true): array
+    private function expectedChecks(string $type, bool $loaded = true, ?string $write = null): array
     {
         $checks = ['load:' . $type . ':' . self::ELEMENT_ID];
         if ($loaded) {
             $checks[] = 'permission:' . $type . ':view';
+        }
+
+        if ($write !== null) {
+            $checks[] = 'permission:' . $type . ':' . $write;
         }
 
         return $checks;

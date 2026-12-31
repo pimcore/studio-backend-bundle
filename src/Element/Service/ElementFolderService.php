@@ -57,6 +57,18 @@ final readonly class ElementFolderService implements ElementFolderServiceInterfa
         UserInterface $user
     ): void {
         $parent = $this->elementService->getAllowedElementById($elementType, $parentId, $user);
+
+        // before the lookup of the key: an existing child must not be told to a user who may not create here
+        if (!$parent->isAllowed(ElementPermissions::CREATE_PERMISSION)) {
+            throw new ForbiddenException(
+                sprintf(
+                    'Missing %s permission on parent element %s',
+                    ElementPermissions::CREATE_PERMISSION,
+                    $parentId
+                )
+            );
+        }
+
         $key = $this->serviceResolver->getValidKey($folderName, $elementType);
         $existingElement = $this->serviceResolver->getElementByPath(
             $elementType,
@@ -67,16 +79,6 @@ final readonly class ElementFolderService implements ElementFolderServiceInterfa
             throw new ElementExistsException(
                 error: 'Folder already exists',
                 errorKey: HttpResponseErrorKeys::FOLDER_EXISTS->value
-            );
-        }
-
-        if (!$parent->isAllowed(ElementPermissions::CREATE_PERMISSION)) {
-            throw new ForbiddenException(
-                sprintf(
-                    'Missing %s permission on parent element %s',
-                    ElementPermissions::CREATE_PERMISSION,
-                    $parentId
-                )
             );
         }
 

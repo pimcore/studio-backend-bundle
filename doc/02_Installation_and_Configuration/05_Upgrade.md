@@ -26,6 +26,20 @@ The following steps are necessary during updating to newer versions.
   It is `true` for a version that is newer than the saved state of the element and is not an auto-save version, the
   version `POST /pimcore-studio/api/versions/{id}` publishes in place. `Version` (schema) has the optional constructor
   argument `draft` and `isDraft()`.
+- [Assets, Documents, Data Objects] Changed: a locked element, whether it carries the lock itself or inherits it from a
+  parent, is no longer renamed or moved through `PATCH` or `PUT` (the same rule as for delete). The request answers
+  `403`, also when it unlocks the element and moves or renames it at once. Unlock the element first.
+- [Elements] Changed: setting an edit lock (`POST /elements/{elementType}/editlock/{id}`) needs the `save` permission
+  of the element (`publish` for assets), not only `view`. Before, a user who may only view an element could lock it.
+- [Elements] Changed: creating a folder (`POST /elements/{elementType}/folder/{parentId}`) checks the `create`
+  permission of the parent before it looks for an existing folder of the same name, so a user without it gets `403`
+  whether the name is taken or not. Before, a taken name answered `409` first.
+- [Elements] Changed: creating a replace usages job (`POST /elements/usage/replace/{elementType}/{id}`) needs the
+  `view` permission on the source and on the target and answers `404` for a missing and `403` for a hidden element.
+  Before, the job was created and ended without a change.
+- [Versions] Changed: an auto-save version of another user is no longer reachable by its id: reading, publishing and
+  updating it (`GET`, `POST` and `PUT /versions/{id}`, and the version's binary and preview routes) answer `403`, as
+  the version list and the delete already do.
 
 ## Upgrade to 2026.4.1
 - [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
