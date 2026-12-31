@@ -14,13 +14,17 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Translation\Service;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolver;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\MappedParameter\CollectionFilterParameter;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LanguageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Hydrator\CsvSettingsHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Repository\TranslationRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Service\CsvService;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Service\TranslatorServiceInterface;
+use Pimcore\Model\Translation;
+use Pimcore\Model\Translation\Listing;
 use ReflectionMethod;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -130,6 +134,39 @@ final class CsvServiceTest extends Unit
         );
 
         $this->assertSame("key;creationDate\r\ngreeting;1714780800\r\n", $csv);
+    }
+
+    public function testKeyAndValuesAreEscapedForFormulas(): void
+    {
+        $translation = new Translation();
+        $translation->setKey('=HYPERLINK("http://example.invalid/x","k")');
+        $translation->setCreationDate(1714780800);
+        $translation->setModificationDate(1714780801);
+        $translation->addTranslation('en', '+SUM(1)');
+        $listing = $this->makeEmpty(Listing::class, ['getTranslations' => [$translation]]);
+
+        $service = new CsvService(
+            $this->makeEmpty(CsvSettingsHydratorInterface::class),
+            $this->makeEmpty(EventDispatcherInterface::class),
+            $this->makeEmpty(LanguageServiceInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            new ServiceResolver(),
+            $this->makeEmpty(TranslationRepositoryInterface::class),
+            $this->makeEmpty(TranslatorServiceInterface::class, ['getTranslationList' => $listing]),
+        );
+
+        $method = new ReflectionMethod(CsvService::class, 'prepareTranslationData');
+        $rows = $method->invoke(
+            $service,
+            'studio',
+            $this->makeEmpty(CollectionFilterParameter::class),
+            ['en']
+        );
+
+        $this->assertSame('\'=HYPERLINK("http://example.invalid/x","k")', $rows[0]['key']);
+        $this->assertSame('\'+SUM(1)', $rows[0]['en']);
+        $this->assertSame(1714780800, $rows[0]['creationDate']);
+        $this->assertSame(1714780801, $rows[0]['modificationDate']);
     }
 
     private function buildCsvContent(array $translations, array $columns): string

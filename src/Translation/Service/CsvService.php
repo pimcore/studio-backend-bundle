@@ -92,15 +92,16 @@ final readonly class CsvService implements CsvServiceInterface
         }
 
         foreach ($translationObjects as $translationObject) {
-            $row = $translationObject->getTranslations();
-            $row = $this->elementServiceResolver->escapeCsvRecord($row);
+            $escaped = $this->elementServiceResolver->escapeCsvRecord(
+                ['key' => $translationObject->getKey()] + $translationObject->getTranslations()
+            );
             $translations[] = array_merge(
                 [
-                    'key' => $translationObject->getKey(),
+                    'key' => $escaped['key'],
                     'creationDate' => $translationObject->getCreationDate(),
                     'modificationDate' => $translationObject->getModificationDate(),
                 ],
-                $row
+                array_diff_key($escaped, ['key' => true])
             );
         }
 
