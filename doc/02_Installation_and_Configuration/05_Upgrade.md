@@ -27,8 +27,9 @@ The following steps are necessary during updating to newer versions.
   version `POST /pimcore-studio/api/versions/{id}` publishes in place. `Version` (schema) has the optional constructor
   argument `draft` and `isDraft()`.
 - [Translations] Changed: the key column of the translation CSV export is escaped against spreadsheet formulas
-  like the language columns: a key that starts with `=`, `+`, `-` or `@` is written with a leading `'`. Reimporting
-  such an export creates the key with the apostrophe, so remove it from the key column before the import.
+  like the language columns: a key that starts with `=`, `+`, `-` or `@` is written with a leading `'`. The translation
+  CSV import removes that apostrophe again for every column, the key column included, so an exported file can be
+  imported unchanged. Other tools that read the exported key column see the leading `'`.
 
 ## Upgrade to 2026.4.1
 - [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
