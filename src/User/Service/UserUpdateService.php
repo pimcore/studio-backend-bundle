@@ -82,6 +82,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
             throw new ForbiddenException('Only admin can change the two-factor authentication requirement');
         }
 
+        $this->revokeLoginTokenOnEmailChange($updateUserParameter->getEmail(), $user);
         $user->setEmail($updateUserParameter->getEmail());
         $user->setFirstName($updateUserParameter->getFirstName());
         $user->setLastName($updateUserParameter->getLastName());
@@ -137,6 +138,7 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
 
         $user->setFirstName($params->getFirstName());
         $user->setLastName($params->getLastName());
+        $this->revokeLoginTokenOnEmailChange($params->getEmail(), $user);
         $user->setEmail($params->getEmail());
         $user->setLanguage($params->getLanguage());
         $user->setDatetimeLocale($params->getDatetimeLocale());
@@ -191,6 +193,8 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
         );
 
         $user->setPassword($passwordHash);
+        // a login link issued before the change (reset or invitation mail) must not outlive the old password
+        $this->revokeLoginToken($user);
         $this->userRepository->updateUser($user);
         $this->oldPasswordService->passwordChanged($user);
     }
@@ -218,6 +222,24 @@ final readonly class UserUpdateService implements UserUpdateServiceInterface
     private function isEmailChanged(?string $email, UserInterface $user): bool
     {
         return (string) $email !== (string) $user->getEmail();
+    }
+
+    /**
+     * A login link issued for the old email stays with the old mailbox: drop it when the email really changes.
+     * An unchanged email keeps it, as the update endpoints receive the whole user and may save it unchanged.
+     */
+    private function revokeLoginTokenOnEmailChange(?string $email, UserInterface $user): void
+    {
+        if ($this->isEmailChanged($email, $user)) {
+            $this->revokeLoginToken($user);
+        }
+    }
+
+    private function revokeLoginToken(UserInterface $user): void
+    {
+        if ($user instanceof User) {
+            $user->setPasswordRecoveryToken(null);
+        }
     }
 
     /**

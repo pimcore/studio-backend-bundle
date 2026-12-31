@@ -14,21 +14,18 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\User\Service;
 
 use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\Authentication\AuthenticationResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Authorization\Controller\TokenLoginController;
 use Pimcore\Bundle\StudioBackendBundle\Document\Repository\SiteRepositoryInterface;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\DomainConfigurationException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\SendMailException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SettingsProviderInterface;
+use Pimcore\Bundle\StudioBackendBundle\User\Messenger\ResetPasswordMailMessage;
 use Pimcore\Bundle\StudioBackendBundle\User\Repository\UserRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\User\Schema\ResetPassword;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
 use Pimcore\Model\User;
-use Pimcore\Model\UserInterface;
-use Psr\Log\LoggerInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use function in_array;
 use function is_string;
@@ -46,10 +43,9 @@ final readonly class UserLoginService implements UserLoginServiceInterface
     public function __construct(
         private AuthenticationResolverInterface $authenticationResolver,
         private MailServiceInterface $mailService,
-        private LoggerInterface $pimcoreLogger,
+        private MessageBusInterface $messageBus,
         private UrlGeneratorInterface $urlGenerator,
         private UserRepositoryInterface $userRepository,
-        private UserResolverInterface $userResolver,
         private SecurityServiceInterface $securityService,
         private SettingsProviderInterface $settingsProvider,
         private SiteRepositoryInterface $siteRepository,
@@ -64,28 +60,11 @@ final readonly class UserLoginService implements UserLoginServiceInterface
     {
         $this->validateResetPasswordUrl($resetPassword->getResetPasswordUrl());
 
-        $user = $this->userResolver->getByName($resetPassword->getUsername());
-
-        $userChecks = $this->userChecks($user);
-        if (!$user || !$userChecks['success']) {
-            $this->pimcoreLogger->error('Reset password failed', ['error' => $userChecks['error']]);
-
-            return;
-        }
-
-        $token = $this->authenticationResolver->generateTokenByUser($user);
-        $loginUrl = $resetPassword->getResetPasswordUrl() . '?token=' . $token;
-
-        try {
-            $this->mailService->sendResetPasswordMail($user, $token, $loginUrl);
-        } catch (DomainConfigurationException|SendMailException $exception) {
-            $this->pimcoreLogger->error(
-                'Error sending password recovery email',
-                ['error' => $exception->getPrevious()?->getMessage() ?? $exception->getMessage()]
-            );
-
-            throw $exception;
-        }
+        // The lookup, the token and the mail happen in the handler: the caller gets the same answer in the
+        // same time whether the account exists, is active or has an email address.
+        $this->messageBus->dispatch(
+            new ResetPasswordMailMessage($resetPassword->getUsername(), $resetPassword->getResetPasswordUrl())
+        );
     }
 
     public function getLoginTokenUrl(int $id): string
@@ -294,29 +273,5 @@ final readonly class UserLoginService implements UserLoginServiceInterface
         $host = parse_url('//' . $domain, PHP_URL_HOST);
 
         return is_string($host) && $host !== '' ? $host : $domain;
-    }
-
-    /**
-     * @return array<string, bool|string>
-     */
-    private function userChecks(?UserInterface $user): array
-    {
-        if (!$user) {
-            return ['success' => false, 'error' => 'user_unknown'];
-        }
-
-        if (!$user->getEmail() || !filter_var($user->getEmail(), FILTER_VALIDATE_EMAIL)) {
-            return ['success' => false, 'error' => 'user_no_email_address'];
-        }
-
-        if (!$user->isActive()) {
-            return ['success' => false, 'error' => 'user_inactive'];
-        }
-
-        if (!$user->getPassword()) {
-            return ['success' => false, 'error' => 'user_no_password'];
-        }
-
-        return ['success' => true, 'error' => ''];
     }
 }

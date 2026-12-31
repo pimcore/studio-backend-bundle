@@ -27,7 +27,10 @@ use Pimcore\Bundle\StudioBackendBundle\User\Schema\ResetPassword;
 interface UserLoginServiceInterface
 {
     /**
-     * @throws InvalidArgumentException|RateLimitException|DomainConfigurationException|SendMailException
+     * Validates the URL and queues the reset mail. The answer is the same for every username: whether the
+     * account exists is only known to the handler, which logs what it cannot do.
+     *
+     * @throws InvalidArgumentException|RateLimitException
      */
     public function resetPassword(ResetPassword $resetPassword): void;
 
