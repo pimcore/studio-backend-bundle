@@ -65,7 +65,6 @@ final readonly class ZipService implements ZipServiceInterface
         private UploadServiceInterface $uploadService,
         private GridSearchInterface $gridSearch,
         private array $downloadLimits,
-        private ZipArchiveExtractorInterface $archiveExtractor,
     ) {
     }
 
@@ -96,13 +95,6 @@ final readonly class ZipService implements ZipServiceInterface
         }
 
         return true;
-    }
-
-    public function extractArchiveFiles(
-        ZipArchive $archive,
-        string $targetPath
-    ): array {
-        return $this->archiveExtractor->extract($archive, $targetPath);
     }
 
     /**

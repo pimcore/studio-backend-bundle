@@ -16,6 +16,7 @@ namespace Pimcore\Bundle\StudioBackendBundle\Asset\ExecutionEngine\AutomationAct
 use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\ExecutionEngine\AutomationAction\Messenger\Messages\ZipUploadMessage;
+use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipArchiveExtractorInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\ExecutionEngine\ZipServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Asset\Service\UploadServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\StorageServiceInterface;
@@ -51,6 +52,7 @@ final class ZipUploadHandler extends AbstractHandler
         private readonly UserTopicServiceInterface $userTopicService,
         private readonly UploadServiceInterface $uploadService,
         private readonly ZipServiceInterface $zipService,
+        private readonly ZipArchiveExtractorInterface $archiveExtractor,
     ) {
         parent::__construct();
     }
@@ -97,7 +99,7 @@ final class ZipUploadHandler extends AbstractHandler
                 $localExtractTargetPath
             );
 
-            $elements = $this->zipService->extractArchiveFiles(
+            $elements = $this->archiveExtractor->extract(
                 $archive,
                 $localExtractTargetPath
             );

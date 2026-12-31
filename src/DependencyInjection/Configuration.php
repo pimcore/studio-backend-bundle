@@ -452,7 +452,7 @@ class Configuration implements ConfigurationInterface
                         ->min(1)
                     ->end()
                     ->integerNode(UploadLimits::MAX_ZIP_COMPRESSION_RATIO->value)
-                        ->info('The maximum ratio of extracted to compressed size of an uploaded ZIP file (checked above 100 MiB).')
+                        ->info('The maximum size ratio of extracted to compressed data of an uploaded ZIP file.')
                         ->defaultValue(UploadLimits::MAX_ZIP_COMPRESSION_RATIO->defaultValue())
                         ->min(1)
                     ->end()
