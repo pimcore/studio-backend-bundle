@@ -15,13 +15,17 @@ namespace Pimcore\Bundle\StudioBackendBundle\Document\Service;
 
 use Pimcore\Bundle\StaticResolverBundle\Lib\Tools\FrontendResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ValidationFailedException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Bundle\StudioBackendBundle\Util\Trait\ElementProviderTrait;
 use Pimcore\Model\Document;
 use Pimcore\Model\Document\Listing;
 use Pimcore\Model\Document\Page;
+use Pimcore\Model\Element\ElementInterface;
 use function sprintf;
 use function strlen;
 
@@ -35,6 +39,7 @@ final readonly class PageService implements PageServiceInterface
     public function __construct(
         private FrontendResolverInterface $frontendResolver,
         private ServiceResolverInterface $serviceResolver,
+        private SecurityServiceInterface $securityService,
     ) {
     }
 
@@ -43,6 +48,8 @@ final readonly class PageService implements PageServiceInterface
      */
     public function checkPrettyUrl(string $prettyUrl, int $documentId): void
     {
+        // Only a user who may view and edit the settings of the document may ask whether a URL is taken
+        $checkDocument = $this->getEditableDocument($documentId);
         $this->validatePrettyUrl($prettyUrl);
 
         $existingDocuments = $this->findConflictingDocuments($prettyUrl, $documentId);
@@ -50,7 +57,7 @@ final readonly class PageService implements PageServiceInterface
             return;
         }
 
-        $checkDocument = $this->getDocumentForValidation($documentId);
+        $checkDocument = $this->validatePage($checkDocument);
         $checkSiteId = $this->getSiteIdForDocument($checkDocument);
 
         $this->validateUrlUniquenessAcrossSites($existingDocuments, $checkSiteId);
@@ -90,15 +97,28 @@ final readonly class PageService implements PageServiceInterface
     }
 
     /**
-     * @throws ValidationFailedException|NotFoundException
+     * @throws ForbiddenException|NotFoundException
      */
-    private function getDocumentForValidation(int $documentId): Page
+    private function getEditableDocument(int $documentId): ElementInterface
     {
         $document = $this->getElement($this->serviceResolver, ElementTypes::TYPE_DOCUMENT, $documentId);
+        $this->securityService->hasElementPermissions(
+            $document,
+            $this->securityService->getCurrentUser(),
+            [ElementPermissions::VIEW_PERMISSION, ElementPermissions::SETTINGS_PERMISSION]
+        );
 
+        return $document;
+    }
+
+    /**
+     * @throws ValidationFailedException
+     */
+    private function validatePage(ElementInterface $document): Page
+    {
         if (!$document instanceof Page) {
             throw new ValidationFailedException(
-                sprintf('Document with ID %d is not a Page.', $documentId)
+                sprintf('Document with ID %d is not a Page.', $document->getId())
             );
         }
 
