@@ -32,9 +32,9 @@ final readonly class LayoutObjectResolver implements LayoutObjectResolverInterfa
 
     public function __construct(
         private ConcreteObjectResolverInterface $concreteObjectResolver,
-        // Read by ElementViewPermissionTrait, which PHPStan does not follow for promoted properties
+        // Read by ElementViewPermissionTrait, which neither PHPStan nor Sonar follow for promoted properties
         /** @phpstan-ignore property.onlyWritten */
-        private ServiceResolverInterface $serviceResolver,
+        private ServiceResolverInterface $serviceResolver, // NOSONAR: read by ElementViewPermissionTrait
         private SecurityServiceInterface $securityService,
     ) {
     }
