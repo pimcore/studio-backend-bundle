@@ -249,27 +249,10 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
 
             $offset += count($rows);
 
-            foreach ($rows as $row) {
-                $usedBy = $this->getElement($this->serviceResolver, $row['type'], $row['id']);
-
-                if (!$usedBy->isAllowed('list')) {
-                    $hasHidden = true;
-
-                    continue;
-                }
-
-                if ($visibleToSkip > 0) {
-                    $visibleToSkip--;
-
-                    continue;
-                }
-
-                $items[] = $this->hydrateUsageItem($usedBy);
-
-                if (count($items) === $limit) {
-                    break 2;
-                }
-            }
+            array_push(
+                $items,
+                ...$this->pickVisibleItems($rows, $visibleToSkip, $limit - count($items), $hasHidden)
+            );
 
             if (count($rows) < $batchSize) {
                 break;
@@ -277,6 +260,45 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         }
 
         return [$items, $hasHidden];
+    }
+
+    /**
+     * Takes the usages of one batch the user may list, leaves out the first $visibleToSkip of them
+     * (they belong to earlier pages) and stops at $remaining items.
+     *
+     * @return array<ElementUsageItem>
+     */
+    private function pickVisibleItems(
+        array $rows,
+        int &$visibleToSkip,
+        int $remaining,
+        bool &$hasHidden
+    ): array {
+        $items = [];
+
+        foreach ($rows as $row) {
+            $usedBy = $this->getElement($this->serviceResolver, $row['type'], $row['id']);
+
+            if (!$usedBy->isAllowed('list')) {
+                $hasHidden = true;
+
+                continue;
+            }
+
+            if ($visibleToSkip > 0) {
+                $visibleToSkip--;
+
+                continue;
+            }
+
+            $items[] = $this->hydrateUsageItem($usedBy);
+
+            if (count($items) === $remaining) {
+                break;
+            }
+        }
+
+        return $items;
     }
 
     private function hydrateUsageItem(ElementInterface $element): ElementUsageItem
