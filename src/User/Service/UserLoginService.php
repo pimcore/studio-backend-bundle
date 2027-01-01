@@ -31,8 +31,11 @@ use Pimcore\Model\UserInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use function in_array;
+use function is_int;
+use function parse_url;
 use function rtrim;
 use function sprintf;
+use function strtolower;
 use function urlencode;
 
 /**
@@ -73,7 +76,7 @@ final readonly class UserLoginService implements UserLoginServiceInterface
         }
 
         $token = $this->authenticationResolver->generateTokenByUser($user);
-        $loginUrl = $resetPassword->getResetPasswordUrl() . '?token=' . $token;
+        $loginUrl = $this->buildResetPasswordUrl($resetPassword->getResetPasswordUrl(), $token);
 
         try {
             $this->mailService->sendResetPasswordMail($user, $token, $loginUrl);
@@ -173,6 +176,25 @@ final readonly class UserLoginService implements UserLoginServiceInterface
 
         throw new InvalidArgumentException(
             'Reset password URL domain does not match any trusted domain'
+        );
+    }
+
+    /**
+     * Only the origin of the validated URL is used; the rest of the link is built on the server.
+     */
+    private function buildResetPasswordUrl(string $validatedUrl, string $token): string
+    {
+        $parts = parse_url($validatedUrl);
+        $port = $parts['port'] ?? null;
+
+        return sprintf(
+            '%s://%s%s%s%s/reset-password/?token=%s',
+            strtolower($parts['scheme'] ?? ''),
+            $parts['host'] ?? '',
+            is_int($port) ? ':' . $port : '',
+            $this->urlGenerator->getContext()->getBaseUrl(),
+            rtrim($this->studioPath, '/'),
+            urlencode($token)
         );
     }
 

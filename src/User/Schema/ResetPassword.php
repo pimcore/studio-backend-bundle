@@ -30,7 +30,12 @@ final readonly class ResetPassword
     public function __construct(
         #[Property(description: 'Username', type: 'string', example: 'shaquille.oatmeal')]
         private string $username,
-        #[Property(description: 'Reset password URL', type: 'string', example: 'https://example.com/reset-password')]
+        #[Property(
+            description: 'Reset password URL. Only its origin (scheme, host and port) is used; ' .
+            'the reset link is built on the server.',
+            type: 'string',
+            example: 'https://example.com/pimcore-studio/reset-password/'
+        )]
         private string $resetPasswordUrl
     ) {
     }
