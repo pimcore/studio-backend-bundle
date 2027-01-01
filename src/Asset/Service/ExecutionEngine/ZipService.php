@@ -45,9 +45,11 @@ use Pimcore\Model\Element\ElementDescriptor;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use ZipArchive;
+use function bin2hex;
 use function count;
 use function dirname;
 use function is_resource;
+use function random_bytes;
 use function sprintf;
 
 /**
@@ -132,7 +134,8 @@ final readonly class ZipService implements ZipServiceInterface
         int $parentId
     ): int {
         $this->uploadService->validateParent($user, $parentId);
-        $archiveId = $parentId . '-' . time();
+        // A random part per upload keeps the temp folder of concurrent uploads to the same parent apart
+        $archiveId = $parentId . '-' . bin2hex(random_bytes(16));
         $this->copyZipFileToFlysystem(
             $archiveId,
             self::UPLOAD_ZIP_FOLDER_NAME,
