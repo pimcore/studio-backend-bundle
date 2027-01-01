@@ -18,7 +18,6 @@ use Exception;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\LayoutParameter;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\KeyLayout;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Schema\VariantLayout;
@@ -26,7 +25,9 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayou
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\Label\GroupTitleResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LayoutObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Model\DataObject\ClassDefinition;
 use Pimcore\Model\DataObject\ClassDefinition\Data;
 use Pimcore\Model\DataObject\ClassDefinition\Data\EncryptedField;
@@ -117,6 +118,28 @@ final class KeyGroupLayoutServiceTest extends Unit
     /**
      * @throws Exception
      */
+    /**
+     * The object of the request is resolved for the current user: one the user may not view is refused before
+     * any layout of the key is read.
+     */
+    public function testGetKeyLayoutRefusesAnObjectTheUserMayNotView(): void
+    {
+        $layoutObjectResolver = $this->createMock(LayoutObjectResolverInterface::class);
+        $layoutObjectResolver
+            ->expects($this->once())
+            ->method('resolve')
+            ->with(1167)
+            ->willThrowException(new NotFoundException('Object', 1167));
+
+        $service = $this->createService(
+            $this->createKeyConfig(self::KEY_ID, self::KEY_NAME),
+            layoutObjectResolver: $layoutObjectResolver
+        );
+
+        $this->expectException(NotFoundException::class);
+        $service->getKeyLayout(new LayoutParameter(self::FIELD_NAME, 1167), self::KEY_ID, self::GROUP_ID);
+    }
+
     public function testGetKeyLayoutReturnsTheLabelOfTheRequestingUsersLanguage(): void
     {
         $keyLayout = $this->getKeyLayout(
@@ -930,7 +953,7 @@ final class KeyGroupLayoutServiceTest extends Unit
         return new KeyGroupLayoutService(
             $serviceResolver,
             $this->createMock(KeyRelationResolverInterface::class),
-            new ConcreteObjectResolver(),
+            $this->createMock(LayoutObjectResolverInterface::class),
             $this->createMock(KeyConfigResolverInterface::class),
             $this->createMock(DefinitionCacheResolverInterface::class),
             $this->createLabelResolver([]),
@@ -955,7 +978,8 @@ final class KeyGroupLayoutServiceTest extends Unit
         ?string $userLanguage = self::LANGUAGE,
         ?string $subGroup = null,
         ?bool $localized = null,
-        ?GroupTitleResolverInterface $groupTitleResolver = null
+        ?GroupTitleResolverInterface $groupTitleResolver = null,
+        ?LayoutObjectResolverInterface $layoutObjectResolver = null
     ): KeyGroupLayoutService {
         $relation = new KeyGroupRelation();
         $relation->setKeyId(self::KEY_ID);
@@ -1001,7 +1025,7 @@ final class KeyGroupLayoutServiceTest extends Unit
         return new KeyGroupLayoutService(
             $serviceResolver,
             $keyRelationResolver,
-            new ConcreteObjectResolver(),
+            $layoutObjectResolver ?? $this->createMock(LayoutObjectResolverInterface::class),
             $keyConfigResolver,
             $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver($labels),

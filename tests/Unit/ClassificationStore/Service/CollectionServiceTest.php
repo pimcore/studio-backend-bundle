@@ -19,8 +19,6 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolve
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\ServiceResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\CollectionHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\LayoutParameter;
@@ -37,6 +35,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupServiceI
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LayoutObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Input;
 use Pimcore\Model\DataObject\Classificationstore\CollectionGroupRelation;
@@ -275,9 +274,9 @@ final class CollectionServiceTest extends Unit
             ->method('getById')
             ->willReturnCallback(static fn (int $keyId): ?KeyConfig => $keyConfigs[$keyId] ?? null);
 
-        $concreteObjectResolver = $this->createMock(ConcreteObjectResolverInterface::class);
-        $concreteObjectResolver
-            ->method('getById')
+        $layoutObjectResolver = $this->createMock(LayoutObjectResolverInterface::class);
+        $layoutObjectResolver
+            ->method('resolve')
             ->with(self::OBJECT_ID)
             ->willReturn($this->createMock(Concrete::class));
 
@@ -293,7 +292,7 @@ final class CollectionServiceTest extends Unit
             });
 
         return new GroupService(
-            $concreteObjectResolver,
+            $layoutObjectResolver,
             $groupConfigRepository,
             $this->createMock(EventDispatcherInterface::class),
             $this->createMock(GroupHydratorInterface::class),
@@ -301,7 +300,7 @@ final class CollectionServiceTest extends Unit
             new KeyGroupLayoutService(
                 $serviceResolver,
                 $keyRelationResolver,
-                new ConcreteObjectResolver(),
+                $this->createMock(LayoutObjectResolverInterface::class),
                 $keyConfigResolver,
                 $this->createMock(DefinitionCacheResolverInterface::class),
                 $this->createLabelResolver(),

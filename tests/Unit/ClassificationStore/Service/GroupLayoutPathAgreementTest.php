@@ -19,7 +19,6 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionResolve
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\DefinitionCacheResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\GroupConfigResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassificationStore\KeyConfigResolverInterface;
-use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ConcreteObjectResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupHydratorInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Hydrator\GroupLayoutHydrator;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\MappedParameter\LayoutParameter;
@@ -32,6 +31,7 @@ use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\GroupService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyGroupLayoutService;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyQualifierResolver;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\KeyRelationResolverInterface;
+use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\LayoutObjectResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\ProvidedOptionNarrower;
 use Pimcore\Bundle\StudioBackendBundle\ClassificationStore\Service\SubGroupLayoutResolver;
 use Pimcore\Model\DataObject\ClassDefinition\Data\Classificationstore;
@@ -459,7 +459,7 @@ final class GroupLayoutPathAgreementTest extends Unit
         return new KeyGroupLayoutService(
             $serviceResolver,
             $keyRelationResolver,
-            new ConcreteObjectResolver(),
+            $this->createMock(LayoutObjectResolverInterface::class),
             $keyConfigResolver,
             $this->definitionCacheAgreeingWith($keyConfigResolver),
             $this->createLabelResolver([], $labelsByEntityType),
@@ -496,7 +496,7 @@ final class GroupLayoutPathAgreementTest extends Unit
             ->willReturn($this->createGroupConfig());
 
         return new GroupService(
-            new ConcreteObjectResolver(),
+            $this->createMock(LayoutObjectResolverInterface::class),
             $groupConfigRepository,
             $this->createMock(EventDispatcherInterface::class),
             $this->createMock(GroupHydratorInterface::class),

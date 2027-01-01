@@ -23,9 +23,12 @@ use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ClassDefinitionTreeNode;
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\ClassDefinitionTreeNodeFolder;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
+use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementTypes;
 use Pimcore\Model\DataObject;
 use Pimcore\Model\DataObject\ClassDefinition;
+use Pimcore\Model\User;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function count;
 
@@ -34,6 +37,8 @@ use function count;
  */
 final readonly class ClassDefinitionTreeService implements ClassDefinitionTreeServiceInterface
 {
+    private const int ROOT_ID = 1;
+
     public function __construct(
         private ClassDefinitionRepositoryInterface $classDefinitionRepository,
         private ClassDefinitionFolderItemHydratorInterface $classDefinitionFolderListHydrator,
@@ -41,6 +46,7 @@ final readonly class ClassDefinitionTreeService implements ClassDefinitionTreeSe
         private EventDispatcherInterface $eventDispatcher,
         private FolderNodeHydratorInterface $folderNodeHydrator,
         private NodeHydratorInterface $nodeHydrator,
+        private SecurityServiceInterface $securityService,
     ) {
     }
 
@@ -73,6 +79,18 @@ final readonly class ClassDefinitionTreeService implements ClassDefinitionTreeSe
     {
         $object = $this->elementService->getElementById(ElementTypes::TYPE_DATA_OBJECT, $parentId);
         if (!$object instanceof DataObject) {
+            throw new NotFoundException(ElementTypes::TYPE_DATA_OBJECT . ' Parent', $parentId);
+        }
+
+        // A folder the user may neither list nor view is answered like a missing one, as the data object tree
+        // does. The root is the entry of the class picker and always exists.
+        /** @var User $user */
+        $user = $this->securityService->getCurrentUser();
+        if (
+            $parentId !== self::ROOT_ID &&
+            !$object->isAllowed(ElementPermissions::LIST_PERMISSION, $user) &&
+            !$object->isAllowed(ElementPermissions::VIEW_PERMISSION, $user)
+        ) {
             throw new NotFoundException(ElementTypes::TYPE_DATA_OBJECT . ' Parent', $parentId);
         }
 

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\DataObject\Service;
 
 use Codeception\Test\Unit;
+use PHPUnit\Framework\MockObject\Rule\InvokedCount;
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\DataObjectServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\ClassDefinitionRepositoryInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\Repository\CustomLayoutRepositoryInterface;
@@ -24,10 +25,12 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\Layout;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataObjectServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\LayoutService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\PreviewConfigServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\LayoutServiceInterface as SecurityLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Workflow\Service\WorkflowDetailsServiceInterface;
 use Pimcore\Model\DataObject\ClassDefinition;
+use Pimcore\Model\DataObject\ClassDefinition\CustomLayout;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Panel;
 use Pimcore\Model\DataObject\ClassDefinition\Layout\Text;
 use Pimcore\Model\DataObject\Concrete;
@@ -43,6 +46,8 @@ final class LayoutServiceTest extends Unit
     private const string TWIG_SOURCE = '{{ object.getKey() }}';
 
     private const int OBJECT_ID = 5;
+
+    private const string CUSTOM_LAYOUT_ID = 'CAR_custom';
 
     private const string CALL_ENRICH = 'enrich';
 
@@ -182,5 +187,81 @@ final class LayoutServiceTest extends Unit
 
         $this->assertSame($hydratedLayout, $service->getDataObjectLayout(self::OBJECT_ID));
         $this->assertSame([self::CALL_ENRICH, self::CALL_TITLES, self::CALL_HYDRATE], $calls);
+    }
+
+    /**
+     * A custom layout belongs to one class: one of another class is answered like a missing one instead of
+     * being enriched against an object that has none of its fields.
+     */
+    public function testGetDataObjectLayoutRefusesACustomLayoutOfAnotherClass(): void
+    {
+        $service = $this->createCustomLayoutService('OTHER', $this->never());
+
+        $this->expectException(NotFoundException::class);
+        $service->getDataObjectLayout(self::OBJECT_ID, self::CUSTOM_LAYOUT_ID);
+    }
+
+    public function testGetDataObjectLayoutServesACustomLayoutOfTheObjectsClass(): void
+    {
+        $service = $this->createCustomLayoutService(self::CLASS_ID, $this->once());
+
+        $this->assertInstanceOf(Layout::class, $service->getDataObjectLayout(self::OBJECT_ID, self::CUSTOM_LAYOUT_ID));
+    }
+
+    /**
+     * The class layout ('0') carries no class id of its own and keeps working.
+     */
+    public function testGetDataObjectLayoutServesTheClassLayoutForTheZeroId(): void
+    {
+        $service = $this->createCustomLayoutService('OTHER', $this->once());
+
+        $this->assertInstanceOf(Layout::class, $service->getDataObjectLayout(self::OBJECT_ID, '0'));
+    }
+
+    private function createCustomLayoutService(string $customLayoutClassId, InvokedCount $hydrations): LayoutService
+    {
+        $panel = new Panel();
+        $panel->setName('pimcore_root');
+
+        $class = new ClassDefinition();
+        $class->setId(self::CLASS_ID);
+        $class->setLayoutDefinitions($panel);
+
+        $customLayout = new CustomLayout();
+        $customLayout->setId(self::CUSTOM_LAYOUT_ID);
+        $customLayout->setClassId($customLayoutClassId);
+        $customLayout->setLayoutDefinitions($panel);
+
+        $customLayoutRepository = $this->createMock(CustomLayoutRepositoryInterface::class);
+        $customLayoutRepository->method('getCustomLayout')->with(self::CUSTOM_LAYOUT_ID)->willReturn($customLayout);
+
+        $dataObject = $this->createMock(Concrete::class);
+        $dataObject->method('getClass')->willReturn($class);
+
+        $dataObjectService = $this->createMock(DataObjectServiceInterface::class);
+        $dataObjectService->method('getDataObjectElement')->willReturn($dataObject);
+
+        $hydrator = $this->createMock(ObjectLayoutHydratorInterface::class);
+        $hydrator
+            ->expects($hydrations)
+            ->method('hydrateLayout')
+            ->willReturn($this->createStub(Layout::class));
+
+        $eventDispatcher = $this->createMock(EventDispatcherInterface::class);
+        $eventDispatcher->method('dispatch')->willReturnArgument(0);
+
+        return new LayoutService(
+            $this->createStub(ActiveGroupTitleEnricherInterface::class),
+            $this->createStub(ClassDefinitionRepositoryInterface::class),
+            $customLayoutRepository,
+            $dataObjectService,
+            $this->createStub(DataObjectServiceResolverInterface::class),
+            $eventDispatcher,
+            $hydrator,
+            $this->createStub(PreviewConfigServiceInterface::class),
+            $this->createStub(SecurityLayoutServiceInterface::class),
+            $this->createStub(SecurityServiceInterface::class),
+            $this->createStub(WorkflowDetailsServiceInterface::class),
+        );
     }
 }
