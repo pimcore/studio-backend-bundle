@@ -3,6 +3,11 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Elements] Fixed: `GET /elements/usage/{elementType}/{id}` pages over the elements the user may list. Before, a
+  page could hold fewer items than requested, repeat the items of the previous page, or never answer when a dependency
+  row had lost its source element. `totalCount` is still the number of dependency rows. The `page` parameter must now
+  be a positive integer and `pageSize` between 1 and 200, otherwise the endpoint answers `422` (before: `500` for a
+  `page` below 1, an empty answer for a `pageSize` below 1, and no upper limit).
 - [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
   current workflow place, as `GET /data-objects/{id}` does. A permission the place denies (for example `save`,
   `publish` or `unpublish`) is returned as `false`, so Studio no longer offers save and publish actions or their

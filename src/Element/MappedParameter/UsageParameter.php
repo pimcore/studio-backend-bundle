@@ -13,18 +13,25 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Element\MappedParameter;
 
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageServiceInterface;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
+use function sprintf;
+
 /**
  * @internal
  */
 final readonly class UsageParameter
 {
+    /**
+     * @throws InvalidArgumentException
+     */
     public function __construct(
         private int $page = 1,
         private int $pageSize = 50,
         private ?string $sortBy = null,
         private ?string $sortOrder = null
     ) {
-
+        $this->validate();
     }
 
     public function getPage(): int
@@ -45,5 +52,18 @@ final readonly class UsageParameter
     public function getSortOrder(): ?string
     {
         return $this->sortOrder;
+    }
+
+    private function validate(): void
+    {
+        if ($this->page < 1) {
+            throw new InvalidArgumentException('page must be a positive integer');
+        }
+
+        if ($this->pageSize < 1 || $this->pageSize > ElementUsageServiceInterface::MAX_PAGE_SIZE) {
+            throw new InvalidArgumentException(
+                sprintf('pageSize must be between 1 and %d', ElementUsageServiceInterface::MAX_PAGE_SIZE)
+            );
+        }
     }
 }

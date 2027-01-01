@@ -30,6 +30,8 @@ interface ElementUsageServiceInterface
 
     public const string REPLACE_ELEMENT_USAGE_SOURCE_ID = 'sourceElementId';
 
+    public const int MAX_PAGE_SIZE = 200;
+
     public function createReplaceUsageJobRun(
         string $elementType,
         int $elementId,
