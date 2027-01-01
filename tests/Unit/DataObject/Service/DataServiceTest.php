@@ -24,6 +24,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\DataObjectDetail;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Schema\DataObjectPermissions;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\FieldTitleTranslatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementSavingFailedException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\FieldValidationFailedException;
@@ -78,6 +79,26 @@ final class DataServiceTest extends Unit
         $this->assertNull($adapter->contexts[0]->getContextObject());
     }
 
+    public function testThePreviewFieldNameIsTheTranslatedTitle(): void
+    {
+        $field = new Input();
+        $field->setName('code');
+        $field->setTitle('fieldTitle.Product.code');
+
+        $this->assertSame(
+            'translated|fieldTitle.Product.code',
+            $this->createPreviewService()->getPreviewFieldName($field)
+        );
+    }
+
+    public function testThePreviewFieldNameIsTheFieldNameWithoutTitle(): void
+    {
+        $field = new Input();
+        $field->setName('code');
+
+        $this->assertSame('code', $this->createPreviewService()->getPreviewFieldName($field));
+    }
+
     /**
      * @return SetterDataInterface&DetailDataInterface&object{contexts: array<int, FieldContextData|null>}
      */
@@ -125,6 +146,21 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class, ['hasElementWorkflows' => false]),
             $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(FieldTitleTranslatorInterface::class),
+        );
+    }
+
+    private function createPreviewService(): DataService
+    {
+        return new DataService(
+            $this->makeEmpty(ClassDefinitionResolverInterface::class),
+            $this->makeEmpty(DataAdapterServiceInterface::class),
+            $this->makeEmpty(InheritanceServiceInterface::class),
+            $this->makeEmpty(WorkflowDetailsServiceInterface::class),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(FieldTitleTranslatorInterface::class, [
+                'translate' => static fn (string $title): string => 'translated|' . $title,
+            ]),
         );
     }
 
@@ -380,6 +416,7 @@ final class DataServiceTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(FieldTitleTranslatorInterface::class),
         );
     }
 

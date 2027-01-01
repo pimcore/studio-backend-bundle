@@ -22,6 +22,7 @@ use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\Model\FieldContextData;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Data\SetterDataInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataAdapterServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\DataService;
+use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\FieldTitleTranslatorInterface;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceService;
 use Pimcore\Bundle\StudioBackendBundle\DataObject\Service\InheritanceServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -180,6 +181,7 @@ final class DataServiceExplicitUserTest extends Unit
             $this->makeEmpty(InheritanceServiceInterface::class),
             $this->makeEmpty(WorkflowDetailsServiceInterface::class),
             $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(FieldTitleTranslatorInterface::class),
         );
     }
 

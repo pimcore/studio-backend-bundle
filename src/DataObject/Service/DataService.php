@@ -87,6 +87,7 @@ final readonly class DataService implements DataServiceInterface
         private InheritanceServiceInterface $inheritanceService,
         private WorkflowDetailsServiceInterface $workflowDetailsService,
         private SecurityServiceInterface $securityService,
+        private FieldTitleTranslatorInterface $fieldTitleTranslator,
     ) {
     }
 
@@ -194,7 +195,12 @@ final readonly class DataService implements DataServiceInterface
 
     public function getPreviewFieldName(Data $fieldDefinition): string
     {
-        return !empty($fieldDefinition->getTitle()) ? $fieldDefinition->getTitle() : $fieldDefinition->getName();
+        $title = $fieldDefinition->getTitle();
+        if (empty($title)) {
+            return $fieldDefinition->getName();
+        }
+
+        return $this->fieldTitleTranslator->translate($title);
     }
 
     /**
