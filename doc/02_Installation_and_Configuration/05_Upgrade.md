@@ -72,6 +72,13 @@ The following steps are necessary during updating to newer versions.
   the error key `error_recycle_bin_restore` if the stored element, or one of its stored children, still exists.
   Before, the restore overwrote the live element and renamed it to `<key>_restore`. Recycle bin items of elements that
   were never deleted can no longer be restored and can be deleted from the recycle bin.
+- [Settings] Fixed: a deleted or non-image logo, small logo or login background asset no longer breaks the login
+  screen and the Studio start. A reference to a deleted asset is read as not set by `GET /settings/admin` and
+  `GET /setting/admin/thumbnail`, and the thumbnail endpoint returns no path for a non-image asset instead of `422`.
+  Saving the admin settings (`POST /settings/admin/save`) now refuses a branding image reference that is not an existing
+  image asset: a missing asset returns `404`, a non-image asset or a reference of another element type returns `422`.
+  Before, such a payload was accepted with `200` and broke the login screen. API clients that save these settings
+  must send only existing image assets or `null`.
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,
