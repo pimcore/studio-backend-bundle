@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Pimcore\Bundle\StudioBackendBundle\Element\MappedParameter;
 
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use function sprintf;
 
@@ -21,8 +22,6 @@ use function sprintf;
  */
 final readonly class UsageParameter
 {
-    public const int MAX_PAGE_SIZE = 200;
-
     /**
      * @throws InvalidArgumentException
      */
@@ -61,9 +60,9 @@ final readonly class UsageParameter
             throw new InvalidArgumentException('page must be a positive integer');
         }
 
-        if ($this->pageSize < 1 || $this->pageSize > self::MAX_PAGE_SIZE) {
+        if ($this->pageSize < 1 || $this->pageSize > ElementUsageServiceInterface::MAX_PAGE_SIZE) {
             throw new InvalidArgumentException(
-                sprintf('pageSize must be between 1 and %d', self::MAX_PAGE_SIZE)
+                sprintf('pageSize must be between 1 and %d', ElementUsageServiceInterface::MAX_PAGE_SIZE)
             );
         }
     }

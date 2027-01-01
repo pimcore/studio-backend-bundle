@@ -234,6 +234,11 @@ final readonly class ElementUsageService implements ElementUsageServiceInterface
         $hasHidden = false;
         $offset = 0;
 
+        // The visible usages are a subset of the rows: a page that starts behind all rows is empty.
+        if ($visibleToSkip >= $total) {
+            return [$items, $hasHidden];
+        }
+
         while (count($items) < $limit && $offset < $total) {
             $rows = $element->getDependencies()->getRequiredByWithPath(
                 $offset,

@@ -71,7 +71,7 @@ final class GetUsageController extends AbstractApiController
     #[IdParameter]
     #[ElementTypeParameter]
     #[PageParameter]
-    #[PageSizeParameter(50, UsageParameter::MAX_PAGE_SIZE)]
+    #[PageSizeParameter(50, ElementUsageServiceInterface::MAX_PAGE_SIZE)]
     #[SortOrderParameter]
     #[SortByParameter(['id', 'path', 'type'])]
     #[SuccessResponse(

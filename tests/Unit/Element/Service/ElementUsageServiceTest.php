@@ -25,6 +25,7 @@ use Pimcore\Bundle\StudioBackendBundle\Element\MappedParameter\UsageParameter;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsage;
 use Pimcore\Bundle\StudioBackendBundle\Element\Schema\ElementUsageItem;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageService;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementUsageServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\UserNotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
@@ -498,10 +499,30 @@ final class ElementUsageServiceTest extends Unit
      */
     public function testGetUsagesPageBeyondTheEndIsEmpty(): void
     {
-        $usages = $this->getUsages(range(1, 6), [1, 2], new UsageParameter(3, 3));
+        $usages = $this->getUsages(range(1, 6), [1, 2], new UsageParameter(3, 2));
 
         $this->assertSame([], $this->idsOf($usages));
         $this->assertTrue($usages->isHasHidden());
+    }
+
+    /**
+     * A page that starts behind the number of dependency rows cannot hold anything: no row is read at all.
+     *
+     * @throws Exception
+     */
+    public function testGetUsagesPageBehindTheTotalReadsNothing(): void
+    {
+        $usages = $this->getUsages(
+            range(1, 6),
+            [1, 2],
+            new UsageParameter(100000, ElementUsageServiceInterface::MAX_PAGE_SIZE),
+            [],
+            $offsets
+        );
+
+        $this->assertSame([], $this->idsOf($usages));
+        $this->assertSame([], $offsets);
+        $this->assertSame(6, $usages->getTotalCount());
     }
 
     /**
@@ -564,7 +585,7 @@ final class ElementUsageServiceTest extends Unit
      */
     public function testUsageParameterRejectsPageSizeOutsideTheLimits(): void
     {
-        foreach ([0, -3, UsageParameter::MAX_PAGE_SIZE + 1] as $pageSize) {
+        foreach ([0, -3, ElementUsageServiceInterface::MAX_PAGE_SIZE + 1] as $pageSize) {
             try {
                 new UsageParameter(1, $pageSize);
                 $this->fail('pageSize ' . $pageSize . ' must be rejected');
@@ -581,8 +602,8 @@ final class ElementUsageServiceTest extends Unit
     {
         $this->assertSame(1, (new UsageParameter(1, 1))->getPageSize());
         $this->assertSame(
-            UsageParameter::MAX_PAGE_SIZE,
-            (new UsageParameter(1, UsageParameter::MAX_PAGE_SIZE))->getPageSize()
+            ElementUsageServiceInterface::MAX_PAGE_SIZE,
+            (new UsageParameter(1, ElementUsageServiceInterface::MAX_PAGE_SIZE))->getPageSize()
         );
         $this->assertSame(50, (new UsageParameter())->getPageSize());
     }
