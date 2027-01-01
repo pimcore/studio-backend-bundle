@@ -16,13 +16,16 @@ namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Translation\Repository;
 use Codeception\Test\Unit;
 use Doctrine\DBAL\Connection;
 use Exception;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SettingsProviderInterface;
 use Pimcore\Bundle\StudioBackendBundle\Translation\Repository\TranslationRepository;
+use Pimcore\Bundle\StudioBackendBundle\Translation\Schema\CreateTranslationData;
 use Pimcore\Config;
 use Pimcore\Model\Translation\Listing;
 use Pimcore\Model\Translation\Listing\Dao as ListingDao;
+use Pimcore\Model\UserInterface;
 use ReflectionMethod;
 
 /**
@@ -87,15 +90,85 @@ final class TranslationRepositoryTest extends Unit
     }
 
     /**
+     * The studio domain is open to every user while auto_create_missing_keys is on, the translations
+     * permission opens every domain, and nothing else passes.
+     *
+     * @dataProvider createPermissionProvider
+     *
      * @throws Exception
      */
-    private function getRepository(?SettingsProviderInterface $settingsProvider = null): TranslationRepository
+    public function testCreatePermissions(
+        bool $autoCreate,
+        bool $hasPermission,
+        string $domain,
+        bool $allowed
+    ): void {
+        $repository = $this->getRepository(
+            user: $this->makeEmpty(UserInterface::class, ['isAllowed' => $hasPermission]),
+            autoCreateMissingKeys: $autoCreate
+        );
+        $check = new ReflectionMethod($repository, 'assertCreatePermissions');
+        $data = [new CreateTranslationData('pme_key', 'simple', $domain)];
+
+        if (!$allowed) {
+            $this->expectException(ForbiddenException::class);
+        }
+
+        $check->invoke($repository, $data);
+        $this->assertTrue($allowed);
+    }
+
+    public static function createPermissionProvider(): array
     {
+        return [
+            'flag on, no permission, studio' => [true, false, 'studio', true],
+            'flag on, no permission, messages' => [true, false, 'messages', false],
+            'flag on, no permission, admin' => [true, false, 'admin', false],
+            'flag off, no permission, studio' => [false, false, 'studio', false],
+            'flag off, permission, studio' => [false, true, 'studio', true],
+            'flag off, permission, messages' => [false, true, 'messages', true],
+            'flag on, permission, messages' => [true, true, 'messages', true],
+        ];
+    }
+
+    /**
+     * A refused entry later in the payload must stop the whole request before any row is written
+     *
+     * @throws Exception
+     */
+    public function testCreateRefusesTheWholePayloadBeforeWritingAnything(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->expects($this->never())->method($this->anything());
+        $repository = $this->getRepository(
+            user: $this->makeEmpty(UserInterface::class, ['isAllowed' => false]),
+            connection: $connection
+        );
+
+        $this->expectException(ForbiddenException::class);
+        $repository->createTranslations(false, [
+            new CreateTranslationData('pme_key', 'simple', 'studio'),
+            new CreateTranslationData('pme_key_2', 'simple', 'messages'),
+        ]);
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function getRepository(
+        ?SettingsProviderInterface $settingsProvider = null,
+        ?UserInterface $user = null,
+        bool $autoCreateMissingKeys = true,
+        ?Connection $connection = null,
+    ): TranslationRepository {
         return new TranslationRepository(
             $settingsProvider ?? $this->makeEmpty(SettingsProviderInterface::class, ['getSettings' => []]),
-            $this->makeEmpty(Connection::class),
-            $this->makeEmpty(SecurityServiceInterface::class),
+            $connection ?? $this->makeEmpty(Connection::class),
+            $this->makeEmpty(SecurityServiceInterface::class, [
+                'getCurrentUser' => $user ?? $this->makeEmpty(UserInterface::class),
+            ]),
             new Config(),
+            $autoCreateMissingKeys,
         );
     }
 }

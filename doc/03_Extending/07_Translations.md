@@ -62,6 +62,11 @@ pimcore_studio_backend:
 When disabled, missing keys are no longer persisted automatically. Manually adding keys
 through the Translations editor (and importing them) continues to work unchanged.
 
+The API enforces the setting: while it is `true`, every logged-in user may create keys of the `studio`
+domain, because the Studio frontend reports missing keys for all users. When it is `false`, creating keys
+in any domain requires the `translations` permission. Keys of the `admin` domain additionally require the
+`admin_translations` permission for creating and for listing them.
+
 > **Note:** This setting only affects auto-creation triggered by the Studio frontend. Keys
 > that the backend itself resolves through the Symfony translator may still be created by
 > Pimcore core's write-on-miss behaviour for registered translation domains.

@@ -40,7 +40,9 @@ services:
 
   Pimcore\Bundle\StudioBackendBundle\Translation\Repository\TranslationRepositoryInterface:
     class: Pimcore\Bundle\StudioBackendBundle\Translation\Repository\TranslationRepository
-    arguments: [ '@Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SystemSettingsProvider' ]
+    arguments:
+      0: '@Pimcore\Bundle\StudioBackendBundle\Setting\Provider\SystemSettingsProvider'
+      $autoCreateMissingKeys: '%pimcore_studio_backend.translations.auto_create_missing_keys%'
 
 
   #
