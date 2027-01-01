@@ -12,6 +12,13 @@ The following steps are necessary during updating to newer versions.
 - [Workflows] Fixed: when an element is in several workflows whose current places disagree on a permission, the
   `permissions` of the grid and of the detail responses now follow the workflow with the higher priority, as the
   write endpoints already do. Before, the workflow with the lower priority won.
+
+## Upgrade to 2025.4.24
+- [Users] Security: the password reset link is now built on the server as
+  `<scheme>://<host>[:port]<router base url><pimcore_studio_ui.url_path>/reset-password/?token=...`. Only the scheme,
+  host and port of the submitted `resetPasswordUrl` are used; its path, query and fragment are ignored. Projects that
+  sent the path of their own reset page now get the Studio reset page. `LostPasswordEvent` listeners receive the
+  server-built link.
 - [Workflow] Security: submitting a workflow transition now requires the permission needed for the change it applies:
   `publish` for transitions that publish the element, `unpublish` for transitions that unpublish it, `save` or
   `publish` for transitions that save a version, and otherwise `publish` for published elements and `save` or

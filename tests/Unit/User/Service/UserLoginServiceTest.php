@@ -277,7 +277,7 @@ final class UserLoginServiceTest extends Unit
                 'sendResetPasswordMail' => static fn () => throw $exception,
             ]),
             $logger,
-            $this->makeEmpty(UrlGeneratorInterface::class),
+            $this->makeEmpty(UrlGeneratorInterface::class, ['getContext' => new RequestContext('')]),
             $this->makeEmpty(UserRepositoryInterface::class),
             $this->makeEmpty(UserResolverInterface::class, [
                 'getByName' => $user,
@@ -673,6 +673,83 @@ final class UserLoginServiceTest extends Unit
         );
     }
 
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function submittedUrlProvider(): array
+    {
+        return [
+            'plain path' => ['https://mysite.com/go'],
+            'query and fragment' => ['https://mysite.com/some/path?redirect_uri=x&state=s#f'],
+            'embedded url in path' => ['https://mysite.com/redirects//other.test/cb/http://'],
+            'studio url as submitted by the ui' => ['https://mysite.com/pimcore-studio/reset-password/'],
+        ];
+    }
+
+    /**
+     * @dataProvider submittedUrlProvider
+     */
+    public function testResetPasswordLinkIgnoresPathAndQueryOfSubmittedUrl(string $submitted): void
+    {
+        $link = $this->captureResetLink($submitted, 'test-token-123');
+
+        $this->assertSame('https://mysite.com/pimcore-studio/reset-password/?token=test-token-123', $link);
+    }
+
+    public function testResetPasswordLinkKeepsPortBaseUrlAndCustomStudioPath(): void
+    {
+        $link = $this->captureResetLink('http://localhost:8000/anything', 'tok', 'localhost', '/cms', '/admin-studio/');
+
+        $this->assertSame('http://localhost:8000/cms/admin-studio/reset-password/?token=tok', $link);
+    }
+
+    public function testResetPasswordLinkEncodesToken(): void
+    {
+        $link = $this->captureResetLink('https://mysite.com/x', 'a+b/c=d');
+
+        $this->assertSame(
+            'https://mysite.com/pimcore-studio/reset-password/?token=' . urlencode('a+b/c=d'),
+            $link
+        );
+    }
+
+    private function captureResetLink(
+        string $submitted,
+        string $token,
+        string $mainDomain = 'mysite.com',
+        string $baseUrl = '',
+        string $studioPath = '/pimcore-studio',
+    ): string {
+        $user = new User();
+        $user->setName('testuser');
+        $user->setEmail('test@example.com');
+        $user->setActive(true);
+        $user->setPassword('hashed-password');
+
+        $captured = null;
+        $service = new UserLoginService(
+            $this->makeEmpty(AuthenticationResolverInterface::class, ['generateTokenByUser' => $token]),
+            $this->makeEmpty(MailServiceInterface::class, [
+                'sendResetPasswordMail' => static function ($u, $t, $loginUrl = null) use (&$captured): void {
+                    $captured = $loginUrl;
+                },
+            ]),
+            $this->makeEmpty(LoggerInterface::class),
+            $this->makeEmpty(UrlGeneratorInterface::class, ['getContext' => new RequestContext($baseUrl)]),
+            $this->makeEmpty(UserRepositoryInterface::class),
+            $this->makeEmpty(UserResolverInterface::class, ['getByName' => $user]),
+            $this->makeEmpty(SecurityServiceInterface::class),
+            $this->makeEmpty(SettingsProviderInterface::class, ['getSettings' => ['main_domain' => $mainDomain]]),
+            $this->makeEmpty(SiteRepositoryInterface::class, ['listSites' => []]),
+            $studioPath,
+        );
+
+        $service->resetPassword(new ResetPassword('testuser', $submitted));
+        self::assertIsString($captured);
+
+        return $captured;
+    }
+
     private function createTargetUser(bool $isAdmin, string $password = 'hashed-password', int $id = 0): User
     {
         $user = new User();
@@ -730,7 +807,7 @@ final class UserLoginServiceTest extends Unit
             ]),
             $this->makeEmpty(MailServiceInterface::class),
             $this->makeEmpty(LoggerInterface::class),
-            $this->makeEmpty(UrlGeneratorInterface::class),
+            $this->makeEmpty(UrlGeneratorInterface::class, ['getContext' => new RequestContext('')]),
             $userRepository ?? $this->makeEmpty(UserRepositoryInterface::class),
             $this->makeEmpty(UserResolverInterface::class, [
                 'getByName' => $user,
