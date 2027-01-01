@@ -19,6 +19,7 @@ use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinition\Custom
 use Pimcore\Bundle\StaticResolverBundle\Models\DataObject\ClassDefinitionServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Class\MappedParameter\CustomLayoutNewParameters;
 use Pimcore\Bundle\StudioBackendBundle\Class\MappedParameter\UpdateParameters;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\InvalidArgumentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
@@ -30,6 +31,7 @@ use Pimcore\Model\DataObject\ClassDefinition\CustomLayout\Listing;
 use Pimcore\Model\DataObject\Exception\DefinitionWriteException;
 use function in_array;
 use function is_array;
+use function sprintf;
 
 /**
  * @internal
@@ -119,6 +121,12 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
         string $customLayoutId,
         CustomLayoutNewParameters $customLayoutParameters
     ): CustomLayout {
+        if ($this->customLayoutExists($customLayoutId)) {
+            throw new ElementExistsException(
+                error: sprintf('Custom layout with id %s already exists', $customLayoutId)
+            );
+        }
+
         try {
             $customLayout = $this->customLayoutResolver->create(
                 [
@@ -237,5 +245,14 @@ readonly class CustomLayoutRepository implements CustomLayoutRepositoryInterface
         );
 
         return $listing->load();
+    }
+
+    private function customLayoutExists(string $customLayoutId): bool
+    {
+        try {
+            return $this->customLayoutResolver->getById($customLayoutId) !== null;
+        } catch (Exception) {
+            return false;
+        }
     }
 }

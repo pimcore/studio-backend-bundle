@@ -20,6 +20,7 @@ use Pimcore\Bundle\StudioBackendBundle\Class\MappedParameter\CustomLayoutNewPara
 use Pimcore\Bundle\StudioBackendBundle\Class\Schema\CustomLayout\CustomLayout;
 use Pimcore\Bundle\StudioBackendBundle\Class\Service\CustomLayoutServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Controller\AbstractApiController;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ElementExistsException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotWriteableException;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Parameter\Path\StringParameter;
 use Pimcore\Bundle\StudioBackendBundle\OpenApi\Attribute\Response\DefaultResponses;
@@ -49,7 +50,7 @@ final class CreateController extends AbstractApiController
     }
 
     /**
-     * @throws NotWriteableException
+     * @throws ElementExistsException|NotWriteableException
      */
     #[Route(self::ROUTE, name: 'class_custom_layout_create', methods: ['POST'])]
     #[IsGranted(UserPermissions::CLASS_DEFINITION->value)]
@@ -73,6 +74,7 @@ final class CreateController extends AbstractApiController
     )]
     #[DefaultResponses([
         HttpResponseCodes::UNAUTHORIZED,
+        HttpResponseCodes::CONFLICT,
         HttpResponseCodes::INTERNAL_SERVER_ERROR,
     ])]
     public function createCustomLayout(
