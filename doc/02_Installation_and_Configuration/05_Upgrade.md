@@ -72,6 +72,14 @@ The following steps are necessary during updating to newer versions.
   the error key `error_recycle_bin_restore` if the stored element, or one of its stored children, still exists.
   Before, the restore overwrote the live element and renamed it to `<key>_restore`. Recycle bin items of elements that
   were never deleted can no longer be restored and can be deleted from the recycle bin.
+- [Metadata] Fixed: the `subType` and `group` query parameters of `GET /metadata/asset` are now applied. Before, they
+  were ignored and the response always contained every predefined metadata definition. Clients that send these
+  parameters now receive only the definitions of that asset type and group (the group `default` matches definitions
+  without a group, and a definition without a target asset type matches every type); send no parameter to get the
+  full list as before.
+- [Metadata] Fixed: a predefined metadata definition whose default element (asset, document or data object) was deleted
+  no longer makes `GET /metadata/asset` and `POST /metadata` fail with `404`. The definition is returned with an empty
+  default (`data: null`).
 
 ## Upgrade to 2026.4.0
 - [Export] Changed: the CSV and XLSX export of elements and folders escapes header and cell values that start with `=`,

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Pimcore\Bundle\StudioBackendBundle\Tests\Unit\Metadata\Hydrator;
 
 use Codeception\Test\Unit;
+use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Hydrator\MetadataHydrator;
 use Pimcore\Bundle\StudioBackendBundle\Metadata\Service\DataResolverServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Resolver\Element\ReferenceResolverInterface;
@@ -51,7 +52,62 @@ final class MetadataHydratorTest extends Unit
         $this->assertTrue($metadata->isWriteable());
     }
 
-    private function createPredefined(bool $isWriteable): Predefined
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function elementTypeProvider(): iterable
+    {
+        yield 'asset' => ['asset'];
+        yield 'document' => ['document'];
+        yield 'object' => ['object'];
+    }
+
+    /**
+     * @dataProvider elementTypeProvider
+     */
+    public function testADeletedDefaultElementIsAnEmptyDefault(string $type): void
+    {
+        $predefined = $this->createPredefined(true, $type, '430');
+        $referenceResolver = $this->createMock(ReferenceResolverInterface::class);
+        $referenceResolver->expects($this->once())
+            ->method('resolveData')
+            ->with($type, 430)
+            ->willThrowException(new NotFoundException($type, 430));
+
+        $metadata = $this->createHydrator($referenceResolver)->hydratePredefined($predefined);
+
+        $this->assertNull($metadata->getData());
+        $this->assertSame($type, $metadata->getType());
+    }
+
+    /**
+     * @dataProvider elementTypeProvider
+     */
+    public function testAnExistingDefaultElementIsResolved(string $type): void
+    {
+        $predefined = $this->createPredefined(true, $type, '430');
+        $referenceResolver = $this->createMock(ReferenceResolverInterface::class);
+        $referenceResolver->method('resolveData')
+            ->with($type, 430)
+            ->willReturn(['id' => 430, 'fullPath' => '/folder']);
+
+        $metadata = $this->createHydrator($referenceResolver)->hydratePredefined($predefined);
+
+        $this->assertSame(['id' => 430, 'fullPath' => '/folder'], $metadata->getData());
+    }
+
+    public function testAnEmptyElementDefaultIsNotResolved(): void
+    {
+        $predefined = $this->createPredefined(true, 'asset', null);
+        $referenceResolver = $this->createMock(ReferenceResolverInterface::class);
+        $referenceResolver->expects($this->never())->method('resolveData');
+
+        $metadata = $this->createHydrator($referenceResolver)->hydratePredefined($predefined);
+
+        $this->assertNull($metadata->getData());
+    }
+
+    private function createPredefined(bool $isWriteable, string $type = 'input', mixed $data = null): Predefined
     {
         $dao = $this->createMock(Predefined\Dao::class);
         $dao->method('isWriteable')->willReturn($isWriteable);
@@ -61,16 +117,17 @@ final class MetadataHydratorTest extends Unit
         (new ReflectionProperty($predefined, 'dao'))->setValue($predefined, $dao);
         $predefined->setId('vendor-definition');
         $predefined->setName('vendor_definition');
-        $predefined->setType('input');
+        $predefined->setType($type);
+        $predefined->setData($data);
 
         return $predefined;
     }
 
-    private function createHydrator(): MetadataHydrator
+    private function createHydrator(?ReferenceResolverInterface $referenceResolver = null): MetadataHydrator
     {
         return new MetadataHydrator(
             $this->createMock(DataResolverServiceInterface::class),
-            $this->createMock(ReferenceResolverInterface::class)
+            $referenceResolver ?? $this->createMock(ReferenceResolverInterface::class)
         );
     }
 }
