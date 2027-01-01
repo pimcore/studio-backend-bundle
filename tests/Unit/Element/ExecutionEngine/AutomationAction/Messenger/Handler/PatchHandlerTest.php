@@ -24,6 +24,7 @@ use Pimcore\Bundle\GenericExecutionEngineBundle\Repository\JobRunRepositoryInter
 use Pimcore\Bundle\StaticResolverBundle\Models\User\UserResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\AutomationAction\Messenger\Handler\PatchHandler;
 use Pimcore\Bundle\StudioBackendBundle\Element\ExecutionEngine\AutomationAction\Messenger\Messages\PatchMessage;
+use Pimcore\Bundle\StudioBackendBundle\Element\Service\ActingUserServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementContextServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Mercure\Service\PublishServiceInterface;
@@ -43,6 +44,8 @@ final class PatchHandlerTest extends Unit
     private const int ELEMENT_ID = 42;
 
     private bool $inStudioContext = false;
+
+    private ?User $actingUser = null;
 
     /**
      * @throws Exception
@@ -84,6 +87,37 @@ final class PatchHandlerTest extends Unit
     /**
      * @throws Exception
      */
+    public function testPatchesElementAsJobOwner(): void
+    {
+        $owner = new User();
+        $actingUserInPatch = null;
+
+        $patchService = $this->createMock(PatchServiceInterface::class);
+        $patchService->expects($this->once())
+            ->method('patchElement')
+            ->willReturnCallback(function () use (&$actingUserInPatch): void {
+                $actingUserInPatch = $this->actingUser;
+            });
+
+        $handler = $this->createHandler(
+            $patchService,
+            $this->makeEmpty(ElementContextServiceInterface::class, [
+                'runInStudioContext' => static fn (callable $callback) => $callback(),
+            ]),
+            $this->makeEmpty(Concrete::class, ['getId' => self::ELEMENT_ID]),
+            $owner,
+            ['id' => self::ELEMENT_ID]
+        );
+
+        $handler(new PatchMessage(1, 0, new ElementDescriptor(ElementTypes::TYPE_OBJECT, self::ELEMENT_ID)));
+
+        $this->assertSame($owner, $actingUserInPatch);
+        $this->assertNull($this->actingUser);
+    }
+
+    /**
+     * @throws Exception
+     */
     private function createHandler(
         PatchServiceInterface $patchService,
         ElementContextServiceInterface $elementContextService,
@@ -111,6 +145,13 @@ final class PatchHandlerTest extends Unit
             $this->makeEmpty(UserResolverInterface::class, ['getById' => $user]),
             $this->makeEmpty(UserTopicServiceInterface::class, ['getUserTopic' => 'topic']),
             $elementContextService,
+            $this->makeEmpty(ActingUserServiceInterface::class, [
+                'runAsUser' => function (User $user, callable $callback): void {
+                    $this->actingUser = $user;
+                    $callback();
+                    $this->actingUser = null;
+                },
+            ]),
         );
         $handler->setJobRunExtractor($jobRunExtractor);
         $handler->setJobRunRepository($this->makeEmpty(JobRunRepositoryInterface::class));

@@ -3,6 +3,12 @@
 The following steps are necessary during updating to newer versions.
 
 ## Upgrade to 2026.4.1
+- [Elements] Fixed: a batch edit that runs in the messenger worker now saves each element with the user who started it
+  as the current user, like the edit of a single element. Event listeners that resolve the user with
+  `Pimcore\Security\User\UserLoader` no longer fail with `A Request must be available`, and
+  `Pimcore\Tool\Admin::getCurrentUser()` returns the user instead of `null`. `isAllowed()` calls without a user in
+  listeners therefore check the permissions of this user, where the worker allowed everything before. Listeners that
+  treated a missing user as a batch edit have to be adapted.
 - [Documents, Assets] Fixed: `GET /documents/{id}` and `GET /assets/{id}` now return the `permissions` restricted by the
   current workflow place, as `GET /data-objects/{id}` does. A permission the place denies (for example `save`,
   `publish` or `unpublish`) is returned as `false`, so Studio no longer offers save and publish actions or their
