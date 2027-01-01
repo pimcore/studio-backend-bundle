@@ -32,6 +32,7 @@ use Pimcore\Model\DataObject\Concrete;
 use Pimcore\Model\DataObject\Fieldcollection;
 use Pimcore\Model\DataObject\Fieldcollection\Data\AbstractData;
 use Pimcore\Model\DataObject\Localizedfield;
+use Pimcore\Model\Element\ValidationException;
 use Pimcore\Model\Factory;
 use Pimcore\Model\UserInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
@@ -40,8 +41,11 @@ use function array_map;
 use function array_unique;
 use function array_values;
 use function count;
+use function in_array;
 use function is_array;
 use function is_int;
+use function is_string;
+use function sprintf;
 
 /**
  * @internal
@@ -80,7 +84,7 @@ final readonly class FieldCollectionsAdapter implements
     }
 
     /**
-     * @throws Exception
+     * @throws Exception|ValidationException
      */
     public function getDataForSetter(
         Concrete $element,
@@ -96,6 +100,7 @@ final readonly class FieldCollectionsAdapter implements
         }
 
         $fcData = $data[$key];
+        $this->assertTypesAllowed($fieldDefinition, $fcData);
         $values = [];
         $storedItems = $this->getStoredItems($element, $fieldDefinition, $fcData);
 
@@ -177,6 +182,29 @@ final readonly class FieldCollectionsAdapter implements
         ?FieldContextData $contextData = null,
     ): ?array {
         return $this->normalize($value, $fieldDefinition, $contextData?->getUser());
+    }
+
+    /**
+     * The core refuses a type outside the field's allowed types only when the field is stored, so a version or an
+     * autosave draft would keep it. A sent item of another type is refused here, before its class is built.
+     *
+     * @throws ValidationException
+     */
+    private function assertTypesAllowed(Fieldcollections $fieldDefinition, array $fcData): void
+    {
+        $allowedTypes = $fieldDefinition->getAllowedTypes();
+        foreach ($fcData as $collectionRaw) {
+            $type = self::getSentValue($collectionRaw, self::TYPE_KEY);
+            if (!is_string($type) || !in_array($type, $allowedTypes, true)) {
+                throw new ValidationException(
+                    sprintf(
+                        'Fieldcollection of type %s is not allowed in field: %s',
+                        is_string($type) ? $type : 'null',
+                        $fieldDefinition->getName()
+                    )
+                );
+            }
+        }
     }
 
     /**
