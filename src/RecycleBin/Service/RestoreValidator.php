@@ -15,10 +15,9 @@ namespace Pimcore\Bundle\StudioBackendBundle\RecycleBin\Service;
 
 use Error;
 use Exception;
-use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
-use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
 use Pimcore\Bundle\StudioBackendBundle\Security\Service\SecurityServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\ElementPermissions;
 use Pimcore\Bundle\StudioBackendBundle\Util\Constant\HttpResponseErrorKeys;
@@ -39,7 +38,7 @@ use function sprintf;
 final readonly class RestoreValidator implements RestoreValidatorInterface
 {
     public function __construct(
-        private ElementServiceInterface $elementService,
+        private ServiceResolverInterface $serviceResolver,
         private SecurityServiceInterface $securityService
     ) {
     }
@@ -125,15 +124,12 @@ final readonly class RestoreValidator implements RestoreValidatorInterface
         }
     }
 
+    /**
+     * Reading the stored element puts it into the runtime cache under its ID, so a cached lookup would always find it.
+     */
     private function elementExists(string $elementType, int $elementId): bool
     {
-        try {
-            $this->elementService->getElementById($elementType, $elementId);
-        } catch (NotFoundException) {
-            return false;
-        }
-
-        return true;
+        return $this->serviceResolver->getElementById($elementType, $elementId, ['force' => true]) !== null;
     }
 
     /**
