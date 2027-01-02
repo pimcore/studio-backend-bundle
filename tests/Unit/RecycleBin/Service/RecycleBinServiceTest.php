@@ -17,8 +17,8 @@ use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Exception;
 use Pimcore\Bundle\GenericDataIndexBundle\Service\SearchIndex\IndexQueue\SynchronousProcessingServiceInterface;
+use Pimcore\Bundle\StaticResolverBundle\Models\Element\ServiceResolverInterface;
 use Pimcore\Bundle\StaticResolverBundle\Models\RecycleBin\ItemResolverInterface;
-use Pimcore\Bundle\StudioBackendBundle\Element\Service\ElementServiceInterface;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\EnvironmentException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\ForbiddenException;
 use Pimcore\Bundle\StudioBackendBundle\Exception\Api\NotFoundException;
@@ -270,13 +270,13 @@ final class RecycleBinServiceTest extends Unit
             'getType' => 'document',
             'restore' => Expected::never(),
         ]);
-        $elementService = $this->makeEmpty(ElementServiceInterface::class, [
-            'getElementById' => $this->makeEmpty(ElementInterface::class, ['getId' => 5]),
+        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
+            'getElementById' => $this->make(Page::class, ['getId' => 5]),
         ]);
 
         $service = $this->createService(
             itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
-            elementService: $elementService,
+            serviceResolver: $serviceResolver,
         );
 
         $this->expectException(EnvironmentException::class);
@@ -288,22 +288,26 @@ final class RecycleBinServiceTest extends Unit
      */
     public function testRestoreItemAllowedWhenElementNoLongerExists(): void
     {
-        $parent = $this->makeEmpty(ElementInterface::class);
-        $element = $this->makeEmpty(ElementInterface::class, ['getParent' => $parent, 'getId' => 5]);
+        $element = $this->make(Page::class, [
+            'getParent' => $this->make(Page::class),
+            'getId' => 5,
+            'getChildren' => (new DocumentListing())->setDocuments([]),
+        ]);
         $item = $this->make(Item::class, [
             'getElement' => $element,
             'getType' => 'document',
             'restore' => Expected::once(),
         ]);
-        $elementService = $this->makeEmpty(ElementServiceInterface::class, [
-            'getElementById' => function () {
-                throw new NotFoundException('document', 5);
-            },
+        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
+            // the stored element itself is in the runtime cache, only a forced lookup tells whether it still exists
+            'getElementById' => static fn (string $type, int $id, array $params = []) => ($params['force'] ?? false)
+                ? null
+                : $element,
         ]);
 
         $service = $this->createService(
             itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
-            elementService: $elementService,
+            serviceResolver: $serviceResolver,
         );
 
         $service->restoreItem(7, $this->makeEmpty(UserInterface::class));
@@ -326,19 +330,13 @@ final class RecycleBinServiceTest extends Unit
             'getType' => 'document',
             'restore' => Expected::never(),
         ]);
-        $elementService = $this->makeEmpty(ElementServiceInterface::class, [
-            'getElementById' => function (string $type, int $id) {
-                if ($id === 6) {
-                    return $this->makeEmpty(ElementInterface::class, ['getId' => 6]);
-                }
-
-                throw new NotFoundException($type, $id);
-            },
+        $serviceResolver = $this->makeEmpty(ServiceResolverInterface::class, [
+            'getElementById' => fn (string $type, int $id) => $id === 6 ? $this->make(Page::class, ['getId' => 6]) : null,
         ]);
 
         $service = $this->createService(
             itemResolver: $this->makeEmpty(ItemResolverInterface::class, ['getById' => $item]),
-            elementService: $elementService,
+            serviceResolver: $serviceResolver,
         );
 
         $this->expectException(EnvironmentException::class);
@@ -353,7 +351,7 @@ final class RecycleBinServiceTest extends Unit
         ?JobServiceInterface $jobService = null,
         ?ItemResolverInterface $itemResolver = null,
         ?SecurityServiceInterface $securityService = null,
-        ?ElementServiceInterface $elementService = null,
+        ?ServiceResolverInterface $serviceResolver = null,
     ): RecycleBinService {
         $securityService ??= $this->makeEmpty(SecurityServiceInterface::class);
 
@@ -367,7 +365,7 @@ final class RecycleBinServiceTest extends Unit
             $this->makeEmpty(SynchronousProcessingServiceInterface::class),
             $securityService,
             new RestoreValidator(
-                $elementService ?? $this->makeEmpty(ElementServiceInterface::class),
+                $serviceResolver ?? $this->makeEmpty(ServiceResolverInterface::class),
                 $securityService
             ),
         );
